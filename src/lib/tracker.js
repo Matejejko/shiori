@@ -179,19 +179,17 @@ export function readTarget(lib, pageUrl, candidates, read) {
   const { entry } = locate(lib, pageUrl);
   const page = entry ? null : seriesOf(pageUrl);
   const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
-  let best = null, hereListed = false;
+  let best = null;
   for (const u of candidates) {
     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
     let chap = null;
     if (entry) { const l = locate(lib, u); if (l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
     else { const s = seriesOf(u); if (s && !s.generic && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
-    if (!isNum(chap)) continue;
-    if (chap === read) hereListed = true;
-    if (isNum(read) && chap <= read) continue;
+    if (!isNum(chap) || (isNum(read) && chap <= read)) continue;
     if (!best || chap < best.chap) best = { chap, url: u.split('#')[0] };
   }
-  // a partial list (the newest few and the first) must not send you far ahead: trust a gap only
-  // when the list includes where you are
-  if (best && !(isNum(read) ? hereListed || best.chap - read <= 1 : best.chap <= 1)) return null;
+  // pages often link only the first and newest chapters (comix readers: 1 and 123): a link is only
+  // "next" when it is at most one chapter on; a real gap gets no button rather than a wrong one
+  if (best && best.chap - (isNum(read) ? Math.floor(read) : 0) > 1) return null;
   return best;
 }

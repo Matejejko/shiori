@@ -158,7 +158,8 @@ async function showIndicator(tabId, url, again = true) {
     }
     if (!info.nextUrl) {
       const [res] = await api.scripting.executeScript({ target: { tabId }, func: pageLinks });
-      const t = readTarget(got.lib, url, (res && res.result) || [], info.state === 'pinned' && info.here !== null ? Math.max(info.here, info.read ?? -Infinity) : info.read);
+      const at = [info.here, info.read].filter((n) => typeof n === 'number'); // where you are, or how far you read
+      const t = readTarget(got.lib, url, (res && res.result) || [], at.length ? Math.max(...at) : null);
       if (t) { info.nextUrl = t.url; info.nextChap = t.chap; }
     }
     info.theme = got.cfg.theme;

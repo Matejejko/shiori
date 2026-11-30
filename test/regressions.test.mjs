@@ -457,7 +457,9 @@ test('page indicator: the next chapter from the page\'s own links (pinned or not
   // a list of only the first and newest chapters: no "Continue ch 68" from chapter 10
   assert.equal(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 10), null);
   assert.equal(readTarget(lib, 'https://comix.to/title/zzzz-other', links, null), null); // ch 13 is no start
-  assert.equal(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 1).chap, 13); // you are listed: the gap is real
+  // a comix reader page links chapter 1 and the newest: from chapter 1 that is no "Continue ch 68"
+  assert.equal(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 1), null);
+  assert.equal(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 12.5).chap, 13);
 });
 
 // ---- 0.3.1 audit ----
