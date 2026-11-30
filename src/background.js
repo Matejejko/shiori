@@ -80,7 +80,9 @@ async function updateBadge() {
 let syncRunning = null;
 async function davFromSettings() {
   const cfg = await store.getConfig();
-  const token = await store.getToken();
+  const { secret } = await api.storage.local.get('secret');
+  if (secret && secret.token && !secret.origin && cfg.davUrl) await store.setToken(secret.token, cfg.davUrl); // bind a save from before 0.3.2
+  const token = await store.getTokenFor(cfg.davUrl); // '' if it was saved for another server (e.g. mid-Save)
   if (!cfg.davUrl || !cfg.user || !token) return null;
   return new WebDav({ url: cfg.davUrl, user: cfg.user, token });
 }
@@ -295,11 +297,11 @@ const COVERS_PER_RUN = 5;
 async function fillMissingCovers({ manual = false } = {}) {
   if (!manual && !(await store.getConfig()).releaseChecks) return 0; // the same switch keeps Shiori off the sites
   const lib = await store.loadLibrary();
-  const have = new Set(await store.coverKeys());
-  const onServer = new Set((await store.getSyncState()).remoteCovers || []); // sync brings those
   const { coverTry = {} } = await api.storage.local.get('coverTry');
   const now = Date.now();
-  const missing = (e) => !e.img || (String(e.img).startsWith('local:') && !have.has(e.img) && !onServer.has(e.img));
+  // only series with no cover at all: a cover key whose file hasn't arrived yet may be one another
+  // device just uploaded (or is about to) — replacing it would lose it everywhere. Find cover does those.
+  const missing = (e) => !e.img;
   const todo = [...lib.entries.values()].filter((e) => missing(e) && (manual || !(now - (coverTry[e.id] || 0) < COVER_RETRY_MS))).slice(0, manual ? 25 : COVERS_PER_RUN);
   let found = 0;
   for (const e of todo) {
@@ -554,7 +556,8 @@ const handlers = {
       if (apply) {
         if (planId && planId !== plan.summary.planId) throw new Error('PLAN_CHANGED: your library changed since the dry run (a sync ran). Review the new summary.');
         // the push after a replace overwrites the server's library: keep its current copy first
-        if (mode === 'replace') await store.setSyncState({ snapNext: true });
+        // the push after an import overwrites the server's library (a backup's deletes too): keep its copy first
+        await store.setSyncState({ snapNext: true });
         await store.putCovers(plan.covers);
         await store.saveLibrary(plan.lib);
       }
@@ -580,9 +583,13 @@ const handlers = {
     if (cfg.davUrl && tok && /^https?:\/\/[^/]+\/?$/i.test(cfg.davUrl)) {
       try { cfg.davUrl = await findDavRoot({ url: cfg.davUrl, user: cfg.user, token: tok }); } catch { /* saved as typed; Test connection explains */ }
     }
+    // the token first, bound to its server, then the address: a sync starting in between finds
+    // them not matching and skips, instead of sending one server's token to the other
+    const url = cfg.davUrl || saved.davUrl;
+    if (typeof token === 'string' && token) await store.setToken(token, url);
+    else if (token === null) await store.setToken('');
+    else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
-    if (typeof token === 'string' && token) await store.setToken(token);
-    if (token === null) await store.setToken('');
     await store.setSyncState({ dirsOk: false, etag: null });
     return { cfg: next };
   },

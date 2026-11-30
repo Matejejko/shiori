@@ -2,6 +2,7 @@
 // memory) in, numbers out.
 
 import { SEEN_TTL, seenKey } from './tracker.js';
+import { tagKey } from './labels.js';
 
 // Shiori does not time your reading; hours are an estimate from chapters read.
 export const MIN_PER_CHAPTER = 2.5;
@@ -20,14 +21,15 @@ export function computeStats(entries, seen = {}, now = Date.now()) {
   const pinned = new Set(entries.map((e) => seenKey(e.siteId, e.slug)));
   const unpinned = Object.entries(seen || {}).filter(([k, r]) => !pinned.has(k) && r && num(r.chap) && now - r.ts < SEEN_TTL).map(([, r]) => r);
   const unpinnedChapters = unpinned.reduce((s, r) => s + Math.floor(r.chap), 0);
-  const folders = new Map(), sites = new Map(), tags = new Map();
+  const folders = new Map(), sites = new Map(), tags = new Map(), tagName = new Map(); // tags by tagKey: one count per tag, whatever the spelling
   let waiting = 0, withNew = 0, notStarted = 0, activeWeek = 0, added30 = 0, finishedYear = 0, longest = null;
   const scores = [];
   const year = new Date(now).getFullYear();
   for (const e of entries) {
     folders.set(e.folder, (folders.get(e.folder) || 0) + 1);
     sites.set(e.siteId, (sites.get(e.siteId) || 0) + read(e));
-    for (const t of Array.isArray(e.tags) ? e.tags : []) tags.set(t, (tags.get(t) || 0) + 1);
+    for (const t of new Set((Array.isArray(e.tags) ? e.tags : []).map(tagKey))) tags.set(t, (tags.get(t) || 0) + 1);
+    for (const t of Array.isArray(e.tags) ? e.tags : []) if (!tagName.has(tagKey(t))) tagName.set(tagKey(t), t);
     const p = e.progress?.chap, l = e.latest?.chap;
     if (!num(p)) notStarted++;
     if (num(p) && num(l) && l > p) { waiting += l - p; withNew++; }
@@ -49,7 +51,7 @@ export function computeStats(entries, seen = {}, now = Date.now()) {
     avgScore: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
     scored: scores.length,
     topSites: top(sites, 3).filter(([, c]) => c > 0), // [siteId, chapters]
-    topTags: top(tags, 8), // [tag, series]
+    topTags: top(tags, 8).map(([k, n]) => [tagName.get(k), n]), // [tag, series]
     longest: longest ? { name: longest.name, chap: longest.progress.chap } : null,
   };
 }

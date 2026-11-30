@@ -62,6 +62,9 @@ export class Store {
     if ((idx.v ?? 1) < STORE_VERSION && idx.order.length) {
       throw new Error('This browser holds a library from Shiori before 0.3, which this version no longer reads. Remove and reinstall Shiori, then sync or import a backup.');
     }
+    if ((idx.v ?? 1) > STORE_VERSION) { // saving would drop what this version doesn't know
+      throw new Error('This browser holds a library from a newer Shiori. Update Shiori (or reload it if you just switched versions).');
+    }
     const keys = idx.order.map((id) => 'e:' + id);
     const got = keys.length ? await this.area.get(keys) : {};
     const entries = new Map();
@@ -165,8 +168,8 @@ export class Store {
     return this._serial(async () => {
       const drop = new Set(keys);
       const cidx = (await this.coverKeys()).filter((k) => !drop.has(k));
+      await this.area.set({ cidx }); // index first: a crash in between leaves data without an entry, not an entry without data
       await this.area.remove(keys.map((k) => 'c:' + k));
-      await this.area.set({ cidx });
     });
   }
 
@@ -193,8 +196,19 @@ export class Store {
     const { secret } = await this.area.get('secret');
     return (secret && secret.token) || '';
   }
-  async setToken(token) {
-    await this.area.set({ secret: { token: String(token || '') } });
+  /** The token, bound to the origin of the server it is for (sent to no other). */
+  async setToken(token, url) {
+    let origin = '';
+    try { origin = url ? new URL(url).origin : ''; } catch { /* no server yet */ }
+    await this.area.set({ secret: { token: String(token || ''), origin } });
+  }
+  /** The token, only if it belongs to the server at `url` (older saves carry no origin: allowed). */
+  async getTokenFor(url) {
+    const { secret } = await this.area.get('secret');
+    if (!secret || !secret.token) return '';
+    let origin = null;
+    try { origin = new URL(url).origin; } catch { return ''; }
+    return !secret.origin || secret.origin === origin ? secret.token : '';
   }
   /** Sync bookkeeping. `seq` counts local changes; `dirty` = changes not yet synced. */
   async getSyncState() {

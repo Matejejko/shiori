@@ -100,8 +100,10 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       if (keep.has(id)) continue;
       tombs.set(id, tombTime(metaOf(e, local.meta.get(id)), now));
     }
+    const liveSeries = new Set([...local.entries.values()].map(seriesKey));
     for (const id of file.entries.keys()) {
-      if (local.tombs.has(id) && !local.entries.has(id)) summary.restored.push(short(file.entries.get(id)));
+      // restored = the series was deleted here, not merely folded into an entry that is still live
+      if (local.tombs.has(id) && !local.entries.has(id) && !liveSeries.has(seriesKey(file.entries.get(id)))) summary.restored.push(short(file.entries.get(id)));
       tombs.delete(id);
       // keeping/restoring a series is a user decision as of now: it must outlive any
       // tombstone another device still has (rs/u only decide deletes, not field values)
@@ -127,8 +129,10 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   const localBySeries = new Map([...local.entries.values()].map((e) => [seriesKey(e), e]));
   const libBySeries = new Map([...lib.entries.values()].map((e) => [seriesKey(e), e]));
   const restoredIds = new Set(summary.restored.map((x) => x.id));
+  const counted = new Set(); // one series under two ids in the file counts once
   for (const [id, e] of file.entries) {
-    if (restoredIds.has(id)) continue;
+    if (restoredIds.has(id) || counted.has(seriesKey(e))) continue;
+    counted.add(seriesKey(e));
     const le = local.entries.get(id) || localBySeries.get(seriesKey(e));
     const me = libBySeries.get(seriesKey(e));
     if (!le) summary.added.push(short(e));

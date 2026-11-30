@@ -241,7 +241,7 @@ export function mergeDays(a, b) {
   for (const src of [a, b]) {
     if (!isObj(src)) continue;
     for (const [dev, days] of Object.entries(src)) {
-      if (!isObj(days)) continue;
+      if (!isObj(days) || dev === '__proto__') continue; // a crafted file must not reach Object.prototype
       const o = out[dev] || (out[dev] = {});
       for (const [d, n] of Object.entries(days)) if (typeof n === 'number' && n > (o[d] ?? 0)) o[d] = n;
     }

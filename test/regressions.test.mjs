@@ -455,3 +455,92 @@ test('page indicator: the next chapter from the page\'s own links (pinned or not
   assert.deepEqual(readTarget(lib, 'https://comix.to/title/zzzz-other', links, null), { chap: 13, url: 'https://comix.to/title/zzzz-other/1-chapter-13' }); // start reading
   assert.equal(readTarget(lib, 'https://comix.to/title/zzzz-other', links, 13), null);
 });
+
+// ---- 0.3.1 audit ----
+const coverImg = (n) => new Uint8Array(2000 + n).map((_, i) => (i * (n + 3)) % 251);
+
+test('a download that stalls mid-body times out as a network error (it does not wedge the sync)', async () => {
+  const { WebDav: Dav } = await import('../src/lib/webdav.js');
+  const stalling = async (url, init) => new Response(new ReadableStream({ start(c) { init.signal.addEventListener('abort', () => c.error(init.signal.reason)); } }), { status: 200 });
+  const dav = new Dav({ url: 'https://dav.test/', user: 'u', token: 't', fetch: stalling, timeoutMs: 50 });
+  const alive = setTimeout(() => {}, 5000); // Node's AbortSignal.timeout timer doesn't keep the test process up
+  await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'network' && /timed out/.test(e.message));
+  clearTimeout(alive);
+});
+
+test('one cover the server refuses does not stop the others from downloading', async () => {
+  const { coverKeyFor, coverKeyToFile } = await import('../src/lib/mangapin.js');
+  const { bytesToB64 } = await import('../src/lib/base64.js');
+  const s = fakeDav();
+  const A = new Store(new MemoryArea()), B = new Store(new MemoryArea());
+  const keys = [1, 2, 3].map((n) => coverKeyFor(coverImg(n)));
+  await A.putCovers(keys.map((k, i) => [k, bytesToB64(coverImg(i + 1))]));
+  const lib = await A.loadLibrary();
+  ['alpha', 'beta', 'gamma'].forEach((slug, i) => addEntry(lib, { siteId: 'comix', slug, name: slug, img: keys[i], folder: 1, tags: [], ts: 1, createTs: 1, id: slug.toUpperCase().padEnd(10, 'X') }));
+  await A.saveLibrary(lib);
+  await syncOnce({ store: A, dav: new WebDav({ url: s.root, user: s.user, token: s.token, fetch: s.fetch }) });
+  const bad = coverKeyToFile(keys[0]);
+  const f = (u, i) => (i.method === 'GET' && u.endsWith(bad) ? Promise.resolve(new Response('', { status: 403 })) : s.fetch(u, i));
+  await syncOnce({ store: B, dav: new WebDav({ url: s.root, user: s.user, token: s.token, fetch: f }) }).catch(() => {});
+  assert.deepEqual((await B.coverKeys()).sort(), keys.slice(1).sort());
+});
+
+test('a snapshot is recorded even when removing old snapshots fails (no "before-import" copy on every push)', async () => {
+  const { KEEP_SNAPSHOTS } = await import('../src/lib/sync.js');
+  let t = Date.parse('2026-11-30T09:00:00Z');
+  const now = () => t;
+  const s = fakeDav({ clock: now });
+  const dav = new WebDav({ url: s.root, user: s.user, token: s.token, fetch: (u, i) => (i.method === 'DELETE' ? Promise.resolve(new Response('', { status: 423 })) : s.fetch(u, i)) });
+  const store = new Store(new MemoryArea());
+  for (let d = 1; d <= KEEP_SNAPSHOTS + 1; d++) s.files.set(`Shiori/backups/library-2026-11-${String(d).padStart(2, '0')}.json`, { body: new Uint8Array(2), etag: '"x"' });
+  let k = 0;
+  const edit = async () => { const l = await store.loadLibrary(); const id = String(k++).padStart(10, 'A'); addEntry(l, { siteId: 'comix', slug: 's' + id, name: id, folder: 1, tags: [], ts: t, createTs: t, id }, t); await store.saveLibrary(l); };
+  await edit(); await syncOnce({ store, dav, now, log: () => {} }).catch(() => {});
+  await store.setSyncState({ snapNext: true });
+  for (let i = 0; i < 4; i++) { t += 60e3; await edit(); await syncOnce({ store, dav, now, log: () => {} }).catch(() => {}); }
+  assert.equal([...s.files.keys()].filter((n) => n.endsWith('-before-import.json')).length, 1);
+});
+
+test('a library stored by a newer Shiori is refused, not read as empty and overwritten', async () => {
+  const { STORE_VERSION } = await import('../src/lib/store.js');
+  const area = new MemoryArea();
+  const store = new Store(area);
+  await store.saveLibrary(emptyLibrary());
+  const { lib } = await area.get('lib');
+  await area.set({ lib: { ...lib, v: STORE_VERSION + 1 } });
+  await assert.rejects(store.loadLibrary(), /newer Shiori/);
+});
+
+test('the app token is only handed out for the server it was saved for', async () => {
+  const store = new Store(new MemoryArea());
+  await store.setToken('T1', 'https://old.example/remote.php/webdav/');
+  assert.equal(await store.getTokenFor('https://old.example/remote.php/dav/files/x/'), 'T1');
+  assert.equal(await store.getTokenFor('https://new.example/remote.php/webdav/'), '');
+});
+
+test('crafted files: a "__proto__" device in reading days does not reach Object.prototype', async () => {
+  const { mergeDays } = await import('../src/lib/merge.js');
+  const out = mergeDays(JSON.parse('{"__proto__": {"rs": 9000000000000000}}'), {});
+  assert.equal(({}).rs, undefined);
+  assert.deepEqual(out, {});
+});
+
+test('import dry run: one series under two ids counts once; a folded id in a replace file is not "restored"', async () => {
+  const mk = (id, slug, extra = {}) => ({ siteId: 'comix', slug, name: slug, cLang: 'en', folder: 1, tags: [], ts: 5, createTs: 5, id, ...extra });
+  const backup = (entries) => JSON.stringify({ format: 'shiori-backup', version: 1, library: { format: 'shiori-library', version: 3, entries, order: entries.map((e) => e.id), tombs: {}, meta: {} }, covers: {} });
+  const twice = planImport(emptyLibrary(), new Set(), backup([mk('Aaaaaaaaa1', 'same'), mk('Bbbbbbbbb2', 'same')]), 'merge', 10).summary;
+  assert.equal(twice.added.length, 1);
+  // B was folded into A here; a replace file still holding B restores nothing
+  const local = emptyLibrary();
+  addEntry(local, mk('Aaaaaaaaa1', 'same'), 5);
+  local.tombs.set('Bbbbbbbbb2', 6);
+  local.folds.add('Bbbbbbbbb2');
+  const sum = planImport(local, new Set(), backup([mk('Bbbbbbbbb2', 'same')]), 'replace', 10).summary;
+  assert.deepEqual(sum.restored, []);
+});
+
+test('top tags and the tag filter treat "Gender Bender" and "Gender-Bender" as one tag', async () => {
+  const { computeStats } = await import('../src/lib/stats.js');
+  const s = computeStats([{ siteId: 'a', slug: 'x', tags: ['Gender Bender'] }, { siteId: 'a', slug: 'y', tags: ['Gender-Bender'] }]);
+  assert.deepEqual(s.topTags, [['Gender Bender', 2]]);
+});

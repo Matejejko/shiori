@@ -20,6 +20,8 @@ function utf8b64(s) {
 
 const encodePath = (p) => p.split('/').map((seg) => encodeURIComponent(seg)).join('/');
 
+const netError = (method, path, err) => new DavError(`${method} ${path}: ${err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timed out' : 'network/TLS error'} (server unreachable, offline, or certificate not trusted)`, 0, 'network');
+
 export class WebDav {
   /**
    * @param {object} o
@@ -45,8 +47,9 @@ export class WebDav {
   url(path) { return this.root + encodePath(path.replace(/^\/+/, '')); }
 
   async request(method, path, { headers = {}, body, okStatuses } = {}) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    // one deadline for the whole exchange, body included: a connection that stalls mid-download
+    // must not keep the sync waiting forever
+    const signal = AbortSignal.timeout(this.timeoutMs);
     let res;
     try {
       res = await this.fetch(this.url(path), {
@@ -56,13 +59,10 @@ export class WebDav {
         credentials: 'omit',
         cache: 'no-store',
         redirect: 'follow',
-        signal: ctrl.signal,
+        signal,
       });
     } catch (err) {
-      const reason = err && err.name === 'AbortError' ? 'timed out' : 'network/TLS error';
-      throw new DavError(`${method} ${path}: ${reason} (server unreachable, offline, or certificate not trusted)`, 0, 'network');
-    } finally {
-      clearTimeout(timer);
+      throw netError(method, path, err);
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
     if (res.status === 401 || res.status === 403) {
@@ -79,13 +79,13 @@ export class WebDav {
   async getText(path) {
     const res = await this.request('GET', path, { okStatuses: [200, 404] });
     if (res.status === 404) return null;
-    return { text: await res.text(), etag: res.headers.get('etag'), date: res.headers.get('date') };
+    return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: res.headers.get('etag'), date: res.headers.get('date') };
   }
 
   async getBytes(path) {
     const res = await this.request('GET', path, { okStatuses: [200, 404] });
     if (res.status === 404) return null;
-    return new Uint8Array(await res.arrayBuffer());
+    return new Uint8Array(await res.arrayBuffer().catch((e) => { throw netError('GET', path, e); }));
   }
 
   /**
@@ -125,7 +125,7 @@ export class WebDav {
       okStatuses: [207, 404],
     });
     if (res.status === 404) return null;
-    return parseMultistatus(await res.text(), this.url(path));
+    return parseMultistatus(await res.text().catch((e) => { throw netError('PROPFIND', path, e); }), this.url(path));
   }
 }
 

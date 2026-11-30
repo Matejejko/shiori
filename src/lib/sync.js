@@ -111,10 +111,10 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       await dav.mkcol(BACKUPS);
       // another device may have taken today's snapshot already: that one is older, keep it
       if (st.snapNext || !(await dav.head(`${BACKUPS}/${name}`))) await dav.put(`${BACKUPS}/${name}`, text, { contentType: 'application/json' });
+      await store.setSyncState({ snapDay: day, snapNext: false }); // taken: a failing cleanup below must not repeat it
       const list = (await dav.propfind(BACKUPS + '/', 1)) || [];
       const old = list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map((x) => x.name).sort().slice(0, -KEEP_SNAPSHOTS);
       for (const n of old) await dav.delete(`${BACKUPS}/${n}`);
-      await store.setSyncState({ snapDay: day, snapNext: false });
     } catch (err) {
       log(`snapshot failed, sync continues: ${err.message}`); // a missing snapshot must never block sync
     }
@@ -192,9 +192,13 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   const needed = referencedImgKeys([...merged.entries.values()]);
   const localKeys = new Set(await store.coverKeys());
 
+  // one cover the server refuses must not stop the others: remember the first error, go on
+  let coverErr = null;
+  const notUploaded = new Set();
   for (const key of needed) {
     const file = coverKeyToFile(key);
     if (!file) continue; // not a local:<bytes>:<md5>.webp key (e.g. a plain URL) — nothing to sync
+    try {
     if (localKeys.has(key) && !remoteFiles.has(file)) {
       const b64 = await store.getCover(key);
       if (!verifyCover(key, b64)) { log(`cover ${key} does not match its key — kept locally, not uploaded`); continue; }
@@ -215,10 +219,19 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
         log(`cover ${file} on server does not match its name — ignored`);
       }
     }
+    } catch (err) {
+      if (localKeys.has(key)) notUploaded.add(key);
+      coverErr ||= err;
+      log(`cover ${file} failed: ${err.message}`);
+    }
   }
   // remember which covers the server has (lets the UI show "missing everywhere")
   const after = new Set(remoteFiles);
-  for (const key of needed) if (localKeys.has(key)) after.add(coverKeyToFile(key));
+  for (const key of needed) if (localKeys.has(key) && !notUploaded.has(key)) after.add(coverKeyToFile(key));
+  if (coverErr) {
+    await store.setSyncState({ remoteCovers: [...after].map(coverFileToKey).filter(Boolean) });
+    throw coverErr;
+  }
 
   await store.setSyncState({
     lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart,

@@ -133,7 +133,7 @@ function renderGrid() {
     if (q && !(`${e.name} ${e.siteId} ${e.slug}`.toLowerCase().includes(q))) return false;
     if (f.folder && String(e.folder) !== f.folder) return false;
     if (f.type && String(e.type ?? 1) !== f.type) return false;
-    if (f.tags.length && !f.tags.every((t) => Array.isArray(e.tags) && e.tags.includes(t))) return false; // all ticked tags
+    if (f.tags.length && !f.tags.every((t) => Array.isArray(e.tags) && e.tags.some((x) => tagKey(x) === tagKey(t)))) return false; // all ticked tags, any spelling
     if (f.site && e.siteId !== f.site) return false;
     if (f.unread && !(unreadBy(e) > 0)) return false;
     return true;
