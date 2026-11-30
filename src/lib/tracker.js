@@ -97,6 +97,19 @@ export function trackVisit(lib, url, now = Date.now()) {
   return entry.id;
 }
 
+/**
+ * A chapter page of a pinned series more than one chapter past everything known about it (your
+ * progress, the newest chapter): automatic tracking holds it instead of saving, because a page's
+ * own script can change the address to any chapter. null if the read is plausible (or not a read).
+ */
+export function farRead(lib, url) {
+  const { entry, match } = locate(lib, url);
+  if (!entry || !match || match.kind !== 'chapter' || !isNum(match.chap)) return null;
+  const known = [entry.progress?.chap, entry.latest?.chap].filter(isNum);
+  if (!known.length || match.chap <= Math.floor(Math.max(...known)) + 1) return null;
+  return { id: entry.id, chap: match.chap, known: Math.max(...known) };
+}
+
 // ---- reading before pinning -------------------------------------------------------------
 
 const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:chapter|chap|ch|episode|ep)[-_ .]?\d[^/]*(?:\/\d{1,4})?\/?$/i;

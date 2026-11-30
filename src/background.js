@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
@@ -165,18 +165,36 @@ async function showIndicator(tabId, url, again = true) {
     info.theme = got.cfg.theme;
     info.accent = got.cfg.accent;
     info.url = url;
+    const h = held.get(tabId);
+    if (h && h.url === url) info.held = { chap: h.chap, known: h.known };
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
     boxTabs.add(tabId);
     if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
 const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)
+// A page counts as read once it has stayed open DWELL_MS: a page's script flicking the address
+// through chapters (or other series) counts nothing.
+const DWELL_MS = 5000;
+const dwell = new Map(); // tabId -> timer
+const held = new Map(); // tabId -> {url, id, chap, known}: a read far past what is known, not saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   const url = change.url || (change.status === 'complete' ? tab.url : null);
   if (!url || !/^https?:/.test(url) || lastSeen.get(tabId) === url) return;
   lastSeen.set(tabId, url);
-  store.withLock(async () => {
+  clearTimeout(dwell.get(tabId));
+  dwell.set(tabId, setTimeout(() => {
+    dwell.delete(tabId);
+    api.tabs.get(tabId).then((t) => (t.url === url ? trackTab(tabId, url) : null), () => {}).catch((e) => console.warn('[shiori track]', e));
+  }, DWELL_MS));
+});
+
+/** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
+async function trackTab(tabId, url, { confirmed = false } = {}) {
+  const far = await store.withLock(async () => {
     const lib = await store.loadLibrary();
+    const far = confirmed ? null : farRead(lib, url);
+    if (far) return far;
     const id = trackVisit(lib, url);
     if (id) {
       countRead(lib, await store.deviceId());
@@ -191,9 +209,17 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
         await store.saveLibrary(lib);
       }
     }
-  }).catch((e) => console.warn('[shiori track]', e));
-});
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); boxTabs.delete(tabId); });
+    return null;
+  });
+  if (far) held.set(tabId, { url, ...far }); else if (held.get(tabId)?.url === url) held.delete(tabId);
+  await showIndicator(tabId, url);
+  if (!far) return;
+  // ask the site: if its chapter list has this chapter, the read is real and is saved without a click
+  await runReleaseChecks({ ids: [far.id], force: true }).catch(() => {});
+  const still = farRead(await store.loadLibrary(), url);
+  if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
+}
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); boxTabs.delete(tabId); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -656,8 +682,16 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== api.runtime.id) return false;
   // the page indicator (our own injected code, in a web page's tab) may do one thing: pin that tab
   if (sender.tab && sender.url && !sender.url.startsWith(api.runtime.getURL(''))) {
-    if (!msg || msg.type !== 'pinFromPage' || typeof sender.tab.id !== 'number') return false;
+    if (!msg || typeof sender.tab.id !== 'number') return false;
     const tabId = sender.tab.id;
+    // …or save the held read on that tab's page (only one Shiori held, for exactly this address)
+    if (msg.type === 'confirmRead') {
+      const h = held.get(tabId);
+      if (!h || h.url !== sender.tab.url) return false;
+      trackTab(tabId, h.url, { confirmed: true }).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      return true;
+    }
+    if (msg.type !== 'pinFromPage') return false;
     pinTab(tabId).then(
       (r) => { sendResponse({ ok: true, result: { pinned: !!(r && (r.pinned || r.already)) } }); return api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url)); },
       (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }),

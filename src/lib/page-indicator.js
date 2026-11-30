@@ -59,11 +59,17 @@ export function renderPageIndicator(info) {
   const txt = el('div', 'txt');
   const main = el('div', 'main');
   const rereading = has(info.here) && has(info.read) && info.here < info.read;
-  if (info.state === 'pinned' && rereading) {
+  const held = info.held && has(info.held.chap) ? info.held : null;
+  if (info.state === 'pinned' && held) {
+    // far past what Shiori knows: not saved until the site's chapter list or you confirm it
+    txt.append(el('div', 'lbl', 'Shiori · not saved'));
+    main.append(`Chapter ${ch(held.chap)}`, el('span', 'of', has(held.known) ? ` · newest known ${ch(held.known)}` : ''));
+  } else if (info.state === 'pinned' && rereading) {
     txt.append(el('div', 'lbl', 'Shiori · re-reading'));
     main.append(`Chapter ${ch(info.here)}`, el('span', 'of', ` · read up to ${ch(info.read)}`));
   } else if (info.state === 'pinned') {
-    txt.append(el('div', 'lbl', has(info.here) ? 'Shiori · saved' : 'Shiori · read up to'));
+    // on a chapter page the read is saved once the page has been open a few seconds
+    txt.append(el('div', 'lbl', !has(info.here) ? 'Shiori · read up to' : has(info.read) && info.read >= info.here ? 'Shiori · saved' : 'Shiori · reading'));
     const at = has(info.here) ? info.here : info.read;
     main.append(has(at) ? `Chapter ${ch(at)}` : 'Not started');
     if (has(at) && has(info.latest) && info.latest >= at) main.append(el('span', 'of', ` of ${ch(info.latest)}`));
@@ -81,6 +87,18 @@ export function renderPageIndicator(info) {
     a.href = info.nextUrl;
     a.dataset.act = 'continue';
     box.append(a);
+  }
+  if (info.state === 'pinned' && held) {
+    const b = el('button', 'btn', `Save ch ${ch(held.chap)}`);
+    b.type = 'button';
+    b.dataset.act = 'confirm';
+    b.title = 'You really read this chapter: save it as your progress';
+    b.addEventListener('click', () => {
+      b.textContent = 'Saving…';
+      b.disabled = true;
+      chrome.runtime.sendMessage({ type: 'confirmRead' }).then((r) => { if (!r || !r.ok) b.textContent = 'Save failed'; }, () => { b.textContent = 'Save failed'; });
+    });
+    box.append(b);
   }
   if (info.state !== 'pinned') {
     const b = el('button', 'btn', 'Pin');

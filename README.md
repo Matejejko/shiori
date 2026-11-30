@@ -163,13 +163,22 @@ read-before-pin memory (series you read without pinning on a known manga site â€
 100, 30 days) all live in `library.json`. So a series you started unpinned on one PC and pin on the other
 starts at the right chapter there.
 
+## How reading is tracked
+
+A chapter page of a pinned series counts as read once it has stayed open **5 seconds** (a site's script
+flicking the address through chapters counts nothing). Progress only moves forward. A chapter more than
+one past everything Shiori knows (your progress, the newest chapter) is **not saved** right away: a page
+script could have set that address. Shiori asks the site's chapter list at once and saves it if the
+chapter is there; otherwise the box on the page says *not saved* with a **Save ch N** button.
+
 ## Reading indicator on manga pages
 
 On a series or chapter page of a site Shiori knows (or any page of a series you pinned), a small box in
 the bottom-right corner shows where you are:
 
 - **pinned:** *Chapter 22 of 40* with **Continue ch 23** (or **Start reading ch 1**); on a chapter page it
-  shows that chapter as saved, or *re-reading* when it is before the one you reached;
+  shows that chapter as *reading* (then *saved*), *re-reading* when it is before the one you reached, or
+  *not saved* with **Save ch N** for a jump far ahead (see above);
 - **not pinned:** *Read up to ch 7* (from the read-before-pin memory) or *Not started*, with **Continue** /
   **Start reading** and **Pin** (pinning starts at the chapter you reached).
 

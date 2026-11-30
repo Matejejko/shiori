@@ -650,3 +650,17 @@ test('merging gives the same result in any order, also for progress without a ch
     assert.equal(key(mm(ab, c)), key(mm(a, mm(b, c))), 'associative');
   }
 });
+
+test('tracking: a chapter far past what is known is held (a page script can set any address)', async () => {
+  const { farRead } = await import('../src/lib/tracker.js');
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'a-portrait-of-pride', name: 'P', progress: { chap: 22, ts: 1 }, latest: { chap: 40, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
+  const at = (n) => farRead(lib, `https://arenascan.com/a-portrait-of-pride-chapter-${n}/`);
+  assert.equal(at(23), null);
+  assert.equal(at(41), null); // the next new chapter
+  assert.equal(at(41.5), null);
+  assert.deepEqual(at(42), { id: 'AAAAAAAAAA', chap: 42, known: 40 });
+  assert.deepEqual(at(9999), { id: 'AAAAAAAAAA', chap: 9999, known: 40 });
+  assert.equal(farRead(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), null); // not a chapter page
+  assert.equal(farRead(lib, 'https://arenascan.com/other-series-chapter-500/'), null); // not pinned
+});

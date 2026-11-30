@@ -205,9 +205,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.match(entry.id, /^[A-Za-z0-9]{10}$/);
     assert.deepEqual(entry.tags, ['Action', 'Fantasy', 'Not a genre']); // every genre of the series, not only MangaPin's; menu genres ignored
 
-    // the tab-update event reaches the tracker asynchronously: wait for it, up to 5 s
+    // a chapter counts once its page has been open 5 s (then the tracker saves it): wait up to 10 s
     const entryWhen = async (pred) => {
-      for (let i = 0; i < 50; i++) {
+      for (let i = 0; i < 100; i++) {
         const e = await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id);
         if (pred(e)) return e;
         await new Promise((r) => setTimeout(r, 100));
@@ -220,9 +220,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
 
     // forward only: going back to chapter 3 does not regress
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-3/');
-    await site.waitForTimeout(300);
+    await site.waitForTimeout(5500);
     await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); });
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
+
+    // a chapter far past everything known (a page script can set any address) is held, not saved,
+    // until the site's chapter list has it or you press Save in the box
+    const box = () => sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+      const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+    } }))[0].result, tabId);
+    await site.goto('https://arenascan.com/e2e-pin-test-chapter-40/');
+    let held = null;
+    for (let i = 0; i < 150 && !/not saved/.test(held || ''); i++) { held = await box(); await new Promise((r) => setTimeout(r, 100)); }
+    assert.match(held, /Shiori · not savedChapter 40 · newest known 7.*Save ch 40/);
+    assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
+    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
+    assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
     await site.close();
     await popup.close();
 
@@ -243,7 +256,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // read chapter 23 of a series that is not pinned, then pin it from its series page: progress = 23
     const rd = await ctx.newPage();
     await rd.goto('https://arenascan.com/e2e-seen-chapter-23/');
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 100; i++) {
       const seen = await sw.evaluate(async () => (await chrome.storage.local.get('lib')).lib?.seen || {});
       if (Object.values(seen).some((x) => x.chap === 23)) break;
       await new Promise((r) => setTimeout(r, 100));
