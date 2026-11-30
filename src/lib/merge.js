@@ -68,8 +68,9 @@ export function metaOf(entry, meta) {
   const rs = typeof meta?.rs === 'number' ? meta.rs : NEG;
   const pf = Array.isArray(meta?.pf) ? meta.pf.filter((x) => isObj(x)) : [];
   const out = { r };
-  // a field time equal to the base says nothing: drop it, so equal states compare equal
-  const f = isObj(meta?.f) ? Object.entries(meta.f).filter(([k, t]) => typeof t === 'number' && t !== r && !GROUP.has(k)) : [];
+  // a field time equal to the base says nothing for a field the entry has: drop it, so equal states
+  // compare equal; for a missing field it is when it was deleted, so it stays
+  const f = isObj(meta?.f) ? Object.entries(meta.f).filter(([k, t]) => typeof t === 'number' && (t !== r || !(entry && hasOwn(entry, k))) && !GROUP.has(k)) : [];
   if (f.length) out.f = Object.fromEntries(f.sort((x, y) => cmp(x[0], y[0])));
   if (pm !== NEG) out.pm = pm;
   if (pf.length) out.pf = pf;
@@ -99,6 +100,12 @@ function withoutField(o, key) {
 export const fieldTime = (m, k) => (m.f && typeof m.f[k] === 'number' ? m.f[k] : m.r);
 
 /**
+ * The same for a field of one copy: a field the copy lacks with no time of its own was never set
+ * there (a fresh pin without a cover, a MangaPin file that lost one), not deleted: it loses to any value.
+ */
+const copyFieldTime = (e, m, k) => (hasOwn(e, k) || (m.f && typeof m.f[k] === 'number') ? fieldTime(m, k) : NEG);
+
+/**
  * Rest fields merge one by one: each is a last-writer-wins register (time, then presence,
  * then value as tie-breaks), so an offline folder change on one device and a tag change on
  * another both survive. Times are kept as base (r, for every field without its own) + f.
@@ -109,12 +116,12 @@ function mergeRestFields(a, ma, b, mb) {
   const base = Math.max(ma.r, mb.r);
   const pick = new Map(), f = {};
   for (const k of [...keys].sort()) {
-    const ta = fieldTime(ma, k), tb = fieldTime(mb, k);
+    const ta = copyFieldTime(a, ma, k), tb = copyFieldTime(b, mb, k);
     const c = cmp(ta, tb) || cmp(hasOwn(a, k) ? 1 : 0, hasOwn(b, k) ? 1 : 0)
       || cmp(canonical(a[k]), canonical(b[k])) || cmp(JSON.stringify(a[k]) ?? '', JSON.stringify(b[k]) ?? '');
     pick.set(k, c >= 0 ? 'a' : 'b');
     const t = Math.max(ta, tb);
-    if (t !== base) f[k] = t;
+    if (t !== base || !hasOwn(c >= 0 ? a : b, k)) f[k] = t; // a deletion keeps its time (see metaOf)
   }
   return { pick, f, base };
 }
@@ -173,13 +180,18 @@ export function mergeEntry(a, aMeta, b, bMeta) {
   }
 
   const { progress, pm, pf } = mergeProgress(a.progress, ma, b.progress, mb);
-  // only objects compete; with neither one an object, the winning copy keeps its own (order-free)
+  // only objects compete
   const latest = isObj(a.latest) || isObj(b.latest) ? (cmpLatest(a.latest, b.latest) >= 0 ? a.latest : b.latest) : undefined;
   const next = isObj(a.next) || isObj(b.next) ? (cmpNext(a.next, b.next) >= 0 ? a.next : b.next) : undefined;
 
-  if (progress !== undefined && out.progress !== progress) out = withField(out, 'progress', progress);
-  if (latest !== undefined && out.latest !== latest) out = withField(out, 'latest', latest);
-  if (next !== undefined && out.next !== next) out = withField(out, 'next', next);
+  for (const [k, v] of [['progress', progress], ['latest', latest], ['next', next]]) {
+    if (v !== undefined) { if (out[k] !== v) out = withField(out, k, v); continue; }
+    // nothing usable on either side (no chapter, null): still one of theirs by a fixed rule —
+    // present beats missing, then the larger value — so every merge order agrees
+    const src = (cmp(hasOwn(a, k) ? 1 : 0, hasOwn(b, k) ? 1 : 0) || cmp(canonical(a[k]), canonical(b[k]))) >= 0 ? a : b;
+    if (hasOwn(src, k)) { if (canonical(out[k]) !== canonical(src[k]) || !hasOwn(out, k)) out = withField(out, k, src[k]); }
+    else if (hasOwn(out, k)) out = withoutField(out, k);
+  }
   const ts = Math.max(num(a.ts), num(b.ts));
   if (ts !== NEG && out.ts !== ts) out = withField(out, 'ts', ts);
   const meta = { r: rest.base };

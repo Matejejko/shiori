@@ -607,3 +607,46 @@ test('cover fetches never reach this machine or the home network; oversized imag
   assert.deepEqual(asked, []);
   await assert.rejects(fetchImage('https://cdn.example/a.webp', { fetchImpl }), /too large/);
 });
+
+test('merging: a field one copy never had does not erase it from the other; a real delete still does', async () => {
+  const { mergeEntry } = await import('../src/lib/merge.js');
+  const base = { siteId: 'arena', slug: 'x', id: 'AAAAAAAAAA', name: 'X', folder: 1, ts: 30 };
+  const desktop = { ...base, img: 'local:3:00000000000000000000000000000000.webp', score: 9, ts: 20 };
+  const laptopPin = { ...base, ts: 30 }; // pinned later, offline, the site gave no cover
+  for (const [x, mx, y, my] of [[desktop, { r: 10, f: { score: 20 } }, laptopPin, { r: 30 }], [laptopPin, { r: 30 }, desktop, { r: 10, f: { score: 20 } }]]) {
+    const { entry } = mergeEntry(x, mx, y, my);
+    assert.equal(entry.img, desktop.img);
+    assert.equal(entry.score, 9);
+  }
+  // removing the score on the laptop (an edit with its own time) does remove it everywhere
+  const cleared = { ...base, ts: 40 };
+  assert.equal(mergeEntry(desktop, { r: 10, f: { score: 20 } }, cleared, { r: 30, f: { score: 40 } }).entry.score, undefined);
+  // and that delete survives a round trip through storage (its time equals the base there)
+  const { metaOf } = await import('../src/lib/merge.js');
+  assert.deepEqual(metaOf(cleared, { r: 40, f: { score: 40 } }), { r: 40, f: { score: 40 } });
+});
+
+test('merging gives the same result in any order, also for progress without a chapter and null fields', async () => {
+  const { mergeEntry, metaOf, canonical } = await import('../src/lib/merge.js');
+  const { prng } = await import('./helpers.mjs');
+  const R = prng(7);
+  const T = () => R.int(0, 6) * 10;
+  const rnd = () => {
+    const e = { siteId: 'arena', slug: 'x', id: 'AAAAAAAAAA', ts: 100 };
+    for (const k of ['name', 'folder', 'score', 'img']) if (R.bool(0.6)) e[k] = R.int(1, 3);
+    if (R.bool(0.8)) e.progress = R.bool(0.8) ? { chap: R.int(0, 5), ts: T() } : R.bool(0.5) ? { ts: T() } : null;
+    if (R.bool(0.7)) e.latest = R.bool(0.9) ? { chap: R.int(0, 5), ts: T() } : null;
+    if (R.bool(0.5)) e.next = R.bool(0.9) ? { chap: R.int(0, 5), ts: T() } : null;
+    const m = { r: T() };
+    if (R.bool(0.5)) { m.f = {}; for (const k of ['name', 'folder', 'score', 'img']) if (R.bool(0.4)) m.f[k] = m.r + T(); }
+    return mergeEntry(e, m, e, m);
+  };
+  const mm = (x, y) => mergeEntry(x.entry, x.meta, y.entry, y.meta);
+  const key = (x) => canonical(x.entry) + canonical(metaOf(x.entry, x.meta));
+  for (let i = 0; i < 20000; i++) {
+    const a = rnd(), b = rnd(), c = rnd(), ab = mm(a, b);
+    assert.equal(key(ab), key(mm(b, a)), 'commutative');
+    assert.equal(key(mm(ab, b)), key(ab), 'idempotent');
+    assert.equal(key(mm(ab, c)), key(mm(a, mm(b, c))), 'associative');
+  }
+});
