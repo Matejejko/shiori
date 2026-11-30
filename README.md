@@ -205,9 +205,11 @@ Pin, can only pin the tab it is on.
 ## Appearance
 
 ☰ → **Settings** → *Appearance* sets the look of all of Shiori — library page, popup, reading indicator,
-the toolbar badge: theme (follow the system / dark / light) and accent colour (Shiori's orange or one of
-six others, all readable with white text). It is stored in the settings and cached so each page applies
-it before it is drawn (no white flash in dark mode). Folder names are set on the same page.
+the toolbar badge: theme (follow the system / dark / light) and accent colour (Shiori's orange, Burgundy,
+Pink, Purple, Blue, Teal or Green; all readable with white text, none the red Shiori uses for errors and
+Delete). A pick applies and saves at once, also to the reading box on open manga pages. It is stored in
+the settings and cached so each page applies it before it is drawn (no white flash in dark mode). Folder
+names are set on the same page.
 
 ## Covers
 

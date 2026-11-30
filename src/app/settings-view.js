@@ -1,7 +1,7 @@
 // Sync settings, Settings (appearance, reading indicator) and folder names.
 import { api, h, clear, send, ago, labelName, safeHttpUrl, applyTheme } from '../ui/dom.js';
 import { DEFAULT_LABELS } from '../lib/labels.js';
-import { ACCENTS, DEFAULT_ACCENT } from '../lib/page-indicator.js';
+import { ACCENTS, DEFAULT_ACCENT, accentOf } from '../lib/page-indicator.js';
 import { load } from './app.js';
 import { $, knownKeys, labelFor, state } from './shared.js';
 
@@ -93,7 +93,7 @@ export function renderPrefs() {
   const sw = f.querySelector('.swatches');
   for (const old of sw.querySelectorAll('label')) old.remove();
   for (const [name, hex] of ACCENTS) {
-    const input = h('input', { type: 'radio', name: 'accent', value: hex, checked: hex === (cfg.accent || ''), attrs: { 'aria-label': name } });
+    const input = h('input', { type: 'radio', name: 'accent', value: hex, checked: hex === accentOf(cfg), attrs: { 'aria-label': name } });
     const dot = h('span', { class: 'swatch', attrs: { title: name } });
     dot.style.background = hex || `light-dark(${DEFAULT_ACCENT.light}, ${DEFAULT_ACCENT.dark})`; // brighter in dark mode
     sw.append(h('label', { class: 'check' }, input, dot));

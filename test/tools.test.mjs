@@ -72,3 +72,10 @@ test('Shiori\'s default orange is the same in base.css and DEFAULT_ACCENT (the r
   const err = /--err: light-dark\((#[0-9a-f]{6})/.exec(css)[1];
   assert.ok(!ACCENTS.some(([, hex]) => hex === err));
 });
+
+test('an accent Shiori no longer offers (the old Red) shows as Shiori\'s orange everywhere', async () => {
+  const { accentOf } = await import('../src/lib/page-indicator.js');
+  assert.equal(accentOf({ accent: '#b91c1c' }), '');
+  assert.equal(accentOf({ accent: '#7a1f33' }), '#7a1f33');
+  assert.equal(accentOf({}), '');
+});

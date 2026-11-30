@@ -10,6 +10,8 @@
  * dark mode); the others are dark enough for white text on them (contrast ≥ 4.5:1) in both themes.
  */
 export const ACCENTS = [['Orange', ''], ['Burgundy', '#7a1f33'], ['Pink', '#be185d'], ['Purple', '#7c3aed'], ['Blue', '#2563eb'], ['Teal', '#0f766e'], ['Green', '#15803d']];
+/** The saved accent if it is still one of ACCENTS (the old Red, or anything else, means Shiori's orange ''). */
+export const accentOf = (cfg) => (ACCENTS.some(([, hex]) => hex && hex === cfg?.accent) ? cfg.accent : '');
 /** Shiori's orange, the accent '' (base.css has the same values as CSS tokens; a test keeps them equal). */
 export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b1209' };
 

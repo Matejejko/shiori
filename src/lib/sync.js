@@ -221,7 +221,8 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     }
     } catch (err) {
       if (localKeys.has(key)) notUploaded.add(key);
-      coverErr ||= err;
+      // the library itself synced, so a refused cover is that file, not your login
+      coverErr ||= err && err.kind === 'auth' ? new Error(`The server refused cover ${file} (HTTP ${err.status}); the rest synced.`) : err;
       log(`cover ${file} failed: ${err.message}`);
     }
   }
