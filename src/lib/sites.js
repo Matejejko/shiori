@@ -47,6 +47,18 @@ function comixPoster(html) {
   return null;
 }
 
+function valirCover(text, slug) {
+  const flat = String(text).replace(/\\"/g, '"');
+  const at = flat.indexOf(`"slug":${JSON.stringify(String(slug))}`);
+  if (at < 0) return null;
+  let best = null;
+  for (const m of flat.matchAll(/"coverImage":"(\/uploads\/series\/[^"]+)"/g)) {
+    const d = Math.abs(m.index - at);
+    if (d < 3000 && (!best || d < best.d)) best = { d, url: m[1] };
+  }
+  return best ? best.url : null;
+}
+
 export const SITES = {
   comix: {
     // where a missing cover is found (adapters.coverSource / coverFromResponse); default: og:image of the series page
@@ -197,6 +209,9 @@ export const SITES = {
     },
   },
   valir: {
+    // the link-preview image is a generated promo card; the page data has every series' cover
+    // (recommendations too): this series' is the one next to its own slug
+    cover: { url: (e, a) => `https://${a.host}/series/comic/${encodeURIComponent(e.slug)}`, pick: (t, e) => valirCover(t, e.slug) },
     name: 'Valir Scans', host: 'valirscans.org',
     seriesRe: [`^/series/comic/(?<slug>${SEG})/?$`],
     chapterRe: [`^/series/comic/(?<slug>${SEG})/chapter/(?<cslug>(?<chap>${NUM_DOT}))/?$`],

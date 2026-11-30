@@ -259,6 +259,10 @@ test('covers for series without one: per-site source, the series\' own image, ht
   assert.equal(coverFromResponse(g, '<p>no image</p>', coverSource(g)), null);
   // no link preview (arena, thunder): the series image MangaThemesia marks itemprop="image", not the recommendations'
   assert.equal(coverFromResponse(g, '<img src="/r.jpg" class="ts-post-image wp-post-image"><img src="/cover.webp" class="wp-post-image" itemprop="image">', coverSource(g)), 'https://read.example/cover.webp');
+  // valir: the page data lists recommendations' covers too: the one next to this series' slug (saved live page)
+  const va = { siteId: 'valir', slug: 'became-a-family-with-the-four-duke-brothers' };
+  assert.equal(coverFromResponse(va, t('valir-series-data.txt'), coverSource(va)), 'https://valirscans.org/uploads/series/2026/04/cover-f8d15e17d59eff474e04271c1d2b4cba.webp');
+  assert.equal(coverFromResponse({ siteId: 'valir', slug: 'not-on-this-page' }, t('valir-series-data.txt'), coverSource(va)), null);
   // vortex: its link preview is a promo card; the API has the cover
   const vx = { siteId: 'vortex', slug: 'a-space-marine-got-a-status-window' };
   assert.equal(coverFromResponse(vx, t('vortex-post-api.json'), coverSource(vx)), 'https://storage.vortexscans.org/upload/series/featured/4/0e4535c6-25fa-4b45-8819-a32375461e2f.png');

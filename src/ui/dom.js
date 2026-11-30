@@ -2,7 +2,7 @@ import { DEFAULT_LABELS } from '../lib/labels.js';
 import { ACCENTS } from '../lib/page-indicator.js';
 
 // the accents are dark enough for white text on them, so as text on the dark theme they need lifting
-export const accentText = (ac) => `light-dark(${ac}, color-mix(in srgb, ${ac} 60%, var(--ink)))`;
+export const accentText = (ac) => `light-dark(${ac}, color-mix(in srgb, ${ac} 50%, var(--ink)))`;
 
 /**
  * Your look (Settings), for every Shiori page: theme 'auto' | 'light' | 'dark' and an accent ('' =

@@ -352,10 +352,17 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
     }));
     await app.click('#edit .edit-toggle');
+    await app.fill('#edit .ed-body input[type=number][step=any]:not([min])', '7'); // an unsaved edit (score)
     await app.setInputFiles('#edit input[type=file]', { name: 'cover.png', mimeType: 'image/png', buffer: png });
-    await app.waitForFunction((t) => document.querySelector('dialog#edit[open] .ed-title')?.textContent === t && !document.querySelector('#edit').classList.contains('editing'), id);
+    // the cover changes in the open window: still editing, the unsaved score still there
     await app.waitForSelector('dialog#edit[open] .ed-cover img.cover');
+    assert.equal(await app.textContent('#edit .ed-foot .small'), 'Cover changed.');
+    assert.equal(await app.evaluate(() => document.querySelector('#edit').classList.contains('editing')), true);
+    assert.equal(await app.inputValue('#edit .ed-body input[type=number][step=any]:not([min])'), '7');
+    assert.equal(await app.textContent('#edit .ed-title'), id);
+    await app.keyboard.press('Escape'); // unsaved edits: the first Escape warns
     await app.keyboard.press('Escape');
+    await app.waitForFunction(() => !document.querySelector('dialog#edit').open);
 
     // "Find cover" for the comix series pinned earlier: its page's embedded poster, served locally
     await ctx.route('https://comix.to/images/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
@@ -369,20 +376,27 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.notEqual(after, before);
   });
 
-  await t.test('Settings: theme and accent for all of Shiori, reading indicator on/off, applied on Save', async () => {
+  await t.test('Settings: theme and accent for all of Shiori, reading indicator on/off, applied and saved as you pick', async () => {
+    const cfgIs = async (want) => { // saved in the background (each pick saves on its own)
+      for (let i = 0; i < 50; i++) {
+        const c = await sw.evaluate(async () => (await self.shiori.store.getConfig()));
+        if (Object.entries(want).every(([k, v]) => c[k] === v)) return c;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error('settings not saved: ' + JSON.stringify(want));
+    };
     await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
+    assert.equal(await app.$('#prefs button[type=submit]'), null, 'no Save button');
     await app.check('#prefs input[name=theme][value=dark]');
+    assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), 'dark', 'applies at once');
     await app.check('#prefs input[name=accent][value="#2563eb"]');
-    assert.equal(await app.evaluate(() => document.documentElement.style.getPropertyValue('--ai')), '', 'nothing applies before Save');
-    assert.equal(await app.textContent('#prefsMsg'), 'Not saved yet.');
-    await app.click('#prefs button[type=submit]');
-    await app.waitForFunction(() => document.querySelector('#prefsMsg')?.textContent === 'Saved.' && document.documentElement.style.getPropertyValue('--ai') === '#2563eb');
-    const cfg = await sw.evaluate(async () => (await self.shiori.store.getConfig()));
+    await app.waitForFunction(() => document.documentElement.style.getPropertyValue('--ai') === '#2563eb');
+    const cfg = await cfgIs({ theme: 'dark', accent: '#2563eb', pageIndicator: true });
     assert.deepEqual([cfg.theme, cfg.accent, cfg.pageIndicator], ['dark', '#2563eb', true]);
+    await app.waitForFunction(() => document.querySelector('#prefsMsg')?.textContent === 'Saved.');
     // the whole page follows: dark theme forced, the accent on Shiori's buttons
-    assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), 'dark');
     assert.equal(await app.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(23, 22, 20)');
-    assert.equal(await app.evaluate(() => getComputedStyle(document.querySelector('#syncNow')).color !== '' && getComputedStyle(document.documentElement).getPropertyValue('--ai').trim()), '#2563eb');
+    assert.equal(await app.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ai').trim()), '#2563eb');
     // the popup too, from its first paint (theme-boot.js reads the cached look)
     const pop = await ctx.newPage();
     await pop.goto(`${base}/src/popup/popup.html`);
@@ -390,32 +404,31 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await pop.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ai').trim()), '#2563eb');
     await pop.close();
     // a background still running an older version answers but ignores settings it doesn't know:
-    // that must not read as "Saved."
+    // that must not read as "Saved.", and the page goes back to what is really saved
     await sw.evaluate(() => { self.shiori.realSavePrefs = self.shiori.handlers.savePrefs; self.shiori.handlers.savePrefs = async () => ({ cfg: await self.shiori.store.getConfig() }); });
     await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
-    await app.check('#prefs input[name=accent][value="#15803d"]');
-    await app.click('#prefs button[type=submit]');
+    await app.click('#prefs input[name=accent][value="#15803d"]'); // not check(): the page undoes it
     await app.waitForFunction(() => /Reload the extension/.test(document.querySelector('#prefsMsg')?.textContent || ''));
+    assert.equal(await app.evaluate(() => document.documentElement.style.getPropertyValue('--ai')), '#2563eb');
+    assert.equal(await app.isChecked('#prefs input[name=accent][value="#2563eb"]'), true);
     await sw.evaluate(() => { self.shiori.handlers.savePrefs = self.shiori.realSavePrefs; });
     // Light really is light, also in browsers that darken light websites automatically
     await app.check('#prefs input[name=theme][value=light]');
-    await app.click('#prefs button[type=submit]');
     await app.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     assert.equal(await app.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light only');
+    assert.equal(await app.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(243, 236, 226)');
+    await cfgIs({ theme: 'light' });
     // back to the defaults for the tests after this one
     await app.check('#prefs input[name=theme][value=auto]');
     await app.check('#prefs input[name=accent][value=""]');
-    await app.click('#prefs button[type=submit]');
     await app.waitForFunction(() => !document.documentElement.dataset.theme && !document.documentElement.style.getPropertyValue('--ai'));
+    await cfgIs({ theme: 'auto', accent: '' });
     assert.equal(await app.$$eval('.labels .card[data-kind=folder] .rows .row', (r) => r.length) >= 5, true, 'folder names live here now');
     assert.equal(await app.evaluate(() => !!globalThis.__shioriIndicator), false, 'no indicator box on Shiori\'s own pages');
     await app.uncheck('#prefs input[name=pageIndicator]');
-    await app.click('#prefs button[type=submit]');
-    await app.waitForFunction(() => document.querySelector('#prefsMsg')?.textContent === 'Saved.');
-    assert.equal((await sw.evaluate(async () => (await self.shiori.store.getConfig()))).pageIndicator, false);
+    await cfgIs({ pageIndicator: false });
     await app.check('#prefs input[name=pageIndicator]');
-    await app.click('#prefs button[type=submit]');
-    await app.waitForFunction(() => document.querySelector('#prefsMsg')?.textContent === 'Saved.');
+    await cfgIs({ pageIndicator: true });
     await app.click('#folderTabs button[data-folder=""]');
   });
 

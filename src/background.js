@@ -9,7 +9,7 @@ import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead } from './lib/tracker.js';
-import { renderPageIndicator, ACCENTS } from './lib/page-indicator.js';
+import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
@@ -81,7 +81,7 @@ async function updateBadge() {
     let n = 0;
     for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e)) n++;
     await api.action.setBadgeText({ text: n ? String(n) : '' });
-    await api.action.setBadgeBackgroundColor({ color: cfg.accent || '#c2410c' });
+    await api.action.setBadgeBackgroundColor({ color: cfg.accent || DEFAULT_ACCENT.light });
   } catch { /* badge is cosmetic */ }
 }
 
@@ -177,6 +177,7 @@ async function showIndicator(tabId, url, again = true) {
     }
     info.theme = got.cfg.theme;
     info.accent = got.cfg.accent;
+    info.defaultAccent = DEFAULT_ACCENT;
     info.url = url;
     const h = held.get(tabId);
     if (h && h.url === url) info.held = { chap: h.chap, known: h.known };

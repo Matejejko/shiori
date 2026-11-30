@@ -4,7 +4,7 @@ import { formPatch } from '../lib/library.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { DEFAULT_LABELS, KNOWN_TAGS, tagKey } from '../lib/labels.js';
 import { computeStats, computeReading, MIN_PER_CHAPTER } from '../lib/stats.js';
-import { ACCENTS } from '../lib/page-indicator.js';
+import { ACCENTS, DEFAULT_ACCENT } from '../lib/page-indicator.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { lib: null, covers: {}, st: null, folder: '' };
@@ -350,11 +350,16 @@ function openEditor(id) {
         h('button', { type: 'button', class: 'edit-toggle view-only', text: 'Edit details', on: { click: () => { dlg.classList.add('editing'); f.progress.focus(); } } }),
         h('button', { type: 'submit', class: 'edit-only', text: 'Save' }))),
   ));
-  // a new cover: from the site or from a file; the window reopens showing it
+  // a new cover: from the site or from a file; shown right here, so unsaved edits stay as they are
   const coverAction = async (run) => {
-    if (dlg.isDirty() && !(await confirmBox('Discard your changes?', 'Your edits to this series are not saved.', 'Discard'))) return;
     msg.textContent = 'Getting the cover…'; msg.className = 'small';
-    try { await run(); dlg.close(); await load(); openEditor(id); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+    try {
+      const { key } = await run();
+      if (!state.covers[key]) Object.assign(state.covers, await send('covers', { keys: [key] }));
+      dlg.querySelector('.ed-cover .cover').replaceWith(h('img', { class: 'cover', src: coverUrl(key, state.covers[key]), attrs: { alt: '' } }));
+      msg.textContent = 'Cover changed.'; msg.className = 'small ok-text';
+      load(); // the library behind the window
+    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
   };
   f.coverFile.addEventListener('change', () => {
     const file = f.coverFile.files[0];
@@ -601,12 +606,12 @@ $('grantHosts').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------------------
-// settings: appearance (all of Shiori) and the reading indicator; applied when you press Save
+// settings: appearance (all of Shiori) and the reading indicator; applied and saved as you pick
 
 const prefsForm = () => $('prefs');
 function renderPrefs() {
   if (!state.st) return;
-  $('prefsMsg').textContent = '';
+  $('prefsMsg').textContent = 'Changes apply and save as you pick them.'; $('prefsMsg').className = 'small muted';
   const f = prefsForm(), cfg = state.st.cfg;
   f.pageIndicator.checked = cfg.pageIndicator !== false;
   for (const r of f.querySelectorAll('input[name=theme]')) r.checked = r.value === (cfg.theme || 'auto');
@@ -615,26 +620,29 @@ function renderPrefs() {
   for (const [name, hex] of ACCENTS) {
     const input = h('input', { type: 'radio', name: 'accent', value: hex, checked: hex === (cfg.accent || ''), attrs: { 'aria-label': name } });
     const dot = h('span', { class: 'swatch', attrs: { title: name } });
-    dot.style.background = hex || 'light-dark(#c2410c, #f97316)'; // Shiori's orange is brighter in dark mode
+    dot.style.background = hex || `light-dark(${DEFAULT_ACCENT.light}, ${DEFAULT_ACCENT.dark})`; // brighter in dark mode
     sw.append(h('label', { class: 'check' }, input, dot));
   }
 }
-prefsForm().addEventListener('change', () => { $('prefsMsg').textContent = 'Not saved yet.'; $('prefsMsg').className = 'small muted'; });
-prefsForm().addEventListener('submit', async (ev) => {
-  ev.preventDefault();
+prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
+prefsForm().addEventListener('change', async () => {
   const f = prefsForm(), msg = $('prefsMsg');
   const prefs = { pageIndicator: f.pageIndicator.checked, theme: f.querySelector('input[name=theme]:checked')?.value, accent: f.querySelector('input[name=accent]:checked')?.value };
+  applyTheme({ ...state.st.cfg, ...prefs }); // at once; saved just below
   try {
     const cfg = (await send('savePrefs', { prefs })).cfg;
     // "Saved." only when the background really stored it (an old background still running after
     // an update answers, but ignores settings it doesn't know)
     if (cfg.theme !== prefs.theme || (cfg.accent || '') !== prefs.accent || cfg.pageIndicator !== prefs.pageIndicator) {
-      throw new Error('Not saved: Shiori\'s background is an older version. Reload the extension (chrome://extensions → ↻ on Shiori) and save again.');
+      throw new Error('Not saved: Shiori\'s background is an older version. Reload the extension (chrome://extensions → ↻ on Shiori) and choose again.');
     }
     state.st.cfg = cfg;
     applyTheme(cfg);
     msg.textContent = 'Saved.'; msg.className = 'small ok-text';
-  } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; }
+  } catch (e) {
+    applyTheme(state.st.cfg); renderPrefs(); // back to what is really saved
+    msg.textContent = e.message; msg.className = 'small err-text';
+  }
 });
 
 // ---------------------------------------------------------------------------------------

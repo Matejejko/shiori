@@ -62,3 +62,13 @@ test('converter: reads exactly the backup and library versions this Shiori write
   assert.throws(() => toMangaPin(backup(BACKUP_VERSION + 1, LIB_VERSION)), /newer Shiori/);
   assert.throws(() => toMangaPin(backup(BACKUP_VERSION, LIB_VERSION + 1)), /newer Shiori/);
 });
+
+test('Shiori\'s default orange is the same in base.css and DEFAULT_ACCENT (the reading box and badge use the constant)', async () => {
+  const { DEFAULT_ACCENT, ACCENTS } = await import('../src/lib/page-indicator.js');
+  const css = readFileSync(join(import.meta.dirname, '..', 'src', 'ui', 'base.css'), 'utf8');
+  assert.match(css, new RegExp(`--ai: light-dark\\(${DEFAULT_ACCENT.light}, ${DEFAULT_ACCENT.dark}\\)`));
+  assert.match(css, new RegExp(`--ai-ink: light-dark\\(#ffffff, ${DEFAULT_ACCENT.darkInk}\\)`));
+  // no accent is the error red (Save would look like Delete)
+  const err = /--err: light-dark\((#[0-9a-f]{6})/.exec(css)[1];
+  assert.ok(!ACCENTS.some(([, hex]) => hex === err));
+});

@@ -9,7 +9,9 @@
  * Accent colours for all of Shiori (Settings). '' = Shiori's orange (#c2410c, brighter #f97316 in
  * dark mode); the others are dark enough for white text on them (contrast ≥ 4.5:1) in both themes.
  */
-export const ACCENTS = [['Orange', ''], ['Red', '#b91c1c'], ['Pink', '#be185d'], ['Purple', '#7c3aed'], ['Blue', '#2563eb'], ['Teal', '#0f766e'], ['Green', '#15803d']];
+export const ACCENTS = [['Orange', ''], ['Burgundy', '#7a1f33'], ['Pink', '#be185d'], ['Purple', '#7c3aed'], ['Blue', '#2563eb'], ['Teal', '#0f766e'], ['Green', '#15803d']];
+/** Shiori's orange, the accent '' (base.css has the same values as CSS tokens; a test keeps them equal). */
+export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b1209' };
 
 /**
  * @param {null | {url?:string, hide?:boolean, state:'pinned'|'seen'|'new', read:number|null, latest?:number|null,
@@ -34,11 +36,13 @@ export function renderPageIndicator(info) {
 
   // your look (Settings): theme and accent, as on Shiori's own pages
   const accent = /^#[0-9a-f]{6}$/i.test(info.accent || '') ? info.accent : null;
-  const dark = `.box { --bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);${accent ? '' : ' --ac: #f97316; --acink: #1b1209;'} }`;
+  const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : null);
+  const def = info.defaultAccent || {}; // DEFAULT_ACCENT, passed in (this function can't import)
+  const dark = `.box { --bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);${accent ? '' : ` --ac: ${hex(def.dark)}; --acink: ${hex(def.darkInk)};`} }`;
   const style = el('style');
   style.textContent = `
     :host { all: initial; }
-    .box { --bg: #fbf7f1; --ink: #2a2118; --ink2: #6e604f; --line: #e2d6c6; --hover: rgba(42,33,24,.07); --shadow: rgba(42,33,24,.2); --ac: ${accent || '#c2410c'}; --acink: #fff;
+    .box { --bg: #fbf7f1; --ink: #2a2118; --ink2: #6e604f; --line: #e2d6c6; --hover: rgba(42,33,24,.07); --shadow: rgba(42,33,24,.2); --ac: ${accent || hex(def.light)}; --acink: #fff;
       position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; align-items: center; gap: 10px;
       padding: 8px 8px 8px 10px; border-radius: 12px; font: 500 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 24px var(--shadow); max-width: calc(100vw - 32px); }

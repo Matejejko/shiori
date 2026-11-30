@@ -239,7 +239,7 @@ export function coverSource(entry) {
 /** The cover image URL in that page/API response, absolute and http(s), or null. */
 export function coverFromResponse(entry, text, base) {
   const a = getAdapter(entry.siteId);
-  const u = a?.cover ? a.cover.pick(text) : metaImage(text) || itemImage(text);
+  const u = a?.cover ? a.cover.pick(text, entry) : metaImage(text) || itemImage(text);
   if (typeof u !== 'string' || !u) return null;
   try { const r = new URL(u, base); return /^https?:$/.test(r.protocol) ? r.href : null; } catch { return null; }
 }

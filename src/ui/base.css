@@ -1,41 +1,26 @@
 /* Shiori: covers on warm paper, one accent colour, a small badge for new chapters,
    screentone for missing covers. Tokens + shared components. */
 :root {
-  /* light: warm parchment, the dark theme's browns in light (text contrast ≥ 4.5:1 on both surfaces) */
-  --paper: #f3ece2; --sheet: #fbf7f1; --ink: #2a2118; --ink-2: #6e604f;
-  --line: #e2d6c6; --edge: #8f8170;
-  --ai: #c2410c; --ai-ink: #ffffff; --ai-soft: #f6e3d4;
-  --ok: #166534; --err: #b91c1c; --warn: #a16207;
-  --tone: #ddd0bd;
-  --shadow-float: 0 16px 40px rgb(42 33 24 / .2);
+  /* each colour once as light-dark(light, dark): color-scheme picks the side. Light: warm parchment,
+     the dark theme's browns in light (text contrast ≥ 4.5:1 on both surfaces) */
+  --paper: light-dark(#f3ece2, #171614); --sheet: light-dark(#fbf7f1, #22201d);
+  --ink: light-dark(#2a2118, #ece8e1); --ink-2: light-dark(#6e604f, #a39d93);
+  --line: light-dark(#e2d6c6, #37332e); --edge: light-dark(#8f8170, #77706a);
+  /* Shiori's orange (= DEFAULT_ACCENT in lib/page-indicator.js) */
+  --ai: light-dark(#c2410c, #f97316); --ai-ink: light-dark(#ffffff, #1b1209); --ai-soft: light-dark(#f6e3d4, #3a2a1d);
+  --ok: light-dark(#166534, #4ade80); --err: light-dark(#b91c1c, #f87171); --warn: light-dark(#a16207, #facc15);
+  --tone: light-dark(#ddd0bd, #3d3833);
+  --shadow-float: 0 16px 40px light-dark(rgb(42 33 24 / .2), rgb(0 0 0 / .5));
   --r-cover: 3px; --r-ctl: 6px; --r-float: 12px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ctl-h: 34px;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Hiragino Sans", "Noto Sans CJK JP", "Apple SD Gothic Neo", sans-serif;
-  color-scheme: light dark;
   --ai-text: var(--ai); /* the accent as text or outline; a chosen accent lightens it in dark mode (ui/dom.js applyTheme) */
+  color-scheme: light dark; /* follow the system */
 }
-/* theme (Settings): follows the system unless <html data-theme="light|dark"> forces one; an accent
-   colour, when chosen, is set inline on <html> (--ai, --ai-ink, --ai-soft) — see ui/dom.js applyTheme */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --paper: #171614; --sheet: #22201d; --ink: #ece8e1; --ink-2: #a39d93;
-    --line: #37332e; --edge: #77706a;
-    --ai: #f97316; --ai-ink: #1b1209; --ai-soft: #3a2a1d;
-    --ok: #4ade80; --err: #f87171; --warn: #facc15;
-    --tone: #3d3833;
-    --shadow-float: 0 16px 40px rgb(0 0 0 / .5);
-  }
-}
-:root[data-theme="dark"] {
-    --paper: #171614; --sheet: #22201d; --ink: #ece8e1; --ink-2: #a39d93;
-    --line: #37332e; --edge: #77706a;
-    --ai: #f97316; --ai-ink: #1b1209; --ai-soft: #3a2a1d;
-    --ok: #4ade80; --err: #f87171; --warn: #facc15;
-    --tone: #3d3833;
-    --shadow-float: 0 16px 40px rgb(0 0 0 / .5);
-  color-scheme: dark;
-}
+/* theme (Settings): <html data-theme="light|dark"> forces one; an accent colour, when chosen, is set
+   inline on <html> (--ai, --ai-ink, --ai-soft, --ai-text) — see ui/dom.js applyTheme */
+:root[data-theme="dark"] { color-scheme: dark; }
 /* "only": browsers with automatic dark mode for websites (Chrome's Auto Dark Mode, Brave, Opera)
    would otherwise repaint a light-only page dark — you chose Light */
 :root[data-theme="light"] { color-scheme: only light; }
