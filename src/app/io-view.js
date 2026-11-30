@@ -1,0 +1,83 @@
+// Import / Export tab.
+import { h, clear, send } from '../ui/dom.js';
+import { load } from './app.js';
+import { $, confirmBox, state } from './shared.js';
+
+// ---------------------------------------------------------------------------------------
+// import / export
+
+let fileText = null;
+async function dryRun() {
+  const box = clear($('summary'));
+  if (!fileText) return;
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  const source = document.querySelector('input[name=source]:checked').value;
+  box.append(h('p', { class: 'muted', text: 'Analysing…' }));
+  let r;
+  try { r = await send('importFile', { text: fileText, mode, source, apply: false }); }
+  catch (e) { clear(box).append(h('p', { class: 'err-text', text: 'Cannot import: ' + e.message })); return; }
+  const s = r.summary;
+  const names = (list) => h('ul', {}, list.slice(0, 200).map((x) => h('li', { text: `${x.name} (${x.siteId})` })));
+  clear(box).append(h('div', { class: 'summary' },
+    h('h2', { text: `Dry run — ${mode === 'replace' ? 'replace' : 'merge'}` }),
+    h('p', { class: 'muted small', text: mode === 'replace'
+      ? 'Series not in the file are deleted on all devices; series in the file are kept and merged like sync (newer reading and edits are never rolled back).'
+      : 'Series from the file are merged in like sync (newer reading and edits win).' }),
+    s.syncWarning ? h('p', { class: 'err-text small', text: s.syncWarning }) : null,
+    h('dl', {},
+      h('dt', { text: 'In file' }), h('dd', { text: `${s.fileEntries} entries, ${s.fileCovers} covers` }),
+      h('dt', { text: 'New' }), h('dd', { text: String(s.added.length) }),
+      h('dt', { text: 'Updated' }), h('dd', { text: String(s.updated.length) }),
+      h('dt', { text: 'Unchanged' }), h('dd', { text: String(s.unchanged) }),
+      mode === 'replace' || s.removed.length ? [h('dt', { text: 'Removed from library' }), h('dd', { class: s.removed.length ? 'err-text' : '', text: String(s.removed.length) })] : null,
+      s.skippedDeleted.length ? [h('dt', { text: 'Deleted here — not re-added' }), h('dd', { text: `${s.skippedDeleted.length} (use Replace to bring them back)` })] : null,
+      s.restored.length ? [h('dt', { text: 'Restored (were deleted)' }), h('dd', { text: String(s.restored.length) })] : null,
+      h('dt', { text: 'New covers' }), h('dd', { text: String(s.newCovers) }),
+      h('dt', { text: 'Covers missing everywhere' }), h('dd', { text: `${s.missingCovers.length} (kept as references)` }),
+      s.unverifiedCovers.length ? [h('dt', { text: 'Covers not matching their key' }), h('dd', { class: 'err-text', text: `${s.unverifiedCovers.length} (kept for export, not synced)` })] : null,
+      h('dt', { text: 'File' }), h('dd', { text: s.kind === 'shiori' ? 'Shiori backup' : s.kind === 'snapshot' ? 'Server snapshot (covers come from your server)' : 'MangaPin export' }),
+      s.problemCount ? [h('dt', { text: 'Warnings' }), h('dd', { text: String(s.problemCount) })] : null,
+    ),
+    s.added.length ? h('details', {}, h('summary', { text: 'New entries' }), names(s.added)) : null,
+    s.updated.length ? h('details', {}, h('summary', { text: 'Updated entries' }), names(s.updated)) : null,
+    s.removed.length ? h('details', { attrs: { open: true } }, h('summary', { text: 'Entries that will be deleted' }), names(s.removed)) : null,
+    s.problems.length ? h('details', {}, h('summary', { text: 'Warnings' }), h('ul', {}, s.problems.map((p) => h('li', { text: p })))) : null,
+    h('div', { class: 'row tight' },
+      h('button', { type: 'button', text: mode === 'replace' ? `Replace library (${s.fileEntries} entries)` : `Merge ${s.added.length + s.updated.length} changes`, on: { click: async (ev) => {
+        if (s.removed.length && !(await confirmBox(mode === 'replace' ? 'Replace your library?' : 'Import this file?',
+          mode === 'replace' ? `${s.removed.length} series that are not in the file will be deleted on all synced devices.` : `${s.removed.length} series deleted on the device this backup came from will be deleted here and on all synced devices.`,
+          mode === 'replace' ? 'Replace library' : 'Import'))) return;
+        ev.target.disabled = true;
+        try {
+          await send('importFile', { text: fileText, mode, source, apply: true, planId: s.planId });
+          clear(box).append(h('p', { class: 'ok-text', text: `Imported. Library now has ${(await send('state')).count} entries.` }));
+          fileText = null; $('file').value = ''; // switching Merge/Replace must not re-offer the same file
+          state.covers = {};
+          await load();
+        } catch (e) {
+          if (/^PLAN_CHANGED/.test(e.message)) { dryRun(); return; }
+          box.append(h('p', { class: 'err-text', text: e.message })); ev.target.disabled = false;
+        }
+      } } }),
+    ),
+  ));
+}
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0];
+  fileText = file ? await file.text() : null;
+  dryRun();
+});
+for (const r of document.querySelectorAll('input[name=mode], input[name=source]')) r.addEventListener('change', dryRun);
+
+$('export').addEventListener('click', async () => {
+  $('exportMsg').textContent = 'Building…';
+  try {
+    const { name, text } = await send('exportFile');
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = h('a', { attrs: { download: name } });
+    a.href = url;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    $('exportMsg').textContent = `${name} (${(text.length / 1024 / 1024).toFixed(2)} MB)`;
+  } catch (e) { $('exportMsg').textContent = e.message; }
+});

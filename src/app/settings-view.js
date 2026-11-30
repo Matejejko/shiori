@@ -1,0 +1,169 @@
+// Sync settings, Settings (appearance, reading indicator) and folder names.
+import { api, h, clear, send, ago, labelName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { DEFAULT_LABELS } from '../lib/labels.js';
+import { ACCENTS, DEFAULT_ACCENT } from '../lib/page-indicator.js';
+import { load } from './app.js';
+import { $, knownKeys, labelFor, state } from './shared.js';
+
+// ---------------------------------------------------------------------------------------
+// settings
+
+export async function renderSettings() {
+  const st = await send('state');
+  state.st = st;
+  const form = $('settings');
+  form.davUrl.value = st.cfg.davUrl || '';
+  form.user.value = st.cfg.user || '';
+  form.token.value = '';
+  form.token.placeholder = st.hasToken ? '(saved — leave empty to keep)' : 'paste app token';
+  form.autoSync.checked = !!st.cfg.autoSync;
+  form.releaseChecks.checked = !!st.cfg.releaseChecks;
+  if (state.lib) {
+    clear(form.releaseFolder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === st.cfg.releaseFolder })));
+  }
+  try {
+    const all = await api.permissions.contains({ origins: ['<all_urls>'] });
+    $('hostAccess').hidden = all;
+  } catch { $('hostAccess').hidden = true; }
+  renderStatus(st);
+}
+
+export function renderStatus(st) {
+  const s = st.sync;
+  clear($('status')).append(h('dl', { class: 'summary' },
+    h('dt', { text: 'Library' }), h('dd', { text: `${st.count} entries, ${st.covers} covers stored locally` }),
+    h('dt', { text: 'Last successful sync' }), h('dd', { text: s.lastOk ? `${new Date(s.lastOk).toLocaleString()} (${ago(s.lastOk)})` : 'never' }),
+    h('dt', { text: 'Last attempt' }), h('dd', { text: s.lastAttempt ? new Date(s.lastAttempt).toLocaleString() : 'never' }),
+    h('dt', { text: 'Pending local changes' }), h('dd', { text: s.dirty ? 'yes' : 'no' }),
+    s.lastError ? [h('dt', { text: 'Last error' }), h('dd', { class: 'err-text', text: s.lastError })] : null,
+    s.lastStats ? [h('dt', { text: 'Last sync' }), h('dd', { text: `pushed: ${s.lastStats.pushed ? 'yes' : 'no'}, pulled ${s.lastStats.pulled} entries, covers ↑${s.lastStats.coversUp} ↓${s.lastStats.coversDown}, 412 retries ${s.lastStats.conflicts}` })] : null,
+  ));
+}
+
+function formCfg() {
+  const form = $('settings');
+  return {
+    cfg: { davUrl: form.davUrl.value.trim(), user: form.user.value.trim(), autoSync: form.autoSync.checked, releaseChecks: form.releaseChecks.checked, releaseFolder: Number(form.releaseFolder.value) || 1 },
+    token: form.token.value,
+  };
+}
+function ensureHostPermission(url) {
+  // Firefox MV3 treats host permissions as optional until granted. request() must be the first
+  // await in the click handler (user gesture); it resolves true at once when already granted.
+  try { return api.permissions.request({ origins: [new URL(url).origin + '/*'] }).catch(() => false); } catch { return Promise.resolve(false); }
+}
+$('settings').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const { cfg, token } = formCfg();
+  const msg = $('settingsMsg');
+  if (!safeHttpUrl(cfg.davUrl)) { msg.textContent = 'URL must be http(s)'; msg.className = 'small err-text'; return; }
+  await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
+  let saved;
+  try { ({ cfg: saved } = await send('saveSettings', { cfg, token: token || undefined })); }
+  catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; return; }
+  msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
+  renderSettings();
+});
+$('test').addEventListener('click', async () => {
+  const { cfg, token } = formCfg();
+  const msg = $('settingsMsg');
+  msg.textContent = 'Testing…'; msg.className = 'small';
+  await ensureHostPermission(cfg.davUrl);
+  const r = await send('testConnection', { cfg, token: token || undefined }).catch((e) => ({ ok: false, error: e.message }));
+  if (r.ok && r.davUrl) $('settings').davUrl.value = r.davUrl; // a bare server address, completed
+  msg.textContent = r.ok ? r.message : r.error;
+  msg.className = 'small ' + (r.ok ? 'ok-text' : 'err-text');
+});
+
+$('grantHosts').addEventListener('click', async () => {
+  try { await api.permissions.request({ origins: ['<all_urls>'] }); } catch { /* user said no */ }
+  renderSettings();
+});
+
+// ---------------------------------------------------------------------------------------
+// settings: appearance (all of Shiori) and the reading indicator; applied and saved as you pick
+
+const prefsForm = () => $('prefs');
+export function renderPrefs() {
+  if (!state.st) return;
+  $('prefsMsg').textContent = 'Changes apply and save as you pick them.'; $('prefsMsg').className = 'small muted';
+  const f = prefsForm(), cfg = state.st.cfg;
+  f.pageIndicator.checked = cfg.pageIndicator !== false;
+  for (const r of f.querySelectorAll('input[name=theme]')) r.checked = r.value === (cfg.theme || 'auto');
+  const sw = f.querySelector('.swatches');
+  for (const old of sw.querySelectorAll('label')) old.remove();
+  for (const [name, hex] of ACCENTS) {
+    const input = h('input', { type: 'radio', name: 'accent', value: hex, checked: hex === (cfg.accent || ''), attrs: { 'aria-label': name } });
+    const dot = h('span', { class: 'swatch', attrs: { title: name } });
+    dot.style.background = hex || `light-dark(${DEFAULT_ACCENT.light}, ${DEFAULT_ACCENT.dark})`; // brighter in dark mode
+    sw.append(h('label', { class: 'check' }, input, dot));
+  }
+}
+prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
+prefsForm().addEventListener('change', async () => {
+  const f = prefsForm(), msg = $('prefsMsg');
+  const prefs = { pageIndicator: f.pageIndicator.checked, theme: f.querySelector('input[name=theme]:checked')?.value, accent: f.querySelector('input[name=accent]:checked')?.value };
+  applyTheme({ ...state.st.cfg, ...prefs }); // at once; saved just below
+  try {
+    const cfg = (await send('savePrefs', { prefs })).cfg;
+    // "Saved." only when the background really stored it (an old background still running after
+    // an update answers, but ignores settings it doesn't know)
+    if (cfg.theme !== prefs.theme || (cfg.accent || '') !== prefs.accent || cfg.pageIndicator !== prefs.pageIndicator) {
+      throw new Error('Not saved: Shiori\'s background is an older version. Reload the extension (chrome://extensions → ↻ on Shiori) and choose again.');
+    }
+    state.st.cfg = cfg;
+    applyTheme(cfg);
+    msg.textContent = 'Saved.'; msg.className = 'small ok-text';
+  } catch (e) {
+    applyTheme(state.st.cfg); renderPrefs(); // back to what is really saved
+    msg.textContent = e.message; msg.className = 'small err-text';
+  }
+});
+
+// ---------------------------------------------------------------------------------------
+// labels
+
+function labelRow(kind, key, name) {
+  const builtIn = key !== '' && DEFAULT_LABELS[kind]?.[key] !== undefined; // can be renamed, not removed
+  return h('div', { class: 'row tight' },
+    h('input', { class: 'key', type: 'number', step: 1, min: 1, value: key, attrs: { 'aria-label': `${kind} number`, readonly: builtIn } }),
+    h('input', { class: 'grow', type: 'text', value: name, placeholder: builtIn ? DEFAULT_LABELS[kind][key] : 'name', attrs: { 'aria-label': `${kind} name`, maxlength: 40 } }),
+    builtIn ? h('span', { class: 'icon', attrs: { 'aria-hidden': 'true' } })
+      : h('button', { type: 'button', class: 'ghost icon', text: '✕', attrs: { 'aria-label': `remove ${kind} ${key}` }, on: { click: (ev) => ev.target.closest('.row').remove() } }));
+}
+let labelsBase = { folder: {}, type: {}, tag: {} }; // names as rendered: only changes are saved
+export function renderLabels() {
+  if (!state.lib) return;
+  labelsBase = { folder: {} };
+  for (const card of document.querySelectorAll('.labels .card')) {
+    const kind = card.dataset.kind;
+    const rows = clear(card.querySelector('.rows'));
+    for (const k of knownKeys(kind)) {
+      const n = labelName(state.lib.labels, kind, k) || '';
+      if (n) labelsBase[kind][String(k)] = n;
+      rows.append(labelRow(kind, k, n));
+    }
+    card.querySelector('.add').onclick = () => rows.append(labelRow(kind, '', ''));
+  }
+}
+$('saveLabels').addEventListener('click', async () => {
+  const labels = { folder: {} };
+  const fail = (t) => { $('labelsMsg').textContent = t; $('labelsMsg').className = 'small err-text'; };
+  for (const card of document.querySelectorAll('.labels .card')) {
+    const kind = card.dataset.kind, used = new Set();
+    for (const row of card.querySelectorAll('.rows .row')) {
+      const [k, n] = row.querySelectorAll('input');
+      if (k.value === '' && !n.value.trim()) continue; // an empty new row
+      const num = Number(k.value);
+      if (!Number.isInteger(num) || num < 1) return fail(`Folder numbers are whole numbers from 1 (“${k.value}”).`);
+      if (used.has(num)) return fail(`Folder ${num} is listed twice: change one number.`);
+      used.add(num);
+      if (n.value.trim()) labels[kind][String(num)] = n.value.trim().slice(0, 40);
+    }
+  }
+  try {
+    await send('saveLabels', { labels, base: labelsBase });
+    $('labelsMsg').textContent = 'Saved.'; $('labelsMsg').className = 'small ok-text';
+    await load(); renderLabels();
+  } catch (e) { $('labelsMsg').textContent = e.message; $('labelsMsg').className = 'small err-text'; }
+});

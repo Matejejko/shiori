@@ -1,0 +1,182 @@
+// The series window: details, editing, covers, moving to another site.
+import { h, clear, send, fmtChap, ago, coverUrl, safeHttpUrl } from '../ui/dom.js';
+import { formPatch } from '../lib/library.js';
+import { bytesToB64 } from '../lib/base64.js';
+import { load } from './app.js';
+import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
+
+// ---------------------------------------------------------------------------------------
+// editor
+
+function numOrEmpty(v) { return v === undefined || v === null ? '' : String(v); }
+const toDateInput = (ts) => (ts ? new Date(ts - new Date(ts).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '');
+const fromDateInput = (s) => (s ? new Date(s + 'T12:00:00').getTime() : undefined);
+
+// close the series window, but ask first when edits would be lost (set per window in openEditor)
+async function closeEditor() {
+  const d = $('edit');
+  if (d.isDirty && d.isDirty() && !(await confirmBox('Discard your changes?', 'Your edits to this series are not saved.', 'Discard'))) return;
+  d.close();
+}
+// click on the backdrop (outside the window) closes the series dialog and the confirmation
+$('edit').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) closeEditor(); });
+// Escape with unsaved edits: the first press warns, the second discards. (No nested dialog: an
+// Escape is not a user activation, and Chrome then ties a dialog opened from it to this one.)
+$('edit').addEventListener('cancel', (ev) => {
+  const d = ev.currentTarget;
+  if (d.isDirty && d.isDirty() && !d.escArmed) { ev.preventDefault(); d.escArmed = true; d.warn('Unsaved changes: press Escape again to discard them, or Save.'); }
+});
+
+
+export function openEditor(id) {
+  const e = state.lib.entries.find((x) => x.id === id);
+  if (!e) return;
+  const dlg = clear($('edit'));
+  const urls = state.lib.urls[id] || {};
+  const f = {
+    name: h('input', { type: 'text', value: e.name || '' }),
+    url: h('input', { type: 'url', value: e.url || '', placeholder: urls.series || 'https://…' }),
+    folder: h('select', {}, knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === e.folder }))),
+    type: h('select', {}, h('option', { value: '', text: '(none)' }), knownKeys('type').map((v) => h('option', { value: v, text: labelFor('type', v), selected: v === e.type }))),
+    tags: h('details', { class: 'tagpick' }, h('summary'), h('div', { class: 'opts', role: 'group', attrs: { 'aria-label': 'Tags' } })),
+    newTag: h('input', { type: 'text', placeholder: 'e.g. Tower Climbing', attrs: { maxlength: 40 } }),
+    score: h('input', { type: 'number', step: 'any', value: numOrEmpty(e.score) }),
+    startTs: h('input', { type: 'date', value: toDateInput(e.startTs) }),
+    endTs: h('input', { type: 'date', value: toDateInput(e.endTs) }),
+    progress: h('input', { type: 'number', step: 'any', min: 0, value: numOrEmpty(e.progress?.chap) }),
+    coverFile: h('input', { type: 'file', accept: 'image/*', attrs: { hidden: true, 'aria-label': 'Cover image file' } }),
+    moveUrl: h('input', { type: 'url', placeholder: 'https://new-site/series/…', attrs: { 'aria-label': 'Address of the series on the new site' } }),
+  };
+  fillTagPicker(f.tags, knownKeys('tag', true), new Set(Array.isArray(e.tags) ? e.tags : []), '(no tags)');
+  // values as shown; Save sends only what differs from this snapshot (see formPatch)
+  const readForm = () => ({
+    name: f.name.value.trim(), url: f.url.value.trim() || undefined, folder: Number(f.folder.value),
+    type: f.type.value === '' ? undefined : Number(f.type.value),
+    tags: pickedTags(f.tags).concat(f.newTag.value.trim() ? [f.newTag.value.trim()] : []),
+    score: f.score.value === '' ? undefined : Number(f.score.value),
+    startTs: f.startTs.value === toDateInput(e.startTs) ? e.startTs : fromDateInput(f.startTs.value),
+    endTs: f.endTs.value === toDateInput(e.endTs) ? e.endTs : fromDateInput(f.endTs.value),
+  });
+  const init = { ...readForm(), progress: f.progress.value };
+  const msg = h('span', { class: 'small' });
+  const seriesLink = safeHttpUrl(e.url || urls.series);
+  const nextLink = safeHttpUrl(urls.next);
+  dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
+    ev.preventDefault();
+    try {
+      if (f.url.value.trim() !== (init.url ?? '') && f.url.value.trim() && !safeHttpUrl(f.url.value.trim())) throw new Error('URL must start with http(s)://');
+      const cur = readForm();
+      if (cur.name === '') cur.name = init.name; // an empty name is not a rename
+      const patch = formPatch(e, init, cur);
+      if (Object.keys(patch).length) await send('edit', { id, patch });
+      const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
+      if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
+      if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
+      dlg.close();
+      await load();
+    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+  } } },
+    // details view (default) — "Edit details" switches the same dialog into the form
+    h('div', { class: 'ed-head' },
+      h('span', { class: 'ed-cover' },
+        e.img && state.covers[e.img] ? h('img', { class: 'cover', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '' } }) : h('span', { class: 'cover tone' }),
+        unreadBy(e) > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(unreadBy(e))}` }) : null),
+      h('div', { class: 'ed-info' },
+        h('h2', { class: 'ed-title', id: 'edTitle', text: e.name, attrs: { title: e.name } }),
+        h('div', { class: 'line' },
+          h('span', { class: 'chip site', text: e.siteId }),
+          h('span', { class: 'chip', text: labelFor('folder', e.folder) }),
+          e.type !== undefined ? h('span', { class: 'chip', text: labelFor('type', e.type) }) : null),
+        h('div', { class: 'ed-progress' },
+          typeof e.progress?.chap === 'number'
+            ? h('span', { class: 'stat' }, h('span', { class: 'num big', text: fmtChap(e.progress.chap) }), typeof e.latest?.chap === 'number' ? h('span', { class: 'of', text: `of ${fmtChap(e.latest.chap)}` }) : null)
+            : h('span', { class: 'stat' }, h('span', { class: 'num big quiet', text: 'Not started' })),
+          typeof e.progress?.chap === 'number' && typeof e.latest?.chap === 'number' ? h('progress', { attrs: { max: e.latest.chap, value: Math.min(e.progress.chap, e.latest.chap), 'aria-hidden': 'true' } }) : null,
+          h('span', { class: 'muted small', text: typeof e.latest?.chap === 'number'
+            ? `Latest chapter ${fmtChap(e.latest.chap)}${e.latest.ts ? `, found ${ago(e.latest.ts)}` : ''}`
+            : 'No chapters found yet. Check releases looks them up.' })),
+        h('div', { class: 'row tight ed-links' },
+          nextLink ? h('a', { class: 'btn', href: nextLink, text: `Continue: ch ${fmtChap(e.next?.chap)}`, target: '_blank', rel: 'noopener noreferrer' }) : null,
+          seriesLink ? h('a', { class: nextLink ? 'btn ghost' : 'btn', href: seriesLink, text: 'Open series', target: '_blank', rel: 'noopener noreferrer' }) : null),
+      )),
+    h('div', { class: 'ed-view' },
+      Array.isArray(e.tags) && e.tags.length ? h('div', { class: 'tags' }, e.tags.map((t) => h('span', { class: 'chip', text: labelFor('tag', t) }))) : h('p', { class: 'muted small', text: 'No tags yet.' }),
+      h('dl', { class: 'facts' },
+        h('dt', { text: 'Score' }), h('dd', { text: e.score ?? '–' }),
+        h('dt', { text: 'Started' }), h('dd', { text: e.startTs ? new Date(e.startTs).toLocaleDateString() : '–' }),
+        h('dt', { text: 'Finished' }), h('dd', { text: e.endTs ? new Date(e.endTs).toLocaleDateString() : '–' }),
+        h('dt', { text: 'Source' }), h('dd', { class: 'muted', text: `${e.siteId} / ${e.slug}` }))),
+    h('div', { class: 'ed-body' },
+      h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Reading' }),
+        h('label', {}, 'Progress (chapter)', f.progress),
+        h('label', {}, 'Score', f.score),
+        h('label', {}, 'Started', f.startTs),
+        h('label', {}, 'Finished', f.endTs)),
+      h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Shelf' }),
+        h('label', {}, 'Folder', f.folder),
+        h('label', {}, 'Type', f.type),
+        h('div', { class: 'full' }, h('div', { class: 'lbl', text: 'Tags' }), f.tags),
+        h('label', {}, 'Add a tag', f.newTag)),
+      h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Series' }),
+        h('label', { class: 'full' }, 'Name', f.name),
+        h('label', { class: 'full' }, 'Series URL (optional; rebuilt from site + slug when empty)', f.url),
+        h('div', { class: 'full' }, h('div', { class: 'lbl', text: 'Cover' }),
+          h('div', { class: 'row tight' },
+            h('button', { type: 'button', class: 'ghost', text: 'Find cover', attrs: { title: 'Look the cover up on the site' }, on: { click: () => coverAction(() => send('findCover', { id })) } }),
+            h('button', { type: 'button', class: 'ghost', text: 'Upload image…', on: { click: () => f.coverFile.click() } }),
+            f.coverFile))),
+      h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Move to another site' }),
+        h('p', { class: 'muted small full', text: 'Site gone or moved? Paste this series’ address on the new site. Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
+        h('div', { class: 'full row tight' }, f.moveUrl, h('button', { type: 'button', class: 'ghost', text: 'Move', on: { click: async () => {
+          try {
+            const r = await send('move', { id, url: f.moveUrl.value });
+            dlg.close();
+            await load();
+            openEditor(r.id);
+          } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+        } } })))),
+    h('div', { class: 'ed-foot' },
+      h('div', { class: 'row tight' },
+        h('button', { type: 'button', class: 'danger quiet edit-only', text: 'Delete', on: { click: async () => {
+        if (!(await confirmBox(`Delete “${e.name}”?`, 'It is removed from this library and from your other synced devices.', 'Delete'))) return;
+        try { await send('remove', { id }); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; return; }
+        dlg.close();
+        await load();
+        $('q').focus();
+      } } }),
+        h('button', { type: 'button', class: 'ghost view-only', text: 'Check releases', on: { click: async () => {
+        msg.textContent = 'Checking…';
+        try {
+          const r = await send('checkReleases', { ids: [id], force: true });
+          msg.textContent = r.errors.length ? 'Failed: ' + r.errors[0].error : r.changed ? 'Updated.' : 'No new chapters.';
+          await load();
+        } catch (err) { msg.textContent = err.message; }
+      } } }),
+        msg),
+      h('div', { class: 'row tight' },
+        h('button', { type: 'button', class: 'ghost', text: 'Close', on: { click: closeEditor } }),
+        h('button', { type: 'button', class: 'edit-toggle view-only', text: 'Edit details', on: { click: () => { dlg.classList.add('editing'); f.progress.focus(); } } }),
+        h('button', { type: 'submit', class: 'edit-only', text: 'Save' }))),
+  ));
+  // a new cover: from the site or from a file; shown right here, so unsaved edits stay as they are
+  const coverAction = async (run) => {
+    msg.textContent = 'Getting the cover…'; msg.className = 'small';
+    try {
+      const { key } = await run();
+      if (!state.covers[key]) Object.assign(state.covers, await send('covers', { keys: [key] }));
+      dlg.querySelector('.ed-cover .cover').replaceWith(h('img', { class: 'cover', src: coverUrl(key, state.covers[key]), attrs: { alt: '' } }));
+      msg.textContent = 'Cover changed.'; msg.className = 'small ok-text';
+      load(); // the library behind the window
+    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+  };
+  f.coverFile.addEventListener('change', () => {
+    const file = f.coverFile.files[0];
+    if (file) coverAction(async () => send('uploadCover', { id, b64: bytesToB64(new Uint8Array(await file.arrayBuffer())) }));
+  });
+  dlg.escArmed = false;
+  dlg.warn = (t) => { msg.textContent = t; msg.className = 'small err-text'; };
+  dlg.isDirty = () => dlg.classList.contains('editing')
+    && (JSON.stringify({ ...readForm(), progress: f.progress.value }) !== JSON.stringify(init) || !!f.newTag.value.trim() || !!f.moveUrl.value.trim());
+  dlg.classList.remove('editing'); // always open on the details view
+  dlg.showModal();
+}

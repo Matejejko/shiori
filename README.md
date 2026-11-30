@@ -272,7 +272,8 @@ src/lib/                 pure modules: mangapin (MangaPin's format + tag table),
                          adapters + sites (site table), tracker, releases, cover, stats, page-indicator
                          (the box on manga pages, injected by the background), md5, base64
 src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint)
-src/popup/  src/app/     UI (DOM built with textContent only — no innerHTML anywhere)
+src/popup/  src/app/     UI (DOM built with textContent only — no innerHTML anywhere); the library page is one module per
+                         tab: app (tabs, loading), grid, editor, stats-view, io-view, settings-view, shared
 test/                    node:test suites, fixtures (incl. saved live site responses), OpenCloud scripts
 tools/shiori-to-mangapin.html  Shiori backup / server snapshot -> MangaPin export (one self-contained page,
                          runs offline in any browser, uploads nothing; not part of the extension)
