@@ -108,7 +108,9 @@ function fillTagPicker(el, keys, selected, empty) {
     h('input', { type: 'checkbox', value: v, checked: selected.has(v) }), labelFor('tag', v))));
   const summary = () => {
     const p = pickedTags(el);
-    el.querySelector('summary').textContent = p.length ? p.map((v) => labelFor('tag', v)).join(', ') : empty;
+    const s = el.querySelector('summary');
+    s.textContent = p.length ? p.map((v) => labelFor('tag', v)).join(', ') : empty;
+    s.setAttribute('aria-label', `Tags: ${s.textContent}`); // a screen reader hears what this is, not only the value
   };
   opts.onchange = () => { summary(); el.dispatchEvent(new Event('input')); };
   summary();

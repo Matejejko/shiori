@@ -294,6 +294,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(pinnedAfter, pinnedCh + 23);
     assert.equal(allAfter, pinnedAfter);
     await app.click('#folderTabs button[data-folder=""]');
+    // a change made elsewhere (here: a correction, as from the library) updates the open box
+    await sw.evaluate((id) => self.shiori.handlers.setProgress({ id, chap: 30, manual: true }), seenEntry.id);
+    for (let i = 0; i < 50 && !/Chapter 30/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
+    assert.match(shown, /read up toChapter 30/);
     await rd.close();
   });
 

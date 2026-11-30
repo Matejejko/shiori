@@ -10,7 +10,7 @@ async function renderSync() {
   const s = syncSummary(st.sync, st.cfg, st.hasToken);
   const pill = $('sync');
   pill.className = 'pill ' + s.cls;
-  pill.textContent = s.cls === 'err' ? 'Sync error' : s.cls === 'off' ? 'Not synced' : s.text;
+  pill.textContent = s.cls === 'err' ? 'Sync error' : s.text; // the same words as the library page
   pill.title = s.text;
   return st;
 }

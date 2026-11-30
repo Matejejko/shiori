@@ -113,6 +113,7 @@ export function syncSummary(sync, cfg, hasToken) {
   if (!cfg.davUrl || !cfg.user || !hasToken) return { cls: 'off', text: 'Sync not set up' };
   if (sync.running) return { cls: 'busy', text: 'Syncing…' };
   if (sync.lastError && (sync.lastAttempt || 0) >= (sync.lastOk || 0)) return { cls: 'err', text: 'Sync failed: ' + sync.lastError };
+  if (!sync.lastOk) return { cls: 'pending', text: 'Not synced yet' }; // set up, no sync has worked so far
   const pending = sync.dirty ? ' · changes pending' : '';
   return { cls: sync.dirty ? 'pending' : 'ok', text: `Synced ${ago(sync.lastOk)}${pending}` };
 }

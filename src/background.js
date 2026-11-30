@@ -53,10 +53,20 @@ function scheduleSync(ms = SYNC_DEBOUNCE_MS) {
   // backstop in case the worker is suspended before the timer fires (alarms have a 30s floor)
   api.alarms.create('sync-debounce', { delayInMinutes: 0.5 });
 }
+// the reading box on open manga pages follows changes made elsewhere (a correction, a release
+// check, a pin from the popup, a sync, your settings)
+let boxRefresh = null;
+function refreshBoxes() {
+  clearTimeout(boxRefresh);
+  boxRefresh = setTimeout(() => {
+    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false), () => boxTabs.delete(tabId));
+  }, 500);
+}
 store.onChange = (what) => {
   updateBadge();
   if (what === 'library') scheduleSync();
   broadcast({ type: 'changed', what });
+  refreshBoxes();
 };
 
 function broadcast(msg) {
@@ -553,6 +563,7 @@ const handlers = {
     if (ACCENTS.some(([, hex]) => hex === p.accent)) out.accent = p.accent;
     const cfg = await store.setConfig(out);
     updateBadge(); // the toolbar badge takes the accent too
+    refreshBoxes(); // and the reading box on open manga pages
     return { cfg };
   },
   async findCover({ id }) { return findCover(id); },
@@ -667,8 +678,10 @@ const handlers = {
     const saved = await store.getConfig();
     const url = (cfg && cfg.davUrl) || saved.davUrl;
     const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
+    const savedToken = await store.getToken();
+    if (!token && !savedToken) return { ok: false, error: 'Enter the app token to test the connection.' };
     if (!token && origin(url) !== origin(saved.davUrl)) return { ok: false, error: 'Enter the app token to test a different server (the saved one is only sent to the saved server).' };
-    const tok = token || (await store.getToken());
+    const tok = token || savedToken;
     try {
       const user = (cfg && cfg.user) || saved.user;
       const found = await findDavRoot({ url, user, token: tok });

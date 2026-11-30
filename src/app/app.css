@@ -222,7 +222,7 @@ dialog#confirm {
 .gear { width: var(--ctl-h); padding: 0; display: inline-grid; place-items: center; }
 .gear.on, .gear.on:hover, .gear:popover-open, .gear[aria-expanded=true] { background: var(--ai); border-color: var(--ai); color: var(--ai-ink); }
 body.in-settings #folderTabs .tab { box-shadow: none; color: var(--ink-2); font-weight: 500; }
-body.in-settings #folderTabs .tab .count { background: var(--line); color: var(--ink-2); }
+body.in-settings #folderTabs .tab .count { background: var(--line); color: var(--ink); } /* small text: full ink for contrast */
 #settingsNav { display: flex; gap: var(--s1); margin: 0 0 var(--s4); border-bottom: 1px solid var(--line); }
 body:not(.in-settings) #settingsNav { display: none; }
 #settingsNav .tab { min-height: 44px; }
