@@ -171,6 +171,17 @@ one past everything Shiori knows (your progress, the newest chapter) is **not sa
 script could have set that address. Shiori asks the site's chapter list at once and saves it if the
 chapter is there; otherwise the box on the page says *not saved* with a **Save ch N** button.
 
+## Notices
+
+When a sync or import changes something you may not expect, a notice appears at the top right of the
+library page and the popup, in your accent colour, and stays until you press × (keep the change) or its fix:
+
+- **A deleted series came back** (a backup was imported on another device): **Delete it again**.
+- **Older progress came back**: a series you deleted and pinned again got its old chapter from a leftover
+  copy (an old export, a device that was offline): **Set back to ch N**.
+
+Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
+
 ## Reading indicator on manga pages
 
 On a series or chapter page of a site Shiori knows (or any page of a series you pinned), a small box in

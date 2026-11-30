@@ -428,6 +428,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#folderTabs button[data-folder=""]');
   });
 
+  await t.test('notices: one stays at the top right until you act; its fix applies', async () => {
+    const id = await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order[0]);
+    await sw.evaluate(async (id) => {
+      await chrome.storage.local.set({ notices: [{ kind: 'progress', id, name: 'Test series', from: 2, to: 50, nid: 'n1', at: Date.now() }] });
+      chrome.runtime.sendMessage({ type: 'notices' }).catch(() => {});
+    }, id);
+    await app.waitForSelector('#notices .notice');
+    assert.match(await app.textContent('#notices'), /Older progress came back.*Test series: now chapter 50.*was ch 2.*Set back to ch 2/);
+    const box = await app.$eval('#notices', (n) => { const r = n.getBoundingClientRect(); return { right: innerWidth - r.right, top: r.top }; });
+    assert.ok(box.top < 40 && box.right < 40, 'top right');
+    await app.click('#notices .notice button:not(.x)');
+    await app.waitForFunction(() => !document.querySelector('#notices .notice'));
+    assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);
+    assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
+  });
+
   await t.test('no console errors on extension pages', () => {
     assert.deepEqual(consoleErrors.filter((e) => !/net::ERR_|Failed to load resource/.test(e)), []);
   });

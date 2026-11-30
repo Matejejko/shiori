@@ -322,3 +322,27 @@ export function isUnread(e) {
   const p = e.progress && typeof e.progress.chap === 'number' ? e.progress.chap : null;
   return l !== null && p !== null && l > p;
 }
+
+/**
+ * What a sync or import changed that you may not expect, for a notice that stays until you act:
+ * a series you deleted that came back (a backup restored on another device), and progress that
+ * came back from a copy older than the series' pin (you deleted and re-pinned it; a leftover copy
+ * still had the old chapter). Normal reading on another device is neither.
+ * @returns {{kind:'restored'|'progress', id:string, name:string, from?:number|null, to?:number}[]}
+ */
+export function surprises(before, after, { restored = true } = {}) {
+  const out = [];
+  const was = new Map([...before.entries.values()].map((e) => [seriesKey(e), e]));
+  for (const e of after.entries.values()) {
+    const w = was.get(seriesKey(e));
+    if (!w) {
+      if (restored && before.tombs.has(e.id)) out.push({ kind: 'restored', id: e.id, name: String(e.name || e.slug) });
+      continue;
+    }
+    const p = e.progress, from = typeof w.progress?.chap === 'number' ? w.progress.chap : null;
+    if (typeof p?.chap === 'number' && (from === null || p.chap > from) && typeof p.ts === 'number' && typeof e.createTs === 'number' && p.ts < e.createTs) {
+      out.push({ kind: 'progress', id: e.id, name: String(e.name || e.slug), from, to: p.chap });
+    }
+  }
+  return out;
+}

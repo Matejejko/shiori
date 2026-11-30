@@ -1,4 +1,5 @@
 import { api, h, clear, send, fmtChap, ago, coverUrl, syncSummary, labelName, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { renderNotices } from '../ui/notices.js';
 import { formPatch } from '../lib/library.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { DEFAULT_LABELS, KNOWN_TAGS, tagKey } from '../lib/labels.js';
@@ -59,6 +60,7 @@ async function load() {
   renderFilters();
   renderFolderTabs();
   renderGrid();
+  renderNotices();
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
 }
@@ -697,6 +699,7 @@ api.runtime.onMessage.addListener((m) => {
   // progress of "Check releases": one series at a time, politely spaced per site, so it can take minutes
   if (m && m.type === 'releases' && $('checkAll').disabled) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
   if (m && m.type === 'covers' && $('checkAll').disabled) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
+  if (m && m.type === 'notices') renderNotices();
   if (!m || (m.type !== 'changed' && m.type !== 'sync')) return;
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => load().catch(() => {}), 300);

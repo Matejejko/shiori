@@ -5,7 +5,7 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTags } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead } from './lib/tracker.js';
@@ -63,6 +63,17 @@ function broadcast(msg) {
   try { api.runtime.sendMessage(msg).catch(() => {}); } catch { /* no listeners */ }
 }
 
+// Notices (ui/notices.js): what a sync or import changed that you may not expect. This device
+// only; each stays until you dismiss it or apply its fix. The newest 20.
+async function addNotices(list) {
+  if (!list.length) return;
+  const { notices = [] } = await api.storage.local.get('notices');
+  const now = Date.now();
+  const older = notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id));
+  await api.storage.local.set({ notices: [...older, ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20) });
+  broadcast({ type: 'notices' });
+}
+
 async function updateBadge() {
   try {
     const lib = await store.loadLibrary();
@@ -103,8 +114,10 @@ function runSync(reason) {
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
     try {
+      const before = await store.loadLibrary();
       const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s) });
       await store.setSyncState({ running: false });
+      await addNotices(surprises(before, await store.loadLibrary())).catch((e) => console.warn('[shiori notices]', e));
       return { ok: true, stats };
     } catch (err) {
       const msg = String(err && err.message || err);
@@ -573,6 +586,21 @@ const handlers = {
       })),
     };
   },
+  async notices() { return (await api.storage.local.get('notices')).notices || []; },
+  async notice({ nid, act }) {
+    const { notices = [] } = await api.storage.local.get('notices');
+    const n = notices.find((x) => x.nid === nid);
+    if (n && act === 'fix') {
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary();
+        const ok = n.kind === 'restored' ? deleteEntry(lib, n.id) : setProgress(lib, n.id, typeof n.from === 'number' ? n.from : 0, { manual: true });
+        if (ok) await store.saveLibrary(lib);
+      });
+    }
+    await api.storage.local.set({ notices: notices.filter((x) => x.nid !== nid) });
+    broadcast({ type: 'notices' });
+    return { ok: true };
+  },
   async covers({ keys }) {
     const m = await store.getCovers(keys || []);
     return Object.fromEntries(m);
@@ -596,8 +624,11 @@ const handlers = {
         // the push after a replace overwrites the server's library: keep its current copy first
         // the push after an import overwrites the server's library (a backup's deletes too): keep its copy first
         await store.setSyncState({ snapNext: true });
+        const before = await store.loadLibrary(); // planImport may share objects with `lib`
         await store.putCovers(plan.covers);
         await store.saveLibrary(plan.lib);
+        // restores are in the dry run you just confirmed; old progress from the file is not
+        await addNotices(surprises(before, plan.lib, { restored: false })).catch(() => {});
       }
       return { summary: plan.summary, applied: !!apply };
     });

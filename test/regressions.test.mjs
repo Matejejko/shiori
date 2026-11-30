@@ -664,3 +664,22 @@ test('tracking: a chapter far past what is known is held (a page script can set 
   assert.equal(farRead(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), null); // not a chapter page
   assert.equal(farRead(lib, 'https://arenascan.com/other-series-chapter-500/'), null); // not pinned
 });
+
+test('sync notices: a deleted series that came back, progress older than the pin; not normal reading', async () => {
+  const { surprises } = await import('../src/lib/library.js');
+  const mk = (id, extra) => ({ siteId: 'arena', slug: 's' + id, name: 'N' + id, cLang: 'en', folder: 1, tags: [], ts: 100, createTs: 100, id, ...extra });
+  const before = emptyLibrary();
+  addEntry(before, mk('Aaaaaaaaa1', { progress: { chap: 5, ts: 150 } }), 100);
+  addEntry(before, mk('Bbbbbbbbb2', { createTs: 500, ts: 500 }), 500); // re-pinned at 500, not started
+  before.tombs.set('Ccccccccc3', 300);
+  const after = structuredClone(before);
+  after.entries.set('Aaaaaaaaa1', mk('Aaaaaaaaa1', { progress: { chap: 9, ts: 200 } })); // read on the other PC
+  after.entries.set('Bbbbbbbbb2', mk('Bbbbbbbbb2', { createTs: 500, ts: 500, progress: { chap: 50, ts: 120 } })); // from a leftover copy
+  after.entries.set('Ccccccccc3', mk('Ccccccccc3', {}));
+  after.tombs.delete('Ccccccccc3');
+  assert.deepEqual(surprises(before, after), [
+    { kind: 'progress', id: 'Bbbbbbbbb2', name: 'NBbbbbbbbb2', from: null, to: 50 },
+    { kind: 'restored', id: 'Ccccccccc3', name: 'NCcccccccc3' },
+  ]);
+  assert.deepEqual(surprises(before, after, { restored: false }).map((n) => n.kind), ['progress']);
+});

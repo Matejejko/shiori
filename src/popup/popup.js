@@ -1,4 +1,5 @@
 import { api, h, clear, send, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { renderNotices } from '../ui/notices.js';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
@@ -114,7 +115,7 @@ async function renderUnread(lib, cfg) {
 
 async function refresh() {
   const [st, lib] = await Promise.all([renderSync(), send('library')]);
-  await Promise.all([renderCurrent(lib), renderUnread(lib, st.cfg)]);
+  await Promise.all([renderCurrent(lib), renderUnread(lib, st.cfg), renderNotices()]);
 }
 
 $('openApp').addEventListener('click', () => { api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }); window.close(); });
@@ -124,7 +125,10 @@ $('syncNow').addEventListener('click', async () => {
   if (r && r.skipped) { try { localStorage.setItem('shiori.tab', 'settings'); } catch { /* ignore */ } $('openApp').click(); } // the library opens on Sync settings
   else await renderSync();
 });
-api.runtime.onMessage.addListener((m) => { if (m && (m.type === 'sync' || m.type === 'changed')) renderSync().catch(() => {}); });
+api.runtime.onMessage.addListener((m) => {
+  if (m && (m.type === 'sync' || m.type === 'changed')) renderSync().catch(() => {});
+  if (m && m.type === 'notices') renderNotices();
+});
 
 (async () => {
   // ?tab=<id> lets the popup be opened as a page for a given tab (used by the e2e test)
