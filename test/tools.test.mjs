@@ -52,3 +52,13 @@ test('a server snapshot converts too (covers reported missing), other files are 
   const b = JSON.parse(exportBackup(plan.lib, () => undefined));
   assert.throws(() => toMangaPin(JSON.stringify({ ...b, version: 9 })), /newer Shiori/);
 });
+
+test('converter: reads exactly the backup and library versions this Shiori writes (update it with the format)', async () => {
+  const { BACKUP_VERSION } = await import('../src/lib/library.js');
+  const { LIB_VERSION } = await import('../src/lib/sync.js');
+  const lib = (v) => ({ format: 'shiori-library', version: v, entries: [] });
+  const backup = (bv, lv) => JSON.stringify({ format: 'shiori-backup', version: bv, library: lib(lv), covers: {} });
+  assert.equal(toMangaPin(backup(BACKUP_VERSION, LIB_VERSION)).entries, 0);
+  assert.throws(() => toMangaPin(backup(BACKUP_VERSION + 1, LIB_VERSION)), /newer Shiori/);
+  assert.throws(() => toMangaPin(backup(BACKUP_VERSION, LIB_VERSION + 1)), /newer Shiori/);
+});

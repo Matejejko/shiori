@@ -1,22 +1,27 @@
 // The reading indicator on manga pages (bottom right). The background injects
 // renderPageIndicator(info) into the tab with scripting.executeScript, so the function must be
 // self-contained: no imports, no outside variables. It runs in the extension's isolated world,
-// renders into a closed shadow root (the page can't read your progress from it or restyle it),
+// renders into a closed shadow root (the page can't read your progress from it or restyle its
+// inside, though it can hide or cover the box, which sits in the page's DOM),
 // sets text only (never HTML), and its one action — Pin — asks the background to pin this tab.
 
-/**
- * @param {null | {state:'pinned'|'seen'|'new', read:number|null, latest?:number|null, here:number|null,
- *   nextChap?:number|null, nextUrl?:string|null, theme?:'auto'|'light'|'dark', accent?:string}} info
- */
 /**
  * Accent colours for all of Shiori (Settings). '' = Shiori's orange (#c2410c, brighter #f97316 in
  * dark mode); the others are dark enough for white text on them (contrast ≥ 4.5:1) in both themes.
  */
 export const ACCENTS = [['Orange', ''], ['Red', '#b91c1c'], ['Pink', '#be185d'], ['Purple', '#7c3aed'], ['Blue', '#2563eb'], ['Teal', '#0f766e'], ['Green', '#15803d']];
 
+/**
+ * @param {null | {url?:string, hide?:boolean, state:'pinned'|'seen'|'new', read:number|null, latest?:number|null,
+ *   here:number|null, nextChap?:number|null, nextUrl?:string|null, theme?:'auto'|'light'|'dark', accent?:string}} info
+ *   null or hide: remove the box. url: the page this is for (nothing happens on another page).
+ */
 export function renderPageIndicator(info) {
   const st = globalThis.__shioriIndicator || (globalThis.__shioriIndicator = {});
-  if (!info || st.closedOn === location.href) { if (st.host) st.host.remove(); return; }
+  const page = location.href.split('#')[0];
+  // a slow render for the page before an in-page navigation must not land on this one
+  if (info && typeof info.url === 'string' && info.url.split('#')[0] !== page) return;
+  if (!info || info.hide || st.closedOn === page) { if (st.host) st.host.remove(); return; }
   if (!st.host || !st.host.isConnected) {
     st.host = document.createElement('div');
     st.root = st.host.attachShadow({ mode: 'closed' });
@@ -53,7 +58,11 @@ export function renderPageIndicator(info) {
   box.setAttribute('role', 'status');
   const txt = el('div', 'txt');
   const main = el('div', 'main');
-  if (info.state === 'pinned') {
+  const rereading = has(info.here) && has(info.read) && info.here < info.read;
+  if (info.state === 'pinned' && rereading) {
+    txt.append(el('div', 'lbl', 'Shiori · re-reading'));
+    main.append(`Chapter ${ch(info.here)}`, el('span', 'of', ` · read up to ${ch(info.read)}`));
+  } else if (info.state === 'pinned') {
     txt.append(el('div', 'lbl', has(info.here) ? 'Shiori · saved' : 'Shiori · read up to'));
     const at = has(info.here) ? info.here : info.read;
     main.append(has(at) ? `Chapter ${ch(at)}` : 'Not started');
@@ -66,7 +75,7 @@ export function renderPageIndicator(info) {
   box.append(el('span', 'mark'), txt);
 
   // Continue (or Start reading) wherever the chapter is known — pinned or not
-  if (has(info.nextChap) && typeof info.nextUrl === 'string' && /^https?:\/\//i.test(info.nextUrl) && (!has(info.here) || info.nextChap > info.here)) {
+  if (has(info.nextChap) && typeof info.nextUrl === 'string' && /^https?:\/\//i.test(info.nextUrl) && (!has(info.here) || info.nextChap > info.here) && (!rereading || info.nextChap > info.read)) {
     const started = has(info.read) || has(info.here);
     const a = el('a', info.state === 'pinned' ? 'btn' : 'btn ghost', `${started ? 'Continue' : 'Start reading'} ch ${ch(info.nextChap)}`);
     a.href = info.nextUrl;
@@ -89,7 +98,7 @@ export function renderPageIndicator(info) {
   x.type = 'button';
   x.dataset.act = 'close';
   x.setAttribute('aria-label', 'Hide the Shiori indicator on this page');
-  x.addEventListener('click', () => { st.closedOn = location.href; st.host.remove(); });
+  x.addEventListener('click', () => { st.closedOn = location.href.split('#')[0]; st.host.remove(); });
   box.append(x);
 
   st.root.replaceChildren(style, box);

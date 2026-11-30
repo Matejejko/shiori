@@ -28,15 +28,21 @@ export async function makeCover(blob, width = COVER_WIDTH) {
   }
 }
 
+// Cover URLs come from pages and synced data: never let one reach this machine or the home network.
+// shortcut: a public DNS name that resolves to a private address still passes (no DNS API in extensions)
+const PRIVATE_HOST = /^(localhost|0\.0\.0\.0|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[.*\]|.*\.(local|lan|internal|home\.arpa|localhost))$/i;
+
 /** Fetch an image URL (background worker: host permissions bypass CORS). */
 export async function fetchImage(url, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
   const u = new URL(url);
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('cover URL must be http(s)');
+  if (PRIVATE_HOST.test(u.hostname)) throw new Error('cover URL points to a local or private address');
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(u.href, { credentials: 'omit', signal: ctrl.signal });
     if (!res.ok) throw new Error(`cover fetch failed: HTTP ${res.status}`);
+    if (Number(res.headers.get('content-length')) > 15 * 1024 * 1024) throw new Error('cover image too large'); // before downloading it
     const blob = await res.blob();
     if (blob.size > 15 * 1024 * 1024) throw new Error('cover image too large');
     return blob;

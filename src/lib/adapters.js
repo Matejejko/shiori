@@ -28,7 +28,6 @@ export function getAdapter(siteId) {
   return typeof siteId === 'string' && Object.prototype.hasOwnProperty.call(SITES, siteId) ? { id: siteId, ...SITES[siteId] } : null;
 }
 export function siteName(siteId) { const a = getAdapter(siteId); return a ? a.name : siteId; }
-export function allSiteIds() { return Object.keys(SITES); }
 
 export function adapterForHost(hostname) {
   const h = bare(hostname);
@@ -240,9 +239,19 @@ export function coverSource(entry) {
 /** The cover image URL in that page/API response, absolute and http(s), or null. */
 export function coverFromResponse(entry, text, base) {
   const a = getAdapter(entry.siteId);
-  const u = a?.cover ? a.cover.pick(text) : metaImage(text);
+  const u = a?.cover ? a.cover.pick(text) : metaImage(text) || itemImage(text);
   if (typeof u !== 'string' || !u) return null;
   try { const r = new URL(u, base); return /^https?:$/.test(r.protocol) ? r.href : null; } catch { return null; }
+}
+
+/** The page's own image (schema.org itemprop="image": MangaThemesia's series cover) when it has no link preview. */
+function itemImage(html) {
+  for (const [tag] of String(html).matchAll(/<img\b[^>]*>/gi)) {
+    if (!/\bitemprop\s*=\s*["']image["']/i.test(tag)) continue;
+    const c = /\ssrc\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (c) return c[1].replace(/&amp;/g, '&');
+  }
+  return null;
 }
 
 /** The link-preview image a page declares (og:image / twitter:image), in either attribute order. */

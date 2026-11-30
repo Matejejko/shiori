@@ -1,6 +1,9 @@
 import { DEFAULT_LABELS } from '../lib/labels.js';
 import { ACCENTS } from '../lib/page-indicator.js';
 
+// the accents are dark enough for white text on them, so as text on the dark theme they need lifting
+export const accentText = (ac) => `light-dark(${ac}, color-mix(in srgb, ${ac} 60%, var(--ink)))`;
+
 /**
  * Your look (Settings), for every Shiori page: theme 'auto' | 'light' | 'dark' and an accent ('' =
  * Shiori's orange, else one of ACCENTS). Also cached for theme-boot.js, which applies it before paint.
@@ -10,7 +13,7 @@ export function applyTheme(cfg) {
   const theme = cfg && (cfg.theme === 'light' || cfg.theme === 'dark') ? cfg.theme : '';
   if (theme) r.dataset.theme = theme; else delete r.dataset.theme;
   const ac = ACCENTS.some(([, hex]) => hex && hex === cfg?.accent) ? cfg.accent : '';
-  const vars = { '--ai': ac, '--ai-ink': ac && '#ffffff', '--ai-soft': ac && `color-mix(in srgb, ${ac} 16%, var(--sheet))` };
+  const vars = { '--ai': ac, '--ai-ink': ac && '#ffffff', '--ai-soft': ac && `color-mix(in srgb, ${ac} 16%, var(--sheet))`, '--ai-text': ac && accentText(ac) };
   for (const [k, v] of Object.entries(vars)) { if (v) r.style.setProperty(k, v); else r.style.removeProperty(k); }
   try { localStorage.setItem('shiori.look', JSON.stringify({ theme, accent: ac })); } catch { /* no cache: a brief system-theme flash */ }
 }

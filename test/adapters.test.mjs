@@ -167,7 +167,7 @@ const LISTS = [
   ['comix', '1j7n-not-interested-in-dating', 2, 1, 68, false, { chap: 68, slug: '9866083-chapter-68' }],
   ['vortex', 'a-space-marine-got-a-status-window', 19, 1, 19, true, { chap: 19, slug: 'chapter-19' }],
   ['thunder', '0086250808-i-got-the-weakest-class-dragon-tamer', 124, 1, 308, true, { chap: 308, slug: 'i-got-the-weakest-class-dragon-tamer-chapter-308' }],
-  ['asura', 'a-wimps-strategy-guide-to-conquer-the-tower-7de80a82', 56, 1, 56, true, { chap: 56, slug: '56' }],
+  ['asura', 'a-wimps-strategy-guide-to-conquer-the-tower-7de80a82', 55, 1, 55, true, { chap: 55, slug: '55' }], // 56 is early access
   ['arena', 'a-portrait-of-pride', 23, 0, 22, true, { chap: 22, slug: 'a-portrait-of-pride-chapter-22' }],
   ['kingofshojo', 'anyone-can-see-its-a-beast', 74, 1, 74, true, { chap: 74, slug: 'anyone-can-see-its-a-beast-chapter-74' }],
   ['rolia', 'goblin-corporation', 23, 1, 23, true, { chap: 23, slug: 'ch23-389521' }],
@@ -257,4 +257,9 @@ test('covers for series without one: per-site source, the series\' own image, ht
   assert.equal(coverFromResponse(g, '<meta content="/img/x.jpg?a=1&amp;b=2" property="og:image">', coverSource(g)), 'https://read.example/img/x.jpg?a=1&b=2');
   assert.equal(coverFromResponse(g, '<meta property="og:image" content="javascript:alert(1)">', coverSource(g)), null);
   assert.equal(coverFromResponse(g, '<p>no image</p>', coverSource(g)), null);
+  // no link preview (arena, thunder): the series image MangaThemesia marks itemprop="image", not the recommendations'
+  assert.equal(coverFromResponse(g, '<img src="/r.jpg" class="ts-post-image wp-post-image"><img src="/cover.webp" class="wp-post-image" itemprop="image">', coverSource(g)), 'https://read.example/cover.webp');
+  // vortex: its link preview is a promo card; the API has the cover
+  const vx = { siteId: 'vortex', slug: 'a-space-marine-got-a-status-window' };
+  assert.equal(coverFromResponse(vx, t('vortex-post-api.json'), coverSource(vx)), 'https://storage.vortexscans.org/upload/series/featured/4/0e4535c6-25fa-4b45-8819-a32375461e2f.png');
 });

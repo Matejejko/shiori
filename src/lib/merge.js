@@ -156,7 +156,7 @@ function cmpNext(x, y) {
 
 /**
  * Merge two versions of the same entry.
- * @returns {{entry: object, meta: {r:number, pe:number}}}
+ * @returns {{entry: object, meta: {r:number, f?:object, pm?:number, pf?:array, rs?:number}}}
  */
 export function mergeEntry(a, aMeta, b, bMeta) {
   if (!a) return { entry: b, meta: metaOf(b, bMeta) };
@@ -195,9 +195,9 @@ export function mergeEntry(a, aMeta, b, bMeta) {
 // Library-level merge
 //
 // A library (in memory) is:
-//   { order: string[], entries: Map<id, object>, meta: Map<id, {r,pm?,u,pf?}>,
-//     tombs: Map<id, number>, labels: {folder:{}, type:{}, tag:{}} }
-// Labels: kind -> key -> { name: string, ts: number }
+//   { order: string[], entries: Map<id, object>, meta: Map<id, {r,f?,pm?,pf?,rs?}>,
+//     tombs: Map<id, number>, folds: Set<id>, labels: {folder:{}}, days, seen, layoutTs }
+// Labels: folder key -> { name: string, ts: number }
 
 // Labels: folder names only ({ folder: { '<number>': {name, ts} } }); older libraries also had
 // type and tag names, which are no longer used (tags are names themselves).

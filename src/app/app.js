@@ -19,7 +19,6 @@ function showTab(name, folder) {
   const inSettings = name !== 'library';
   document.body.classList.toggle('in-settings', inSettings);
   $('openSettings').classList.toggle('on', inSettings);
-  $('openSettings').setAttribute('aria-pressed', String(inSettings));
   for (const b of document.querySelectorAll('.tab')) {
     const on = b.dataset.tab === name && (name !== 'library' || (b.dataset.folder ?? '') === state.folder);
     b.classList.toggle('on', on);
@@ -60,6 +59,8 @@ async function load() {
   renderFilters();
   renderFolderTabs();
   renderGrid();
+  if (!$('tab-stats').hidden) renderStats();
+  if (!$('tab-settings').hidden) renderStatus(st);
 }
 
 function renderSyncPill() {
@@ -148,12 +149,15 @@ function renderGrid() {
   }[sort];
   list = [...list].sort(by);
   $('count').textContent = `${list.length} / ${state.lib.entries.length}`;
+  // re-rendering removes the focused tile: remember it, so the page keeps its place and focus
+  const focusId = document.activeElement?.closest?.('#grid .tile')?.dataset.id;
+  if (focusId) document.activeElement.blur();
   const grid = clear($('grid'));
   for (const e of list) {
     const url = e.img && state.covers[e.img] ? coverUrl(e.img, state.covers[e.img]) : null;
     const n = unreadBy(e);
     const err = state.lib.relerr?.[e.id];
-    grid.append(h('button', { type: 'button', class: 'tile', on: { click: () => openEditor(e.id) }, attrs: { title: e.name } },
+    grid.append(h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: () => openEditor(e.id) }, attrs: { title: e.name } },
       h('span', { class: 'spine' },
         url ? h('img', { class: 'art', src: url, attrs: { alt: '', loading: 'lazy' } }) : h('span', { class: 'art tone', text: e.name, attrs: { 'aria-hidden': 'true' } }),
         n > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(n)}` }) : null),
@@ -165,6 +169,7 @@ function renderGrid() {
         err ? h('span', { class: 'small err-text chip', text: 'check failed', attrs: { title: err.error } }) : null,
       )));
   }
+  if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
   if (!list.length) grid.append(h('p', { class: 'muted empty', text: state.lib.entries.length ? 'No series match the filters.' : 'Library is empty — import a backup or MangaPin export, or pin a series from the popup.' }));
 }
 
@@ -267,7 +272,7 @@ function openEditor(id) {
         e.img && state.covers[e.img] ? h('img', { class: 'cover', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '' } }) : h('span', { class: 'cover tone' }),
         unreadBy(e) > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(unreadBy(e))}` }) : null),
       h('div', { class: 'ed-info' },
-        h('h2', { class: 'ed-title', text: e.name, attrs: { title: e.name } }),
+        h('h2', { class: 'ed-title', id: 'edTitle', text: e.name, attrs: { title: e.name } }),
         h('div', { class: 'line' },
           h('span', { class: 'chip site', text: e.siteId }),
           h('span', { class: 'chip', text: labelFor('folder', e.folder) }),
@@ -345,6 +350,7 @@ function openEditor(id) {
   ));
   // a new cover: from the site or from a file; the window reopens showing it
   const coverAction = async (run) => {
+    if (dlg.isDirty() && !(await confirmBox('Discard your changes?', 'Your edits to this series are not saved.', 'Discard'))) return;
     msg.textContent = 'Getting the cover…'; msg.className = 'small';
     try { await run(); dlg.close(); await load(); openEditor(id); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
   };
@@ -374,9 +380,10 @@ function weekChart(perWeek) {
   const max = Math.max(1, ...perWeek.map((w) => w.chapters));
   const tip = h('div', { class: 'wk-tip', attrs: { role: 'tooltip', hidden: true } });
   const show = (col, w) => {
-    tip.textContent = `Week of ${fmtWeek(w.start)}: ${fmtInt(w.chapters)} chapters`;
+    tip.textContent = `Week of ${fmtWeek(w.start)}: ${fmtInt(w.chapters)} ${w.chapters === 1 ? 'chapter' : 'chapters'}`;
     tip.hidden = false;
-    tip.style.left = `${col.offsetLeft + col.offsetWidth / 2}px`;
+    const half = tip.offsetWidth / 2; // keep it inside the chart (it would widen the page on a phone)
+    tip.style.left = `${Math.min(Math.max(col.offsetLeft + col.offsetWidth / 2, half), tip.parentElement.clientWidth - half)}px`;
   };
   const cols = perWeek.map((w, i) => {
     const last = i === perWeek.length - 1;
@@ -536,6 +543,10 @@ async function renderSettings() {
     const all = await api.permissions.contains({ origins: ['<all_urls>'] });
     $('hostAccess').hidden = all;
   } catch { $('hostAccess').hidden = true; }
+  renderStatus(st);
+}
+
+function renderStatus(st) {
   const s = st.sync;
   clear($('status')).append(h('dl', { class: 'summary' },
     h('dt', { text: 'Library' }), h('dd', { text: `${st.count} entries, ${st.covers} covers stored locally` }),
@@ -593,6 +604,7 @@ $('grantHosts').addEventListener('click', async () => {
 const prefsForm = () => $('prefs');
 function renderPrefs() {
   if (!state.st) return;
+  $('prefsMsg').textContent = '';
   const f = prefsForm(), cfg = state.st.cfg;
   f.pageIndicator.checked = cfg.pageIndicator !== false;
   for (const r of f.querySelectorAll('input[name=theme]')) r.checked = r.value === (cfg.theme || 'auto');
@@ -601,7 +613,7 @@ function renderPrefs() {
   for (const [name, hex] of ACCENTS) {
     const input = h('input', { type: 'radio', name: 'accent', value: hex, checked: hex === (cfg.accent || ''), attrs: { 'aria-label': name } });
     const dot = h('span', { class: 'swatch', attrs: { title: name } });
-    dot.style.background = hex || '#c2410c';
+    dot.style.background = hex || 'light-dark(#c2410c, #f97316)'; // Shiori's orange is brighter in dark mode
     sw.append(h('label', { class: 'check' }, input, dot));
   }
 }

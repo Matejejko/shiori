@@ -452,8 +452,12 @@ test('page indicator: the next chapter from the page\'s own links (pinned or not
   addEntry(lib, { siteId: 'comix', slug: '1j7n-not-interested-in-dating', name: 'N', progress: { chap: 12, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
   const links = ['https://comix.to/title/1j7n-not-interested-in-dating/9866083-chapter-68', 'https://comix.to/title/1j7n-not-interested-in-dating/9001-chapter-13', 'https://comix.to/title/1j7n-not-interested-in-dating/9000-chapter-1', 'https://comix.to/title/zzzz-other/1-chapter-13', 'javascript:alert(1)'];
   assert.deepEqual(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 12), { chap: 13, url: 'https://comix.to/title/1j7n-not-interested-in-dating/9001-chapter-13' });
-  assert.deepEqual(readTarget(lib, 'https://comix.to/title/zzzz-other', links, null), { chap: 13, url: 'https://comix.to/title/zzzz-other/1-chapter-13' }); // start reading
+  assert.deepEqual(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, null), { chap: 1, url: 'https://comix.to/title/1j7n-not-interested-in-dating/9000-chapter-1' }); // start reading
   assert.equal(readTarget(lib, 'https://comix.to/title/zzzz-other', links, 13), null);
+  // a list of only the first and newest chapters: no "Continue ch 68" from chapter 10
+  assert.equal(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 10), null);
+  assert.equal(readTarget(lib, 'https://comix.to/title/zzzz-other', links, null), null); // ch 13 is no start
+  assert.equal(readTarget(lib, 'https://comix.to/title/1j7n-not-interested-in-dating', links, 1).chap, 13); // you are listed: the gap is real
 });
 
 // ---- 0.3.1 audit ----
@@ -543,4 +547,61 @@ test('top tags and the tag filter treat "Gender Bender" and "Gender-Bender" as o
   const { computeStats } = await import('../src/lib/stats.js');
   const s = computeStats([{ siteId: 'a', slug: 'x', tags: ['Gender Bender'] }, { siteId: 'a', slug: 'y', tags: ['Gender-Bender'] }]);
   assert.deepEqual(s.topTags, [['Gender Bender', 2]]);
+});
+
+// two paths the 0.3.1 audit found unguarded (a one-line change broke them and no test noticed)
+const twoDevices = () => {
+  let clock = Date.UTC(2026, 10, 1);
+  const server = fakeDav({ clock: () => clock });
+  const mk = () => ({ store: new Store(new MemoryArea()), dav: new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }) });
+  const op = (d, fn) => d.store.withLock(async () => { const lib = await d.store.loadLibrary(); fn(lib); await d.store.saveLibrary(lib); });
+  return { A: mk(), B: mk(), op, now: () => clock, tick: (ms) => { clock += ms; return clock; } };
+};
+
+test('undo: replace-importing an older backup brings back a series another device deleted, on both devices', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const { A, B, op, now, tick } = twoDevices();
+  await op(A, (lib) => addEntry(lib, { siteId: 'arena', slug: 'xx', name: 'X', folder: 1, tags: [], ts: now(), createTs: now(), id: 'AAAAAAAAAA' }, now()));
+  await syncOnce({ store: A.store, dav: A.dav, now });
+  const backup = exportBackup(await A.store.loadLibrary(), () => undefined, now());
+  await syncOnce({ store: B.store, dav: B.dav, now });
+  tick(60e3);
+  await op(B, (lib) => deleteEntry(lib, 'AAAAAAAAAA', now()));
+  await syncOnce({ store: B.store, dav: B.dav, now });
+  tick(60e3);
+  await syncOnce({ store: A.store, dav: A.dav, now }); // the import syncs first: A has the delete
+  await A.store.withLock(async () => { const p = planImport(await A.store.loadLibrary(), new Set(), backup, 'replace', now()); await A.store.saveLibrary(p.lib); });
+  tick(60e3);
+  await syncOnce({ store: A.store, dav: A.dav, now });
+  await syncOnce({ store: B.store, dav: B.dav, now });
+  assert.ok((await A.store.loadLibrary()).entries.has('AAAAAAAAAA'));
+  assert.ok((await B.store.loadLibrary()).entries.has('AAAAAAAAAA'));
+});
+
+test('a chapter read while a sync is uploading is uploaded by the next sync', async () => {
+  const { A, B, op, now, tick } = twoDevices();
+  await op(A, (lib) => addEntry(lib, { siteId: 'arena', slug: 'xx', name: 'X', folder: 1, tags: [], ts: now(), createTs: now(), id: 'AAAAAAAAAA' }, now()));
+  await syncOnce({ store: A.store, dav: A.dav, now });
+  tick(1000);
+  await op(A, (lib) => setProgress(lib, 'AAAAAAAAAA', 3, { now: now() }));
+  const put = A.dav.put.bind(A.dav);
+  let fired = false;
+  A.dav.put = async (p, b, o) => { const r = await put(p, b, o); if (!fired && p.endsWith('library.json')) { fired = true; tick(1000); await op(A, (lib) => setProgress(lib, 'AAAAAAAAAA', 4, { now: now() })); } return r; };
+  await syncOnce({ store: A.store, dav: A.dav, now });
+  A.dav.put = put;
+  tick(1000);
+  await syncOnce({ store: A.store, dav: A.dav, now });
+  await syncOnce({ store: B.store, dav: B.dav, now });
+  assert.equal((await B.store.loadLibrary()).entries.get('AAAAAAAAAA').progress.chap, 4);
+});
+
+test('cover fetches never reach this machine or the home network; oversized images are refused unread', async () => {
+  const { fetchImage } = await import('../src/lib/cover.js');
+  const asked = [];
+  const fetchImpl = async (u) => { asked.push(u); return new Response('x', { headers: { 'content-length': String(20 * 1024 * 1024) } }); };
+  for (const u of ['http://localhost/a.png', 'http://127.0.0.1:8080/a', 'http://2130706433/a', 'http://192.168.1.10/a', 'http://10.0.0.1/a', 'http://172.20.0.1/a', 'http://[::1]/a', 'http://nas.local/a', 'http://router.lan/a']) {
+    await assert.rejects(fetchImage(u, { fetchImpl }), /local or private/, u);
+  }
+  assert.deepEqual(asked, []);
+  await assert.rejects(fetchImage('https://cdn.example/a.webp', { fetchImpl }), /too large/);
 });

@@ -10,7 +10,7 @@ export function emptyLibrary() {
 }
 
 const BACKUP_FORMAT = 'shiori-backup';
-const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 1;
 
 /** Shiori backup: the library exactly as it syncs (incl. edit times and deletes) + its covers. */
 export function exportBackup(lib, coverData, now = Date.now()) {
@@ -257,7 +257,6 @@ export function deleteEntry(lib, id, now = Date.now()) {
   return true;
 }
 
-/** Add a new entry (already in MangaPin shape). Returns it. */
 /**
  * Move a series to another site (the old one died or changed domain): a new entry with the new
  * site + slug carries over everything that is yours — progress (as a chapter number), folder,
@@ -303,6 +302,7 @@ export function countRead(lib, device, now = Date.now()) {
   mine[k] = (mine[k] || 0) + 1;
 }
 
+/** Add a new entry (already in MangaPin shape). Returns it. */
 export function addEntry(lib, entry, now = Date.now()) {
   lib.entries.set(entry.id, entry);
   lib.meta.set(entry.id, metaOf(entry, { r: entry.ts ?? now }));

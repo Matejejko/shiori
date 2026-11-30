@@ -169,22 +169,25 @@ On a series or chapter page of a site Shiori knows (or any page of a series you 
 the bottom-right corner shows where you are:
 
 - **pinned:** *Chapter 22 of 40* with **Continue ch 23** (or **Start reading ch 1**); on a chapter page it
-  shows that chapter as saved;
+  shows that chapter as saved, or *re-reading* when it is before the one you reached;
 - **not pinned:** *Read up to ch 7* (from the read-before-pin memory) or *Not started*, with **Continue** /
   **Start reading** and **Pin** (pinning starts at the chapter you reached).
 
 The chapter to continue with comes from what Shiori knows, else from the series page's own chapter links
-(and the chapter data some sites embed), looked at again a moment later for lists that load late.
+(and the chapter data some sites embed), looked at again a moment later for lists that load late. A list
+that skips from your chapter far ahead (only the newest few shown) gives no Continue rather than a wrong one.
 × hides it on that page; ☰ → **Settings** turns it on/off.
+
+It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
+it or restyle its inside (it can still hide or cover the box, which sits in the page), and its only action,
+Pin, can only pin the tab it is on.
 
 ## Appearance
 
 ☰ → **Settings** → *Appearance* sets the look of all of Shiori — library page, popup, reading indicator,
 the toolbar badge: theme (follow the system / dark / light) and accent colour (Shiori's orange or one of
 six others, all readable with white text). It is stored in the settings and cached so each page applies
-it before it is drawn (no white flash in dark mode). Folder names are set on the same page. It lives in a closed
-shadow root in the extension's isolated world: the page can't read your progress from it or restyle it,
-and its only action, Pin, can only pin the tab it is on.
+it before it is drawn (no white flash in dark mode). Folder names are set on the same page.
 
 ## Covers
 
@@ -246,7 +249,9 @@ manifest.json
 src/background.js        all network I/O and all library writes (tracking, sync, release checks, pinning)
 src/lib/                 pure modules: mangapin (MangaPin's format + tag table), mangapin-import (the one
                          MangaPin -> Shiori conversion), labels (tag names), merge, library, store, sync, webdav,
-                         adapters + sites (site table), tracker, releases, cover, md5, base64
+                         adapters + sites (site table), tracker, releases, cover, stats, page-indicator
+                         (the box on manga pages, injected by the background), md5, base64
+src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint)
 src/popup/  src/app/     UI (DOM built with textContent only — no innerHTML anywhere)
 test/                    node:test suites, fixtures (incl. saved live site responses), OpenCloud scripts
 tools/shiori-to-mangapin.html  Shiori backup / server snapshot -> MangaPin export (one self-contained page,

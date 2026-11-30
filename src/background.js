@@ -144,6 +144,7 @@ function pageLinks() {
  * next chapter it looks for one among the page's own links; sites that render their chapter list
  * after loading get one more look a moment later.
  */
+const boxTabs = new Set(); // tabs showing the box: an in-page navigation to a page without one removes it
 async function showIndicator(tabId, url, again = true) {
   try {
     const got = await store.withLock(async () => {
@@ -151,7 +152,10 @@ async function showIndicator(tabId, url, again = true) {
       return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
     });
     const info = got && pageInfo(got.lib, url);
-    if (!info) return;
+    if (!info) {
+      if (boxTabs.delete(tabId)) await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] });
+      return;
+    }
     if (!info.nextUrl) {
       const [res] = await api.scripting.executeScript({ target: { tabId }, func: pageLinks });
       const t = readTarget(got.lib, url, (res && res.result) || [], info.state === 'pinned' && info.here !== null ? Math.max(info.here, info.read ?? -Infinity) : info.read);
@@ -159,7 +163,9 @@ async function showIndicator(tabId, url, again = true) {
     }
     info.theme = got.cfg.theme;
     info.accent = got.cfg.accent;
+    info.url = url;
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
+    boxTabs.add(tabId);
     if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
@@ -186,7 +192,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
     }
   }).catch((e) => console.warn('[shiori track]', e));
 });
-api.tabs.onRemoved.addListener((tabId) => lastSeen.delete(tabId));
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); boxTabs.delete(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -264,7 +270,6 @@ function runReleaseChecks({ ids = null, force = false }) {
 // ---------------------------------------------------------------------------------------
 // pinning
 
-/** Runs inside the page: read title + cover candidates. Returns plain strings only. */
 // ---------------------------------------------------------------------------------------
 // covers for series that have none (MangaPin lost some; some CDNs refused at pin time)
 
@@ -314,6 +319,7 @@ async function fillMissingCovers({ manual = false } = {}) {
   return found;
 }
 
+/** Runs inside the page: read title + cover candidates. Returns plain strings only. */
 function scrapePage() {
   const meta = (sel) => document.querySelector(sel)?.getAttribute('content') || '';
   const abs = (u) => { try { return new URL(u, location.href).href; } catch { return ''; } };
@@ -353,7 +359,7 @@ function scrapePage() {
 }
 
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
-export function cleanName(s, hostname = '') {
+export function cleanName(s, hostname = '', chapterPage = false) {
   let n = String(s || '').replace(/\s+/g, ' ').trim();
   n = n.replace(/^read\s+/i, '').replace(/\s*[|–—-]\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
   n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
@@ -363,8 +369,13 @@ export function cleanName(s, hostname = '') {
     const suffix = m[2].toLowerCase().replace(/[^a-z0-9]/g, '');
     if (suffix && (suffix.startsWith(label) || label.startsWith(suffix))) n = m[1];
   }
+  // pinned from a chapter page: "Title Chapter 12" is the series "Title"
+  if (chapterPage) n = n.replace(/\s*(?:[-–—|·:]\s*)?\b(?:chapter|ch\.?|episode|ep\.?)\s*\d+(?:\.\d+)?\s*$/i, '');
   return n.trim().slice(0, 300);
 }
+
+/** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
+const keepUrl = (siteId, slug, match, href) => (match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
 async function pinTab(tabId, { name: nameOverride, folder = 1 } = {}) {
   const tab = await api.tabs.get(tabId);
@@ -403,8 +414,8 @@ async function pinTab(tabId, { name: nameOverride, folder = 1 } = {}) {
     const e = {};
     const fields = {
       siteId, slug,
-      url: match && match.kind === 'series' ? tab.url.split('#')[0] : seriesUrl({ siteId, slug }) || undefined,
-      name: cleanName(nameOverride || scraped.h1 || scraped.ogTitle || scraped.title, new URL(tab.url).hostname) || slug,
+      url: keepUrl(siteId, slug, match, tab.url),
+      name: cleanName(nameOverride || scraped.h1 || scraped.ogTitle || scraped.title, new URL(tab.url).hostname, !nameOverride && !!page) || slug,
       img: cover ? cover.key : undefined,
       progress: readSoFar ? (readSoFar.slug ? { chap: readSoFar.chap, slug: readSoFar.slug, ts: now } : { chap: readSoFar.chap, ts: now }) : undefined,
       cLang: 'en', folder: Number(folder) || 1, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */ ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,
@@ -483,7 +494,7 @@ const handlers = {
     if (!s || s.slug === '/') throw new Error('That page is not a series or chapter page.');
     const { siteId, slug } = s;
     const match = matchUrl(u.href);
-    const pageUrl = match && match.kind === 'series' ? u.href.split('#')[0] : seriesUrl({ siteId, slug }) || undefined;
+    const pageUrl = keepUrl(siteId, slug, match, u.href);
     const newId = await store.withLock(async () => {
       const lib = await store.loadLibrary();
       const nid = moveEntry(lib, id, { siteId, slug, url: pageUrl });

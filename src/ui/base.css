@@ -13,6 +13,7 @@
   --ctl-h: 34px;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Hiragino Sans", "Noto Sans CJK JP", "Apple SD Gothic Neo", sans-serif;
   color-scheme: light dark;
+  --ai-text: var(--ai); /* the accent as text or outline; a chosen accent lightens it in dark mode (ui/dom.js applyTheme) */
 }
 /* theme (Settings): follows the system unless <html data-theme="light|dark"> forces one; an accent
    colour, when chosen, is set inline on <html> (--ai, --ai-ink, --ai-soft) — see ui/dom.js applyTheme */
@@ -52,7 +53,7 @@ button {
 button.ghost { background: transparent; color: var(--ink); border-color: var(--edge); font-weight: 500; }
 button.ghost:hover { background: var(--ai-soft); }
 button:not(.ghost):hover { filter: brightness(1.08); }
-button.danger { background: var(--err); border-color: var(--err); color: #fff; }
+button.danger { background: var(--err); border-color: var(--err); color: var(--paper); } /* paper: readable on both themes' red */
 button.danger.quiet { background: transparent; color: var(--err); border-color: var(--err); }
 button.danger.quiet:hover { background: color-mix(in srgb, var(--err) 10%, transparent); }
 button:disabled { opacity: .55; cursor: default; filter: none; }
@@ -73,8 +74,8 @@ input[type=file]::file-selector-button {
   border: 1px solid var(--edge); background: transparent; color: var(--ink); font: inherit; cursor: pointer;
 }
 ::placeholder { color: var(--ink-2); opacity: .8; }
-:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
-a { color: var(--ai); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ai-text); outline-offset: 2px; }
+a { color: var(--ai-text); text-underline-offset: 3px; }
 
 /* text helpers */
 .muted { color: var(--ink-2); }
@@ -89,6 +90,7 @@ code { font-size: 12px; background: var(--ai-soft); padding: 1px 5px; border-rad
 .row { display: flex; gap: var(--s3); align-items: center; }
 .row.tight { gap: var(--s2); flex-wrap: wrap; }
 .stack { display: flex; flex-direction: column; gap: var(--s2); }
+[hidden] { display: none !important; } /* the attribute must win over display rules like .stack */
 .grow { flex: 1; min-width: 0; }
 .card { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r-float); padding: var(--s4); }
 

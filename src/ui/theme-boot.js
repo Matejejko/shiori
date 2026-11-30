@@ -8,5 +8,6 @@ try {
     r.style.setProperty('--ai', look.accent);
     r.style.setProperty('--ai-ink', '#ffffff');
     r.style.setProperty('--ai-soft', `color-mix(in srgb, ${look.accent} 16%, var(--sheet))`);
+    r.style.setProperty('--ai-text', `light-dark(${look.accent}, color-mix(in srgb, ${look.accent} 60%, var(--ink)))`); // = dom.js accentText
   }
 } catch { /* no storage: follow the system */ }

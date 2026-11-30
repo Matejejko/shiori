@@ -3,13 +3,14 @@
 // Layout (all values JSON-safe; entries are stored as *strings* because
 // chrome.storage.local returns objects with alphabetically sorted keys):
 //   e:<id>      raw JSON string of the entry, verbatim
-//   lib         { order, meta:{id:{r,b?,f?,pm?,u,pf?,rs?}}, tombs:{id:ts}, labels, layoutTs }
+//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?}}, tombs:{id:ts}, labels, days, seen, folds, layoutTs }
 //   c:<key>     base64 WebP for cover key "local:<bytes>:<md5>.webp"
 //   cidx        array of cover keys present locally
 //   cfg         settings (never contains the token)
-//   secret      { token }  — local only, never synced, never logged
+//   secret      { token, origin }  — local only, never synced, never logged; only sent to `origin`
 //   sync        sync bookkeeping { etag, lastOk, lastAttempt, lastError, syncedSeq, dirsOk, remoteCovers }
 //   dseq        local change counter (bumped by every non-silent library save)
+//   relchk, relerr, coverTry   release-check and cover-lookup bookkeeping (background.js writes these directly)
 
 import { emptyLabels } from './merge.js';
 

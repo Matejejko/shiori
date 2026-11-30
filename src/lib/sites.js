@@ -62,6 +62,8 @@ export const SITES = {
     list: { complete: false },
   },
   vortex: {
+    // the page's link-preview image is a wide promo card, not the cover
+    cover: { url: (e) => `https://api.vortexscans.org/api/post?postSlug=${encodeURIComponent(e.slug)}`, pick: (t) => json(t)?.post?.featuredImage || null },
     name: 'Vortex Scans', host: 'vortexscans.org', mirrors: ['vortexmanga.com'],
     seriesRe: [`^/series/(?<slug>${SEG})/?$`],
     chapterRe: [`^/series/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>${NUM_ANY})[^/?#]*)/?$`],
@@ -115,7 +117,8 @@ export const SITES = {
       parse: (e, text) => {
         const d = json(text);
         const list = (d && Array.isArray(d.data) && d.data) || [];
-        return { chapters: list.filter((c) => typeof c.number === 'number').map((c) => ({ chap: c.number, slug: String(c.number), id: c.id })), complete: true };
+        // is_premium: still in paid early access, not out for you yet (counting it would skip it once it is)
+        return { chapters: list.filter((c) => typeof c.number === 'number' && c.is_premium !== true).map((c) => ({ chap: c.number, slug: String(c.number), id: c.id })), complete: true };
       },
     },
   },

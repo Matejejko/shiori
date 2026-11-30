@@ -19,7 +19,7 @@ function cover(e, covers, cls = 'thumb') {
   return url ? h('img', { class: cls, src: url, attrs: { alt: '' } }) : h('div', { class: cls + ' none', attrs: { 'aria-hidden': 'true' } });
 }
 
-async function renderCurrent(lib, covers) {
+async function renderCurrent(lib) {
   const box = clear($('current'));
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
@@ -28,6 +28,7 @@ async function renderCurrent(lib, covers) {
 
   if (cur.entry) {
     const e = cur.entry;
+    const covers = e.img ? await send('covers', { keys: [e.img] }) : {};
     const p = e.progress?.chap, l = e.latest?.chap;
     const chapHere = cur.match && cur.match.kind === 'chapter' ? cur.match.chap : null;
     const input = h('input', { type: 'number', step: 'any', min: 0, value: p ?? '', attrs: { 'aria-label': 'Chapter read' }, class: 'chap' });
@@ -88,13 +89,14 @@ async function renderCurrent(lib, covers) {
   }
 }
 
-async function renderUnread(lib, covers, cfg) {
+async function renderUnread(lib, cfg) {
   const ul = clear($('unread'));
   const list = lib.entries.filter((e) => e.folder === cfg.releaseFolder && typeof e.latest?.chap === 'number' && typeof e.progress?.chap === 'number' && e.latest.chap > e.progress.chap)
     .sort((a, b) => (b.latest.ts || 0) - (a.latest.ts || 0));
   // only the release-check folder is checked for new chapters, so that is what this counts
   $('unreadCount').textContent = `in ${folderName(lib.labels, cfg.releaseFolder)}${list.length ? ` (${list.length})` : ''}`;
   if (!list.length) { ul.append(h('li', { class: 'muted small', text: 'Nothing new. Release checks run every 6 h.' })); return; }
+  const covers = await send('covers', { keys: [...new Set(list.map((e) => e.img).filter(Boolean))] }); // only the ones shown
   for (const e of list) {
     const u = lib.urls[e.id] || {};
     const target = safeHttpUrl(u.next) || safeHttpUrl(u.series);
@@ -112,16 +114,14 @@ async function renderUnread(lib, covers, cfg) {
 
 async function refresh() {
   const [st, lib] = await Promise.all([renderSync(), send('library')]);
-  const keys = [...new Set(lib.entries.map((e) => e.img).filter(Boolean))];
-  const covers = await send('covers', { keys });
-  await Promise.all([renderCurrent(lib, covers), renderUnread(lib, covers, st.cfg)]);
+  await Promise.all([renderCurrent(lib), renderUnread(lib, st.cfg)]);
 }
 
 $('openApp').addEventListener('click', () => { api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }); window.close(); });
 $('syncNow').addEventListener('click', async () => {
   $('sync').textContent = 'Syncing…';
   const r = await send('syncNow').catch((e) => ({ ok: false, error: e.message }));
-  if (r && r.skipped) $('sync').textContent = 'Set up sync in Library → Settings';
+  if (r && r.skipped) { try { localStorage.setItem('shiori.tab', 'settings'); } catch { /* ignore */ } $('openApp').click(); } // the library opens on Sync settings
   else await renderSync();
 });
 api.runtime.onMessage.addListener((m) => { if (m && (m.type === 'sync' || m.type === 'changed')) renderSync().catch(() => {}); });

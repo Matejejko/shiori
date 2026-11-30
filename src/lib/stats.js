@@ -1,4 +1,4 @@
-// Library statistics for the Stats page. Pure: entries (+ the local "read before pinning"
+// Library statistics for the Stats page. Pure: entries (+ the synced "read before pinning"
 // memory) in, numbers out.
 
 import { SEEN_TTL, seenKey } from './tracker.js';

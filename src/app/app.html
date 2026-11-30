@@ -18,7 +18,7 @@
       <span id="sync" class="pill off">…</span>
       <button id="syncNow" type="button" class="ghost">Sync now</button>
     </div>
-    <button id="openSettings" type="button" class="ghost gear" popovertarget="menu" title="Menu" aria-label="Menu" aria-haspopup="menu">
+    <button id="openSettings" type="button" class="ghost gear" popovertarget="menu" title="Menu" aria-label="Menu">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
     <div id="menu" class="menu" popover aria-label="Menu">
@@ -146,7 +146,7 @@
     </section>
   </main>
 
-  <dialog id="edit"></dialog>
+  <dialog id="edit" aria-labelledby="edTitle"></dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">
     <form method="dialog" class="confirm-box">
       <h2 id="confirmTitle" class="c-title"></h2>

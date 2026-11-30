@@ -25,7 +25,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     headless: true,
     channel: 'chromium',
     acceptDownloads: true,
-    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`],
+    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers)
+    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1'],
   });
   const consoleErrors = [];
   const watch = (p, label) => {
@@ -158,7 +159,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await new Promise((r) => img.listen(0, '127.0.0.1', r));
     t.after(() => img.close());
     const seriesHtml = readFileSync(join(SITE_FIXTURES, 'arena-series.html'), 'utf8')
-      .replace('<head>', `<head><meta property="og:image" content="http://127.0.0.1:${img.address().port}/cover.png">`)
+      .replace('<head>', `<head><meta property="og:image" content="http://covers.e2e.example:${img.address().port}/cover.png">`)
       // genre links on the page, plus a site menu full of genres that must be ignored
       .replace('<body>', '<body><nav><a href="/genres/romance/">Romance</a><a href="/genres/horror/">Horror</a></nav><div class="mgen"><a href="/genres/action/">Action</a><a href="/genres/fantasy/">Fantasy</a><a href="/genres/xyz/">Not a genre</a></div>');
     await ctx.route('https://arenascan.com/**', (route) => {

@@ -124,7 +124,8 @@ export function seenFor(seen, siteId, slug, now = Date.now()) {
 }
 
 /**
- * Remember the furthest chapter read of a series that is not pinned (local only, never synced).
+ * Remember the furthest chapter read of a series that is not pinned (synced with the library, so
+ * pinning on any device starts there; entries expire after SEEN_TTL).
  * Mutates `seen` ({key: {chap, slug?, ts}}); returns true if it changed.
  */
 export function noteSeen(seen, url, now = Date.now()) {
@@ -178,14 +179,19 @@ export function readTarget(lib, pageUrl, candidates, read) {
   const { entry } = locate(lib, pageUrl);
   const page = entry ? null : seriesOf(pageUrl);
   const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
-  let best = null;
+  let best = null, hereListed = false;
   for (const u of candidates) {
     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
     let chap = null;
     if (entry) { const l = locate(lib, u); if (l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
     else { const s = seriesOf(u); if (s && !s.generic && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
-    if (!isNum(chap) || (isNum(read) && chap <= read)) continue;
+    if (!isNum(chap)) continue;
+    if (chap === read) hereListed = true;
+    if (isNum(read) && chap <= read) continue;
     if (!best || chap < best.chap) best = { chap, url: u.split('#')[0] };
   }
+  // a partial list (the newest few and the first) must not send you far ahead: trust a gap only
+  // when the list includes where you are
+  if (best && !(isNum(read) ? hereListed || best.chap - read <= 1 : best.chap <= 1)) return null;
   return best;
 }
