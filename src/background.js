@@ -3,7 +3,7 @@
 
 import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
-import { normalizeTags } from './lib/labels.js';
+import { normalizeTags, folderChoices } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
@@ -189,6 +189,10 @@ async function showIndicator(tabId, url, again = true) {
     info.accent = accentOf(got.cfg);
     info.defaultAccent = DEFAULT_ACCENT;
     info.url = url;
+    // for the box's Pin and Edit forms
+    info.folders = folderChoices(got.lib.labels, [...got.lib.entries.values()]);
+    info.pinFolder = got.cfg.releaseFolder;
+    if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
     const h = held.get(tabId);
     if (h && h.url === url) info.held = { chap: h.chap, known: h.known };
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
@@ -428,7 +432,22 @@ export function cleanName(s, hostname = '', chapterPage = false) {
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
 const keepUrl = (siteId, slug, match, href) => (match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
-async function pinTab(tabId, { name: nameOverride, folder = 1 } = {}) {
+/** The box's Edit form: folder and chapter of the series of this page (never another one). */
+function editPage(url, { folder, chap }) {
+  return store.withLock(async () => {
+    const lib = await store.loadLibrary();
+    const { entry } = locate(lib, url);
+    if (!entry) throw new Error('This series is not pinned.');
+    let changed = false;
+    if (folder !== undefined && folder !== entry.folder) { editEntry(lib, entry.id, { folder }); changed = true; }
+    if (typeof chap === 'number' && chap !== entry.progress?.chap) changed = setProgress(lib, entry.id, chap, { manual: true }) || changed;
+    if (changed) await store.saveLibrary(lib);
+    return true;
+  });
+}
+
+/** chap: where progress starts — undefined: the chapter on the page or read before pinning; null: not started. */
+async function pinTab(tabId, { name: nameOverride, folder = 1, chap } = {}) {
   const tab = await api.tabs.get(tabId);
   const lib0 = await store.loadLibrary();
   const { entry, match } = locate(lib0, tab.url);
@@ -457,7 +476,9 @@ async function pinTab(tabId, { name: nameOverride, folder = 1 } = {}) {
   const here = seriesOf(tab.url);
   const before = seenFor(lib0.seen, siteId, slug);
   const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.generic ? undefined : here.chapSlug } : null;
-  const readSoFar = [page, before].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
+  let readSoFar = [page, before].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
+  if (chap === null) readSoFar = null;
+  else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap !== readSoFar?.chap) readSoFar = { chap };
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const dup = findBySeries(lib, siteId, slug);
@@ -736,9 +757,16 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       trackTab(tabId, h.url, { confirmed: true }).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
       return true;
     }
-    if (msg.type !== 'pinFromPage') return false;
-    pinTab(tabId).then(
-      (r) => { sendResponse({ ok: true, result: { pinned: !!(r && (r.pinned || r.already)) } }); return api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url)); },
+    if (msg.type !== 'pinFromPage' && msg.type !== 'editFromPage') return false;
+    // what the box's forms send: typed by you, still checked (name, folder number, chapter)
+    const folder = Number.isInteger(msg.folder) && msg.folder >= 1 && msg.folder <= 9999 ? msg.folder : undefined;
+    const chap = msg.chap === null ? null : typeof msg.chap === 'number' && Number.isFinite(msg.chap) && msg.chap >= 0 && msg.chap < 1e6 ? msg.chap : undefined;
+    const name = typeof msg.name === 'string' ? msg.name.trim().slice(0, 300) : '';
+    const act = msg.type === 'pinFromPage'
+      ? pinTab(tabId, { name: name || undefined, folder, chap })
+      : editPage(sender.tab.url, { folder, chap });
+    act.then(
+      (r) => { sendResponse({ ok: true, result: { done: !!r } }); return api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url)); },
       (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }),
     ).catch(() => {});
     return true;

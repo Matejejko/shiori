@@ -53,3 +53,12 @@ export function normalizeTags(list) {
   }
   return out;
 }
+
+/** Folders to offer when pinning or moving a series: the defaults, the named ones and the used ones, with names. */
+export function folderChoices(labels, entries = []) {
+  const keys = new Set(Object.keys(DEFAULT_LABELS.folder).map(Number));
+  for (const [k, v] of Object.entries(labels?.folder || {})) if (v && v.name) keys.add(Number(k));
+  for (const e of entries) keys.add(e && e.folder);
+  return [...keys].filter((k) => Number.isInteger(k) && k >= 1).sort((a, b) => a - b)
+    .map((k) => [k, labels?.folder?.[k]?.name || DEFAULT_LABELS.folder[k] || `Folder ${k}`]);
+}

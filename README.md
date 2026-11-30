@@ -191,7 +191,11 @@ the bottom-right corner shows where you are:
   shows that chapter as *reading* (then *saved*), *re-reading* when it is before the one you reached, or
   *not saved* with **Save ch N** for a jump far ahead (see above);
 - **not pinned:** *Read up to ch 7* (from the read-before-pin memory) or *Not started*, with **Continue** /
-  **Start reading** and **Pin** (pinning starts at the chapter you reached).
+  **Start reading** and **Pin**. Pin opens a bigger box: name (empty = from the page), folder (every folder
+  you have; starts in the release-check folder) and the chapter to start at (the one you reached).
+- **pinned:** **Edit** opens the same bigger box to change the folder (e.g. to Completed when you finish)
+  or correct the chapter. While it is open, Shiori does not redraw it, and typing in it never reaches the
+  site's keyboard shortcuts.
 
 The chapter to continue with comes from what Shiori knows, else from the series page's own chapter links
 (and the chapter data some sites embed), looked at again a moment later for lists that load late. A list
@@ -199,8 +203,8 @@ that skips from your chapter far ahead (only the newest few shown) gives no Cont
 × hides it on that page; ☰ → **Settings** turns it on/off.
 
 It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
-it or restyle its inside (it can still hide or cover the box, which sits in the page), and its only action,
-Pin, can only pin the tab it is on.
+it or restyle its inside (it can still hide or cover the box, which sits in the page), and its actions
+(Pin, Edit, Save ch N) only ever act on the series of the tab it is on.
 
 ## Appearance
 

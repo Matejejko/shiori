@@ -1,5 +1,6 @@
 import { api, h, clear, send, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
+import { folderChoices } from '../lib/labels.js';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
@@ -20,7 +21,7 @@ function cover(e, covers, cls = 'thumb') {
   return url ? h('img', { class: cls, src: url, attrs: { alt: '' } }) : h('div', { class: cls + ' none', attrs: { 'aria-hidden': 'true' } });
 }
 
-async function renderCurrent(lib) {
+async function renderCurrent(lib, cfg) {
   const box = clear($('current'));
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
@@ -67,8 +68,8 @@ async function renderCurrent(lib) {
   if (cur.match || cur.url) {
     const supported = !!(cur.match && cur.match.siteId);
     const name = h('input', { type: 'text', placeholder: 'Name (leave empty: taken from the page)', attrs: { 'aria-label': 'Name' }, class: 'grow' });
-    const folder = h('select', { attrs: { 'aria-label': 'Folder' } },
-      [1, 2, 3, 4, 5].map((f) => h('option', { value: f, text: folderName(lib.labels, f) })));
+    const folder = h('select', { attrs: { 'aria-label': 'Folder' } }, // every folder you have; starts in the release-check one
+      folderChoices(lib.labels, lib.entries).map(([f, n]) => h('option', { value: f, text: n, selected: f === cfg.releaseFolder })));
     const status = h('span', { class: 'muted small' });
     const btn = h('button', { type: 'submit', text: 'Pin series' });
     box.append(
@@ -115,7 +116,7 @@ async function renderUnread(lib, cfg) {
 
 async function refresh() {
   const [st, lib] = await Promise.all([renderSync(), send('library')]);
-  await Promise.all([renderCurrent(lib), renderUnread(lib, st.cfg), renderNotices()]);
+  await Promise.all([renderCurrent(lib, st.cfg), renderUnread(lib, st.cfg), renderNotices()]);
 }
 
 $('openApp').addEventListener('click', () => { api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }); window.close(); });

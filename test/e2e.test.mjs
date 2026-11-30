@@ -281,13 +281,34 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     for (let i = 0; i < 50 && !/Read up to ch 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /not pinned.*Read up to ch 23.*Continue ch 24.*Pin/); // the next chapter comes from the page's own links
     assert.equal(await rd.evaluate(() => document.documentElement.textContent.includes('Read up to ch')), false, 'the page cannot read the indicator');
-    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('pin') }), rdTab); // pin from the page
+    // in the box (closed shadow root: driven through the extension's isolated world)
+    const inBox = (fn, ...args) => sw.evaluate(async ([id, src, args]) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: new Function('args', `return (${src})(globalThis.__shioriIndicator, ...args)`), args: [args] }))[0].result, [rdTab, fn.toString(), args]);
+    // Pin opens the bigger form: name, folder, starting chapter (the chapter you reached)
+    await inBox((st) => st.click('pin'));
+    shown = await readIndicator();
+    assert.match(shown, /Pin to Shiori.*Name.*Folder.*Start at chapter.*Cancel.*Pin/);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), '23');
+    assert.deepEqual(await inBox((st) => [...st.root.querySelectorAll('[name=folder] option')].map((o) => o.textContent).slice(0, 5)), ['Reading', 'Hiatus', 'Planned', 'Completed', 'Dropped']);
+    // typing in it never reaches the site's own keyboard shortcuts
+    await rd.evaluate(() => { window.__keys = 0; document.addEventListener('keydown', () => { window.__keys++; }); });
+    await inBox((st) => { const n = st.root.querySelector('[name=name]'); n.focus(); });
+    await rd.keyboard.type('Seen');
+    assert.equal(await rd.evaluate(() => window.__keys), 0);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=name]').value), 'Seen');
+    // a refresh from the background meanwhile (any library change redraws open boxes) does not wipe the form
+    await sw.evaluate(async () => { const l = await self.shiori.store.loadLibrary(); await self.shiori.handlers.edit({ id: l.order[0], patch: { score: 3 } }); });
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Seen');
+    await inBox((st, v) => st.set('folder', v), '3');
+    await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /Shiori · read up toChapter 23.*Continue ch 24/);
     const pr = await sw.evaluate((id) => self.shiori.handlers.pin({ tabId: id }), rdTab); // already pinned now
     const seenEntry = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), pr.id);
     assert.equal(seenEntry.progress.chap, 23);
     assert.equal(seenEntry.progress.slug, 'e2e-seen-chapter-23');
+    assert.equal(seenEntry.folder, 3); // the folder picked in the box
+    assert.equal(seenEntry.name, 'Seen');
     // after pinning, those 23 chapters count as pinned: both totals now agree
     await app.click('#folderTabs button[data-folder=""]'); // leave Stats so it re-renders
     const [pinnedAfter, allAfter] = await statNums();
@@ -298,6 +319,16 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((id) => self.shiori.handlers.setProgress({ id, chap: 30, manual: true }), seenEntry.id);
     for (let i = 0; i < 50 && !/Chapter 30/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /read up toChapter 30/);
+    // Edit in the box: folder and chapter of this page's series
+    await inBox((st) => st.click('edit'));
+    assert.match(await readIndicator(), /Change in Shiori.*Folder.*Read up to chapter.*Save/);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=folder]').value), '3');
+    await inBox((st) => { st.set('folder', '4'); st.set('chap', '12'); st.click('submit'); });
+    let edited = null;
+    for (let i = 0; i < 50; i++) { edited = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id); if (edited.folder === 4) break; await new Promise((r) => setTimeout(r, 100)); }
+    assert.deepEqual([edited.folder, edited.progress.chap], [4, 12]);
+    for (let i = 0; i < 50 && !/Chapter 12/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
+    assert.match(shown, /read up toChapter 12/);
     await rd.close();
   });
 
