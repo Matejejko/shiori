@@ -236,7 +236,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
     await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
     assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
-    // the newest chapter, read: caught up, and the box offers the next series with new chapters
+    // the newest chapter, read: caught up, and at the end of the page the box offers the next series
+    await site.evaluate(() => { document.body.style.minHeight = '4000px'; scrollTo(0, 4000); });
     let caught = null;
     for (let i = 0; i < 50 && !/caught up/.test(caught || ''); i++) { caught = await box(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(caught, /Reading · caught up ✓Chapter 40.*Next: .+ →/);
@@ -520,9 +521,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // × closes it and it stays closed under the mouse until the mouse has been away
     await pg.mouse.move(r.x, r.y, { steps: 4 });
     await waitOpen(true, 'opens again');
-    await inTab((st) => st.click('close'));
+    const xr = await inTab((st) => { const b = st.root.querySelector('.box > .x').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+    await pg.mouse.click(xr.x, xr.y); // a real click: focus goes back to the page, so the site's keys work
     await new Promise((res) => setTimeout(res, 500));
     assert.equal(await isOpen(), false, '× is not undone by the mouse still being there');
+    assert.equal(await inTab((st) => st.root.activeElement === null), true, 'no focus left in the box after a mouse click');
     await pg.mouse.move(200, 200, { steps: 4 }); await pg.mouse.move(r.x, r.y, { steps: 4 });
     await waitOpen(true, 'opens after the mouse was away');
     // Pin / Edit and Cancel keep the mechanic working
@@ -547,6 +550,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxHover: true } }));
     // Settings: always full, on the left
     await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxMode: 'full', boxSide: 'left' } }));
+    await pg.reload(); // × earlier made it small on that page (it stays small there); a new page starts fresh
     await pg.mouse.move(5, 5);
     const left = await until((st) => { const b = st.root.querySelector('.box:not(.open)'); return b && b.getBoundingClientRect().left < 40 ? b.getBoundingClientRect().left + 1 : null; }, 'the full box on the left');
     assert.ok(left < 41);

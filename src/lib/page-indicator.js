@@ -37,7 +37,10 @@ export function renderPageIndicator(info) {
   // a site's in-page navigation (to its main page, say) must not leave the box behind, even when
   // the background missed it (it sleeps after ~30 s idle): the box removes itself once the address
   // changes; the background shows a new one where it belongs
+  // after Shiori is reloaded or updated, this box's buttons are dead (the new Shiori draws its own): it goes
+  const orphan = () => { let id; try { id = chrome.runtime && chrome.runtime.id; } catch { /* context gone */ } return !id; };
   if (!st.watch) st.watch = setInterval(() => {
+    if (orphan()) { clearInterval(st.watch); if (st.host) st.host.remove(); return; }
     if (st.host && st.host.isConnected && !st.form && location.href.split('#')[0] !== st.page) { st.sig = null; st.host.remove(); }
   }, 700);
   // nothing changed since the last draw: leave the box alone (no flicker, an open tab stays open)
@@ -85,9 +88,10 @@ export function renderPageIndicator(info) {
       /* bigger screens, bigger box: ~13px on a phone, ~15px on a laptop, 17px on a large monitor */
       font: 500 clamp(13px, calc(0.35vw + 9px), 17px)/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
       position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
-      border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); animation: shiori-in .15s ease-out; }
+      border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); }
+    .anim { animation: shiori-in .15s ease-out; }
     @keyframes shiori-in { from { opacity: 0; transform: translateY(.3em); } }
-    @media (prefers-reduced-motion: reduce) { .box, .tab { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .anim { animation: none; } }
     .box { ${side}: 1.2em; display: flex; position: fixed; flex-wrap: wrap; align-items: center; gap: .7em; padding: .6em .6em .6em .75em;
       border-radius: .9em; max-width: calc(100vw - 2.4em); box-sizing: border-box; }
     .tab { ${side}: 0; border-${side}: 0; border-radius: ${side === 'right' ? '.8em 0 0 .8em' : '0 .8em .8em 0'};
@@ -121,7 +125,7 @@ export function renderPageIndicator(info) {
     /* narrow screens: the box wraps; × stays in its top corner instead of on a line of its own */
     @media (max-width: 560px) { .box:not(.open) { padding-${side === 'right' ? 'right' : 'left'}: 2.6em; } .box:not(.open) > .x { position: absolute; top: .45em; ${side}: .45em; } }`;
 
-  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
+  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', (e) => { st.mouse = e.detail > 0; onClick(e); }); return b; };
   const link = (text, cls, act, url) => { const a = el('a', cls, text); a.href = url; a.dataset.act = act; return a; };
   // act only while the box can be seen (a page could make it invisible over bait)
   const visible = () => {
@@ -132,6 +136,7 @@ export function renderPageIndicator(info) {
   };
   // send to the background; the button says how it went (the box itself is redrawn by the background)
   const ask = (b, msg, busy, failed) => {
+    if (orphan()) { clearInterval(st.watch); st.host.remove(); return Promise.resolve(false); } // Shiori was reloaded: reload the page
     if (!visible()) { b.textContent = 'Hidden by the page'; return Promise.resolve(false); } // shortcut: overlays above the box are not detected
     b.textContent = busy; b.disabled = true;
     return chrome.runtime.sendMessage(msg).then((r) => { if (!r || !r.ok) { b.textContent = (r && r.error) || failed; b.disabled = false; } return !!(r && r.ok); }, () => { b.textContent = failed; b.disabled = false; return false; });
@@ -161,15 +166,16 @@ export function renderPageIndicator(info) {
       main.append(`Chapter ${ch(info.here)}`, el('span', 'of', ` · read up to ${ch(info.read)}`));
     } else if (pinned) {
       // on a chapter page the read is saved once the page has been open a few seconds
-      txt.append(el('div', 'lbl', `${f} · ${!has(info.here) ? 'read up to' : info.caughtUp ? 'caught up ✓' : saved ? 'saved' : 'reading'}`));
+      txt.append(el('div', 'lbl', !has(info.here) && !has(info.read) ? f : `${f} · ${!has(info.here) ? 'read up to' : info.caughtUp ? 'caught up ✓' : saved ? 'saved' : 'reading'}`));
       const at = has(info.here) ? info.here : info.read;
       main.append(has(at) ? `Chapter ${ch(at)}` : 'Not started');
       if (has(at) && has(info.latest) && info.latest > at) main.append(el('span', 'of', ` of ${ch(info.latest)}`));
       // on the series page: how many new chapters are out
-      if (!has(info.here) && has(info.read) && has(info.latest) && info.latest > info.read) main.append(el('span', 'new', `+${ch(Math.round((info.latest - info.read) * 10) / 10)}`));
+      const fresh = has(info.read) && has(info.latest) ? Math.floor(info.latest - info.read) : 0; // whole chapters (no "+0.5")
+      if (!has(info.here) && fresh >= 1) main.append(el('span', 'new', `+${fresh}`));
     } else {
       txt.append(el('div', 'lbl', 'Shiori · not pinned'));
-      main.append(has(info.read) ? `Read up to ch ${ch(info.read)}` : 'Not started');
+      main.append(has(info.read) ? `Read up to ch ${ch(info.read)}` : has(info.here) ? `Chapter ${ch(info.here)}` : 'Not started');
     }
     txt.append(main);
     return txt;
@@ -235,7 +241,7 @@ export function renderPageIndicator(info) {
     // no next chapter known (comix series pages list only the first and newest): back to where you were
     else if (pinned && !held && !has(info.here) && has(info.read) && http(info.lastUrl)) box.append(link(`Back to ch ${ch(info.read)}`, 'btn ghost', 'back', info.lastUrl));
     if (pinned && held) {
-      const b = button(`Save ch ${ch(held.chap)}`, 'btn', 'confirm', () => ask(b, { type: 'confirmRead' }, 'Saving…', 'Save failed'));
+      const b = button(`Save ch ${ch(held.chap)}`, 'btn', 'confirm', () => ask(b, { type: 'confirmRead', url: page }, 'Saving…', 'Save failed'));
       b.title = 'You really read this chapter: save it as your progress';
       box.append(b);
     }
@@ -298,12 +304,12 @@ export function renderPageIndicator(info) {
   // within NEAR px of the tab (Settings can turn this off), closes when it is FAR px away from the open
   // box for a moment. A click or tap toggles; a click outside closes a box opened that way.
   const NEAR = 48, FAR = 90;
-  function openBox(by) { clearTimeout(st.moveT); st.moveT = 0; st.open = true; st.openBy = by; st.small = false; draw(); }
+  function openBox(by) { clearTimeout(st.moveT); st.moveT = 0; st.open = true; st.openBy = by; draw(); }
   function close() { clearTimeout(st.moveT); st.moveT = 0; st.open = false; st.openBy = null; st.armed = false; draw(); } // no re-open until the pointer has been away
   const away = (r) => Math.hypot(Math.max(r.left - st.px, 0, st.px - r.right), Math.max(r.top - st.py, 0, st.py - r.bottom));
   const hover = info.boxHover !== false;
   st.onMove = () => {
-    if (st.form || !tabbed() || held || typeof st.px !== 'number') return;
+    if (st.form || !tabbed() || (held && !st.small) || typeof st.px !== 'number') return;
     const shown = st.root.querySelector('.tab, .box');
     if (!shown) return;
     const d = away(shown.getBoundingClientRect());
@@ -311,9 +317,11 @@ export function renderPageIndicator(info) {
     const cancel = () => { clearTimeout(st.moveT); st.moveT = 0; };
     if (!st.open) {
       if (d > FAR) st.armed = true;
-      if (hover && st.armed && d <= NEAR) later(() => openBox('hover'), 120); else cancel();
+      const g = st.root.querySelector('.go'); // the › under the number is a link: aiming at it must not open the box over it
+      if (hover && st.armed && d <= NEAR && !(g && st.py >= g.getBoundingClientRect().top - 8)) later(() => openBox('hover'), 120); else cancel();
     } else if (st.openBy === 'hover' || st.openBy === 'nudge') {
-      if (d > FAR) later(close, 350); else cancel(); // (this runs on mouse moves only: keyboard use never closes it)
+      if (st.openBy === 'nudge' && d <= NEAR) st.openBy = 'hover'; // reached: from now on it closes like a hover
+      if (st.openBy === 'hover' && d > FAR) later(close, 350); else cancel(); // (this runs on mouse moves only: keyboard use never closes it)
     }
   };
   st.onDown = (e) => {
@@ -332,11 +340,15 @@ export function renderPageIndicator(info) {
   }
 
   function draw() {
-    const want = st.focusNext || (st.root.activeElement && st.root.activeElement.dataset.act);
+    const want = st.mouse ? null : st.focusNext || (st.root.activeElement && st.root.activeElement.dataset.act);
     st.focusNext = null;
-    const box = st.form ? form(st.form.kind) : tabbed() && !st.open && !held ? tab() : full();
+    const box = st.form ? form(st.form.kind) : tabbed() && !st.open && (!held || st.small) ? tab() : full();
     // typing in the box must not reach the site's keyboard shortcuts (n = next chapter, arrows…)
     for (const t of ['keydown', 'keyup', 'keypress']) box.addEventListener(t, (e) => e.stopPropagation());
+    // fade in only when what is shown changes (tab / box / form), not on every redraw (the 5-s save)
+    const view = st.form ? 'form' : box.className;
+    if (view !== st.view) box.classList.add('anim');
+    st.view = view;
     st.root.replaceChildren(style, box);
     if (want && !st.form) { const n = st.root.querySelector(`[data-act="${want}"]`); if (n) n.focus(); }
     // for the extension's own tests (this isolated world is invisible to the page)
@@ -345,5 +357,5 @@ export function renderPageIndicator(info) {
     st.set = (name, value) => { const n = st.root.querySelector(`[name="${name}"]`); if (n) { n.value = value; } return !!n; };
   }
   draw();
-  if (st.onScroll) st.onScroll(); // already at the end (a short page, or you scrolled before the save)
+  if (st.onScroll && scrollY > 0) st.onScroll(); // already at the end when the save lands (not on a page that doesn't scroll: paged readers, images still loading)
 }

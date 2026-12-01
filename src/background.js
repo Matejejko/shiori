@@ -59,8 +59,9 @@ function scheduleSync(ms = SYNC_DEBOUNCE_MS) {
 let boxRefresh = null;
 function refreshBoxes() {
   clearTimeout(boxRefresh);
-  boxRefresh = setTimeout(() => {
-    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false), () => boxTabs.delete(tabId));
+  boxRefresh = setTimeout(async () => {
+    await boxTabsReady;
+    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false), () => { boxTabs.delete(tabId); saveBoxTabs(); });
   }, 500);
 }
 store.onChange = (what) => {
@@ -169,6 +170,9 @@ function pageLinks() {
  * after loading get one more look a moment later.
  */
 const boxTabs = new Set(); // tabs showing the box: an in-page navigation to a page without one removes it
+// kept in session storage: the worker sleeps after ~30 s idle and would forget the boxes it must update
+const boxTabsReady = api.storage.session.get('boxTabs').then(({ boxTabs: ids = [] }) => { for (const id of ids) boxTabs.add(id); }, () => {});
+const saveBoxTabs = () => api.storage.session.set({ boxTabs: [...boxTabs] }).catch(() => {});
 async function showIndicator(tabId, url, again = true) {
   try {
     const got = await store.withLock(async () => {
@@ -176,8 +180,9 @@ async function showIndicator(tabId, url, again = true) {
       return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
     });
     const info = got && pageInfo(got.lib, url);
+    await boxTabsReady;
     if (!info) {
-      if (boxTabs.delete(tabId)) await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] });
+      if (boxTabs.delete(tabId)) { saveBoxTabs(); await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] }); }
       return;
     }
     if (!info.nextUrl) {
@@ -209,13 +214,13 @@ async function showIndicator(tabId, url, again = true) {
       // a new chapter of a series outside the release-check folder: release checks only look there
       if (saved && info.read === info.here && e.folder !== got.cfg.releaseFolder) info.moveTo = { folder: got.cfg.releaseFolder, name: fname(got.cfg.releaseFolder) };
       // the newest chapter, read: caught up (and, if you want it, the next series with new chapters)
-      if (saved && num(info.latest) && info.here >= info.latest) {
+      if (saved && num(info.latest) && info.here >= info.latest && !info.nextUrl) {
         info.caughtUp = true;
         if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
       }
     }
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
-    boxTabs.add(tabId);
+    if (!boxTabs.has(tabId)) { boxTabs.add(tabId); saveBoxTabs(); }
     if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
@@ -267,7 +272,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   const still = farRead(await store.loadLibrary(), url);
   if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); boxTabs.delete(tabId); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -786,9 +791,13 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const tabId = sender.tab.id;
     // …or save the held read on that tab's page (only one Shiori held, for exactly this address)
     if (msg.type === 'confirmRead') {
-      const h = held.get(tabId);
-      if (!h || h.url !== sender.tab.url) return false;
-      trackTab(tabId, h.url, { confirmed: true }).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      (async () => {
+        let h = held.get(tabId);
+        // the worker slept since the read was held (the map is gone): the box's page, if it is still this tab's and still far
+        if (!h && typeof msg.url === 'string' && msg.url === sender.tab.url.split('#')[0] && farRead(await store.loadLibrary(), msg.url)) h = { url: sender.tab.url };
+        if (!h || h.url !== sender.tab.url) throw new Error('Nothing to save here.');
+        await trackTab(tabId, h.url, { confirmed: true });
+      })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
       return true;
     }
     if (msg.type !== 'pinFromPage' && msg.type !== 'editFromPage') return false;
