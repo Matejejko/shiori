@@ -18,7 +18,7 @@ export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b
 
 /**
  * @param {null | {url?:string, hide?:boolean, state:'pinned'|'seen'|'new', read:number|null, latest?:number|null,
- *   here:number|null, nextChap?:number|null, nextUrl?:string|null, lastUrl?:string|null, theme?:'auto'|'light'|'dark',
+ *   here:number|null, go?:{kind:'next'|'start'|'continue'|'resume'|'done', chap:number, url?:string}, theme?:'auto'|'light'|'dark',
  *   accent?:string, defaultAccent?:object, held?:{chap:number, known:number}, folders?:[number, string][], folder?:number,
  *   pinFolder?:number, folderName?:string, moveTo?:{folder:number, name:string}, caughtUp?:boolean,
  *   nextUp?:{name:string, chap:number|null, url:string}, boxMode?:'compact'|'full', boxSide?:'right'|'left', key?:string}} info
@@ -109,6 +109,7 @@ export function renderPageIndicator(info) {
     .of { font-weight: 500; color: var(--ink2); }
     .new { display: inline-block; margin-${'left'}: .4em; padding: 0 .45em; border-radius: 1em; background: var(--ac); color: var(--acink); font-size: .8em; font-weight: 700; vertical-align: .1em; }
     .btn { all: unset; cursor: pointer; padding: .45em .75em; border-radius: .6em; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
+    .done { padding: .45em .75em; border-radius: .6em; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--line); font-weight: 650; white-space: nowrap; }
     .btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
     .btn:focus-visible, .x:focus-visible, .go:focus-visible, .open-tab:focus-visible { outline: 2px solid var(--acmark); outline-offset: 2px; }
     .x { all: unset; cursor: pointer; width: 1.7em; height: 1.7em; display: grid; place-items: center; border-radius: .45em; color: var(--ink2); font-size: 1.15em; }
@@ -149,9 +150,11 @@ export function renderPageIndicator(info) {
   const saved = pinned && (!has(info.here) || (has(info.read) && info.read >= info.here));
   const nextUp = info.caughtUp && info.nextUp && http(info.nextUp.url) ? info.nextUp : null;
   const moveTo = pinned && info.moveTo && Number.isInteger(info.moveTo.folder) ? info.moveTo : null;
-  const canContinue = !held && has(info.nextChap) && http(info.nextUrl) && (!has(info.here) || info.nextChap > info.here) && (!rereading || info.nextChap > info.read);
-  const started = has(info.read) || has(info.here);
-  const continueText = `${started ? 'Continue' : 'Start reading'} ch ${has(info.nextChap) ? ch(info.nextChap) : ''}`;
+  // the main button (background: tracker pageAction): chapter page → the next chapter (also when
+  // re-reading); series page → Start / Continue / Continue from your last chapter / "Newest read"
+  const go = !held && info.go && has(info.go.chap) && (info.go.kind === 'done' || http(info.go.url)) ? info.go : null;
+  const canContinue = !!(go && go.url);
+  const continueText = go ? { next: `Next ch ${ch(go.chap)}`, start: `Start reading ch ${ch(go.chap)}`, continue: `Continue ch ${ch(go.chap)}`, resume: `Continue from ch ${ch(go.chap)}`, done: 'Newest read ✓' }[go.kind] || '' : '';
 
   function summary() {
     const txt = el('div', 'txt');
@@ -240,9 +243,8 @@ export function renderPageIndicator(info) {
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', 'Shiori');
     box.append(mark(), summary());
-    if (canContinue) box.append(link(continueText, pinned ? 'btn' : 'btn ghost', 'continue', info.nextUrl));
-    // no next chapter known (comix series pages list only the first and newest): back to where you were
-    else if (pinned && !held && !has(info.here) && has(info.read) && http(info.lastUrl)) box.append(link(`Back to ch ${ch(info.read)}`, 'btn ghost', 'back', info.lastUrl));
+    if (canContinue) box.append(link(continueText, pinned ? 'btn' : 'btn ghost', 'continue', go.url));
+    else if (go && go.kind === 'done') { const d = el('span', 'done', continueText); d.title = `Chapter ${ch(go.chap)} is the newest Shiori knows`; box.append(d); }
     // the 5-s save of this chapter can be taken back while you are on the page (a peek is not a read)
     if (pinned && !held && saved && has(info.here) && info.undo && has(info.undo.chap)) {
       const b = button('Undo', 'btn ghost', 'undo', () => ask(b, { type: 'undoRead', url: page }, 'Undoing…', 'Undo failed'));
@@ -295,7 +297,7 @@ export function renderPageIndicator(info) {
     if (held || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
     o.setAttribute('aria-label', `Shiori: ${summary().textContent}. Open`);
     t.append(o);
-    if (canContinue) { const g = link('›', 'go', 'next', info.nextUrl); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
+    if (canContinue) { const g = link('›', 'go', 'next', go.url); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
     return t;
   }
 

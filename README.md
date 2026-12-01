@@ -196,10 +196,14 @@ dark look.
   you (a chapter not saved, see above). A dot on it means there is something
   in the box for you. Settings → *Style: Always full* shows the full box instead; these settings are kept
   per device, so your phone and PC can differ.
-- **pinned:** the folder and *Chapter 22 of 40* (*+18* new) with **Continue ch 23**, or **Back to ch 22**
-  when no next chapter is known (some sites' series pages list only the first and newest). On a chapter
-  page: *reading*, then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N**
-  for a jump far ahead. Reading a new chapter of a series outside the release-check folder offers **Move to
+- **The main button:** on a chapter page always **Next ch N**, the chapter after this one, also when you
+  re-read (on ch 8 with 14 read: Next ch 9). On a series page **Start reading ch 1** (not started),
+  **Continue ch 23** (the chapter after the one you reached), **Continue from ch 22** (no next chapter
+  known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the
+  newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place.
+- **pinned:** the series name, folder and *Chapter 22 of 40* (*+18* new). On a chapter page: *reading*,
+  then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** for a jump far
+  ahead. Reading a new chapter of a series outside the release-check folder offers **Move to
   Reading** (release checks only look there).
 - **caught up** (the newest chapter, read, and a release check has confirmed it is the newest): at the end
   of the page the box offers **Next: <series> ch N →**, the first of the popup's Unread list. Settings can

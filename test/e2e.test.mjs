@@ -594,6 +594,32 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('reading box main button: next chapter also when re-reading, newest read on a finished series', async () => {
+    // a chapter page that links its neighbours (as readers do)
+    await ctx.route('https://arenascan.com/e2e-pin-test-chapter-8/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>ch 8</title><a href="/e2e-pin-test-chapter-7/">prev</a><a href="/e2e-pin-test-chapter-9/">next</a>' }));
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    assert.equal((await sw.evaluate(async (i) => self.shiori.store.getEntry(i), id)).progress.chap, 41); // read up to 41
+    const pg = await ctx.newPage();
+    await pg.goto('https://arenascan.com/e2e-pin-test-chapter-8/');
+    const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://arenascan.com/e2e-pin-test-chapter-8/' }))[0].id);
+    const inTab = (fn) => sw.evaluate(async ([tid, src]) => (await chrome.scripting.executeScript({ target: { tabId: tid }, func: new Function(`return (${src})(globalThis.__shioriIndicator)`) }))[0].result, [tabId, fn.toString()]);
+    let next = null;
+    for (let i = 0; i < 60 && !next; i++) { next = await inTab((st) => st && st.root && st.root.querySelector('.go')?.getAttribute('href')).catch(() => null); if (!next) await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(next, 'https://arenascan.com/e2e-pin-test-chapter-9/'); // ch 8 re-read: next is 9, not 42
+    assert.equal(await inTab((st) => st.root.querySelector('.go').getAttribute('aria-label')), 'Next ch 9');
+    // the series page of a series you read to its newest chapter: no button to nowhere, "Newest read"
+    await sw.evaluate(async (i) => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      lib.entries.set(i, { ...lib.entries.get(i), progress: { chap: 41, ts: Date.now() }, latest: { chap: 41, ts: Date.now() }, ts: Date.now() });
+      await self.shiori.store.saveLibrary(lib);
+    }), id);
+    await pg.goto('https://arenascan.com/manga/e2e-pin-test/');
+    let txt = null;
+    for (let i = 0; i < 60 && !/Newest read/.test(txt || ''); i++) { txt = await inTab((st) => st && st.text && st.text()).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
+    assert.match(txt, /read up toChapter 41Newest read ✓/);
+    await pg.close();
+  });
+
   await t.test('the reading log counted the chapters read in this session', async () => {
     await app.click('#openSettings'); await app.click('#menu button[data-tab=stats]');
     await app.waitForSelector('.wk-col');

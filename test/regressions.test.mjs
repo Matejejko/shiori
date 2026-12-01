@@ -440,7 +440,7 @@ test('page indicator: where you are on pinned series, what you read on unpinned 
   lib.seen['arena|other-one'] = { chap: 7, ts: Date.now() };
   assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), { state: 'pinned', read: 22, latest: 40, here: null, nextChap: 23, nextUrl: 'https://arenascan.com/a-portrait-of-pride-chapter-23/', lastUrl: 'https://arenascan.com/a-portrait-of-pride-chapter-22/' });
   assert.equal(pageInfo(lib, 'https://arenascan.com/a-portrait-of-pride-chapter-22/').here, 22);
-  assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/other-one/'), { state: 'seen', read: 7, here: null });
+  assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/other-one/'), { state: 'seen', read: 7, here: null, lastUrl: 'https://arenascan.com/other-one-chapter-7/' });
   assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/never-read/'), { state: 'new', read: null, here: null });
   assert.equal(pageInfo(lib, 'https://example.org/blog/chapter-4/'), null); // unknown site, not pinned
   assert.equal(pageInfo(lib, 'https://arenascan.com/'), null); // not a series page
@@ -695,4 +695,19 @@ test('caught up: the next series is the first of the Unread list (same folder, n
   mk('Eeeeeeeee5', 'caught-up', { progress: { chap: 3, ts: 1 }, latest: { chap: 3, ts: 7 } });
   assert.deepEqual(nextUp(lib, 1, 'Aaaaaaaaa1'), { name: 'fresh-news', chap: 11, url: 'https://arenascan.com/fresh-news-chapter-11/' });
   assert.equal(nextUp(lib, 3, 'Aaaaaaaaa1'), null);
+});
+
+test('reading box main button: next after this chapter (also re-reading), start, continue, done, resume', async () => {
+  const { pageAction } = await import('../src/lib/tracker.js');
+  const u = (n) => `https://x.test/c${n}`;
+  // re-reading ch 8 with progress 14: the chapter after this one, not after 14
+  assert.deepEqual(pageAction({ here: 8, read: 14, nextChap: 9, nextUrl: u(9) }), { kind: 'next', chap: 9, url: u(9) });
+  assert.equal(pageAction({ here: 8, read: 14, nextChap: null, nextUrl: null }), null);
+  // series page
+  assert.deepEqual(pageAction({ here: null, read: null, nextChap: 1, nextUrl: u(1) }), { kind: 'start', chap: 1, url: u(1) });
+  assert.deepEqual(pageAction({ here: null, read: 22, latest: 40, nextChap: 23, nextUrl: u(23) }), { kind: 'continue', chap: 23, url: u(23) });
+  assert.deepEqual(pageAction({ here: null, read: 2, latest: 2, nextChap: null, nextUrl: null, lastUrl: u(2) }), { kind: 'done', chap: 2 });
+  assert.deepEqual(pageAction({ here: null, read: 22, latest: 68, nextChap: null, nextUrl: null, lastUrl: u(22) }), { kind: 'resume', chap: 22, url: u(22) });
+  // a newer chapter on the page than the newest Shiori knew: continue, not done
+  assert.equal(pageAction({ here: null, read: 2, latest: 2, nextChap: 3, nextUrl: u(3) }).kind, 'continue');
 });

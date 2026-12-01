@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp, pageAction } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
@@ -218,28 +218,51 @@ async function showIndicator(tabId, url, again = true) {
       // the newest chapter, read: caught up (and, if you want it, the next series with new chapters)
       // only when a release check has confirmed the newest chapter (else "newest" is just the last one you read)
       const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']);
-      if (saved && num(info.latest) && info.here >= info.latest && !info.nextUrl && relchk[e.id] && !relerr[e.id]) {
+      if (saved && num(info.latest) && info.here >= info.latest && !info.go && relchk[e.id] && !relerr[e.id]) {
         info.caughtUp = true;
         if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
       }
     }
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
     if (!boxTabs.has(tabId)) { boxTabs.add(tabId); saveBoxTabs(); }
-    if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
+    if (!info.go && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
-/** The next chapter for info (pageInfo): known from the library, else from the page's own links. */
+/**
+ * The chapter the box's main button goes to, into info.nextChap / nextUrl, and the button itself
+ * (info.go, see tracker pageAction). Known from the library, else from the page's own links.
+ */
 async function findNext(tabId, url, lib, info) {
-  if (info.nextUrl) return;
-  const [res] = await api.scripting.executeScript({ target: { tabId }, func: pageLinks });
-  const at = [info.here, info.read].filter((n) => typeof n === 'number'); // where you are, or how far you read
-  const t = readTarget(lib, url, (res && res.result) || [], at.length ? Math.max(...at) : null);
-  if (t) { info.nextUrl = t.url; info.nextChap = t.chap; }
+  const num = (v) => typeof v === 'number';
+  const http = (u) => /^https?:\/\//i.test(u || '');
+  let links = null;
+  const scan = async () => links || (links = ((await api.scripting.executeScript({ target: { tabId }, func: pageLinks }))[0] || {}).result || []);
+  const use = (t) => { if (t) { info.nextUrl = t.url; info.nextChap = t.chap; } };
+  if (num(info.here)) {
+    // a chapter page: the chapter after this one, also when you read further before (re-reading ch 8
+    // of 14 gives ch 9). The stored next chapter is the one after your progress: only if you are there
+    if (!(info.read === info.here && num(info.nextChap) && info.nextChap > info.here && http(info.nextUrl))) {
+      info.nextUrl = null; info.nextChap = null;
+      use(readTarget(lib, url, await scan(), info.here));
+    }
+  } else if (num(info.read)) {
+    if (!http(info.nextUrl)) use(readTarget(lib, url, await scan(), info.read));
+  } else if (!http(info.nextUrl)) {
+    // not started: the first chapter — linked on the page, else the site's chapter address, else the
+    // lowest chapter the page links to
+    let t = readTarget(lib, url, await scan(), null);
+    if (!t) {
+      const e = locate(lib, url).entry || seriesOf(url);
+      try { const u = e && !e.generic ? chapterUrl(e, { chap: 1 }) : null; if (http(u)) t = { chap: 1, url: u }; } catch { /* no address pattern */ }
+    }
+    use(t || readTarget(lib, url, await scan(), null, { anyGap: true }));
+  }
+  info.go = pageAction(info);
 }
 
 // The keyboard shortcut for "next chapter" (no keys set by default: you choose them, Settings →
-// Reading indicator). It goes where the box's Continue would: after this chapter, or after the
-// one you reached when re-reading.
+// Reading indicator). It goes where the box's main button would: on a chapter page the chapter
+// after this one (also when re-reading), on a series page Start / Continue.
 api.commands?.onCommand.addListener((name, tab) => { if (name === 'next-chapter') goNext(tab).catch(() => {}); });
 async function goNext(tab) {
   if (!tab) [tab] = await api.tabs.query({ active: true, currentWindow: true });
@@ -248,9 +271,7 @@ async function goNext(tab) {
   const info = pageInfo(lib, tab.url);
   if (!info) return;
   await findNext(tab.id, tab.url, lib, info);
-  const num = (v) => typeof v === 'number';
-  const past = Math.max(num(info.here) ? info.here : -Infinity, num(info.read) && num(info.here) && info.here < info.read ? info.read : -Infinity);
-  if (num(info.nextChap) && /^https?:\/\//i.test(info.nextUrl || '') && info.nextChap > past) await api.tabs.update(tab.id, { url: info.nextUrl });
+  if (info.go && info.go.url) await api.tabs.update(tab.id, { url: info.go.url }); // same as the box's button
 }
 
 const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)

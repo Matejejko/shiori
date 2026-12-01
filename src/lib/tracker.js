@@ -201,7 +201,10 @@ export function pageInfo(lib, url) {
   const s = seriesOf(url);
   if (!s || s.generic) return null;
   const seen = seenFor(lib.seen, s.siteId, s.slug);
-  return { state: seen ? 'seen' : 'new', read: seen ? seen.chap : null, here: isNum(s.chap) ? s.chap : null };
+  if (!seen) return { state: 'new', read: null, here: isNum(s.chap) ? s.chap : null };
+  let lastUrl = null;
+  try { lastUrl = chapterUrl({ siteId: s.siteId, slug: s.slug }, seen); } catch { /* no link for it */ }
+  return { state: 'seen', read: seen.chap, here: isNum(s.chap) ? s.chap : null, ...(lastUrl && /^https?:\/\//i.test(lastUrl) ? { lastUrl } : {}) };
 }
 
 /**
@@ -210,7 +213,7 @@ export function pageInfo(lib, url) {
  * @param {string[]} candidates absolute URLs found on the page
  * @returns {{chap:number, url:string} | null}
  */
-export function readTarget(lib, pageUrl, candidates, read) {
+export function readTarget(lib, pageUrl, candidates, read, { anyGap = false } = {}) {
   const { entry } = locate(lib, pageUrl);
   const page = entry ? null : seriesOf(pageUrl);
   const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
@@ -225,6 +228,24 @@ export function readTarget(lib, pageUrl, candidates, read) {
   }
   // pages often link only the first and newest chapters (comix readers: 1 and 123): a link is only
   // "next" when it is at most one chapter on; a real gap gets no button rather than a wrong one
-  if (best && best.chap - (isNum(read) ? Math.floor(read) : 0) > 1) return null;
+  if (best && !anyGap && best.chap - (isNum(read) ? Math.floor(read) : 0) > 1) return null;
   return best;
+}
+
+/**
+ * The box's main button (and the next-chapter shortcut), from pageInfo plus the next/first chapter found:
+ * - a chapter page: always the chapter after this one ("next"), also when you read further before;
+ * - a series page: "start" (not started), "continue" (the chapter after the one you reached), "done"
+ *   (you read the newest chapter Shiori knows), else "resume" (back to the last chapter you read).
+ * @returns {{kind:'next'|'start'|'continue'|'resume'|'done', chap:number, url?:string} | null}
+ */
+export function pageAction(info) {
+  if (!info) return null;
+  const http = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
+  const next = isNum(info.nextChap) && http(info.nextUrl) ? { chap: info.nextChap, url: info.nextUrl } : null;
+  if (isNum(info.here)) return next && next.chap > info.here ? { kind: 'next', ...next } : null;
+  if (!isNum(info.read)) return next ? { kind: 'start', ...next } : null;
+  if (next && next.chap > info.read) return { kind: 'continue', ...next };
+  if (isNum(info.latest) && info.read >= info.latest) return { kind: 'done', chap: info.read };
+  return http(info.lastUrl) ? { kind: 'resume', chap: info.read, url: info.lastUrl } : null;
 }
