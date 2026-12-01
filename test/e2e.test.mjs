@@ -353,6 +353,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual([edited.folder, edited.progress.chap], [4, 12]);
     for (let i = 0; i < 50 && !/Chapter 12/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /read up toChapter 12/);
+    // the site's own in-page navigation to its main page: no box left behind
+    await rd.evaluate(() => history.pushState({}, '', '/'));
+    for (let i = 0; i < 30 && shown; i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(shown, null);
     await rd.close();
   });
 

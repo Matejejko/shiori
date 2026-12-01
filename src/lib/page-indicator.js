@@ -34,6 +34,12 @@ export function renderPageIndicator(info) {
   if (st.form) { st.later = info; return; } // you are filling in the pin/edit form: a refresh must not wipe it
   st.later = null;
   if (st.page !== page) { st.page = page; st.open = false; st.openBy = null; st.small = false; st.nudged = false; st.armed = true; } // a new page starts closed
+  // a site's in-page navigation (to its main page, say) must not leave the box behind, even when
+  // the background missed it (it sleeps after ~30 s idle): the box removes itself once the address
+  // changes; the background shows a new one where it belongs
+  if (!st.watch) st.watch = setInterval(() => {
+    if (st.host && st.host.isConnected && !st.form && location.href.split('#')[0] !== st.page) { st.sig = null; st.host.remove(); }
+  }, 700);
   // nothing changed since the last draw: leave the box alone (no flicker, an open tab stays open)
   const sig = JSON.stringify(info);
   if (st.sig === sig && st.host && st.host.isConnected) return;
