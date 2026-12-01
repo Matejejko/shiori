@@ -190,8 +190,10 @@ a phone, 15 px on a laptop, 17 px on a large monitor) and on "Follow the system"
 dark look.
 
 - **While you read** (chapter pages, and series you never read): a **small tab** on the screen's edge with
-  the ribbon, the chapter number and **›**, the next chapter one click away. It opens on hover or tap; it
-  opens by itself when it needs you (a chapter not saved, see above). A dot on it means there is something
+  the ribbon, the chapter number and **›**, the next chapter one click away. It opens when the mouse comes
+  near it and closes when the mouse is well away (Settings: off = on click or tap only); a click or tap
+  always opens it, and × keeps it closed until the mouse has been away. It opens by itself when it needs
+  you (a chapter not saved, see above). A dot on it means there is something
   in the box for you. Settings → *Style: Always full* shows the full box instead; these settings are kept
   per device, so your phone and PC can differ.
 - **pinned:** the folder and *Chapter 22 of 40* (*+18* new) with **Continue ch 23**, or **Back to ch 22**

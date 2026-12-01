@@ -33,7 +33,7 @@ export function renderPageIndicator(info) {
   if (st.form && ((st.form.key || st.form.page) !== (info.key || page) || !st.host || !st.host.isConnected)) st.form = null;
   if (st.form) { st.later = info; return; } // you are filling in the pin/edit form: a refresh must not wipe it
   st.later = null;
-  if (st.page !== page) { st.page = page; st.open = false; st.small = false; st.nudged = false; } // a new page starts closed
+  if (st.page !== page) { st.page = page; st.open = false; st.openBy = null; st.small = false; st.nudged = false; st.armed = true; } // a new page starts closed
   // nothing changed since the last draw: leave the box alone (no flicker, an open tab stays open)
   const sig = JSON.stringify(info);
   if (st.sig === sig && st.host && st.host.isConnected) return;
@@ -257,13 +257,9 @@ export function renderPageIndicator(info) {
       box.append(b);
     }
     // × makes it small (Settings turns it off for good)
-    const x = button('×', 'x', 'close', () => { st.open = false; st.small = true; st.focusNext = 'expand'; draw(); });
+    const x = button('×', 'x', 'close', () => { st.small = true; st.focusNext = 'expand'; close(); });
     x.setAttribute('aria-label', 'Make the Shiori box small');
     box.append(x);
-    if (tabbed()) { // opened from the small tab: it closes again when the pointer leaves
-      box.addEventListener('mouseenter', () => clearTimeout(st.hoverT));
-      box.addEventListener('mouseleave', () => { clearTimeout(st.hoverT); st.hoverT = setTimeout(() => { if (!st.form && st.open && !box.matches(':focus-within')) { st.open = false; draw(); } }, 700); });
-    }
     return box;
   }
 
@@ -272,15 +268,13 @@ export function renderPageIndicator(info) {
     const t = el('div', 'tab');
     t.setAttribute('role', 'group');
     t.setAttribute('aria-label', 'Shiori');
-    const o = button('', 'open-tab', 'expand', () => { clearTimeout(st.hoverT); st.open = true; st.small = false; st.focusNext = canContinue ? 'continue' : 'close'; draw(); });
+    const o = button('', 'open-tab', 'expand', () => { st.focusNext = canContinue ? 'continue' : 'close'; openBox('click'); });
     const at = has(info.here) ? info.here : info.read;
     o.append(mark(), el('span', 'num', has(at) ? ch(at) : '–'));
     if (held || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
     o.setAttribute('aria-label', `Shiori: ${summary().textContent}. Open`);
     t.append(o);
     if (canContinue) { const g = link('›', 'go', 'next', info.nextUrl); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
-    t.addEventListener('mouseenter', () => { clearTimeout(st.hoverT); st.hoverT = setTimeout(() => { st.open = true; draw(); }, 150); });
-    t.addEventListener('mouseleave', () => clearTimeout(st.hoverT));
     return t;
   }
 
@@ -290,8 +284,46 @@ export function renderPageIndicator(info) {
   if (!st.scrollBound) { st.scrollBound = true; addEventListener('scroll', () => st.onScroll && st.onScroll(), { passive: true }); }
   st.onScroll = nextUp ? () => {
     if (st.nudged || st.form || st.open || !tabbed()) return;
-    if (document.documentElement.scrollHeight - innerHeight - scrollY < innerHeight * 0.8) { st.nudged = true; st.open = true; st.small = false; draw(); }
+    if (document.documentElement.scrollHeight - innerHeight - scrollY < innerHeight * 0.8) { st.nudged = true; openBox('nudge'); }
   } : null;
+
+  // Open and close the small tab. By the pointer's distance, not hover events: the open box is wider
+  // than the tab and is redrawn now and then, so enter/leave events misfire. Opens when the mouse comes
+  // within NEAR px of the tab (Settings can turn this off), closes when it is FAR px away from the open
+  // box for a moment. A click or tap toggles; a click outside closes a box opened that way.
+  const NEAR = 48, FAR = 90;
+  function openBox(by) { clearTimeout(st.moveT); st.moveT = 0; st.open = true; st.openBy = by; st.small = false; draw(); }
+  function close() { clearTimeout(st.moveT); st.moveT = 0; st.open = false; st.openBy = null; st.armed = false; draw(); } // no re-open until the pointer has been away
+  const away = (r) => Math.hypot(Math.max(r.left - st.px, 0, st.px - r.right), Math.max(r.top - st.py, 0, st.py - r.bottom));
+  const hover = info.boxHover !== false;
+  st.onMove = () => {
+    if (st.form || !tabbed() || held || typeof st.px !== 'number') return;
+    const shown = st.root.querySelector('.tab, .box');
+    if (!shown) return;
+    const d = away(shown.getBoundingClientRect());
+    const later = (fn, ms) => { if (!st.moveT) st.moveT = setTimeout(() => { st.moveT = 0; fn(); }, ms); };
+    const cancel = () => { clearTimeout(st.moveT); st.moveT = 0; };
+    if (!st.open) {
+      if (d > FAR) st.armed = true;
+      if (hover && st.armed && d <= NEAR) later(() => openBox('hover'), 120); else cancel();
+    } else if (st.openBy === 'hover' || st.openBy === 'nudge') {
+      if (d > FAR) later(close, 350); else cancel(); // (this runs on mouse moves only: keyboard use never closes it)
+    }
+  };
+  st.onDown = (e) => {
+    if (!st.open || st.form || !tabbed() || st.openBy === 'hover') return;
+    if (!e.composedPath().includes(st.host)) close(); // a click or tap elsewhere on the page
+  };
+  if (!st.moveBound) {
+    st.moveBound = true;
+    let frame = 0;
+    addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return; // touch: tap only
+      st.px = e.clientX; st.py = e.clientY;
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (st.onMove) st.onMove(); });
+    }, { passive: true, capture: true });
+    addEventListener('pointerdown', (e) => st.onDown && st.onDown(e), { passive: true, capture: true });
+  }
 
   function draw() {
     const want = st.focusNext || (st.root.activeElement && st.root.activeElement.dataset.act);

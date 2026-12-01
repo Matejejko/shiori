@@ -501,10 +501,46 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const r = await until((st) => { const t = st && st.root && st.root.querySelector('.tab'); if (!t) return null; const b = t.getBoundingClientRect(); return { text: t.textContent, x: b.x + b.width / 2, y: b.y + b.height / 2, right: innerWidth - b.right }; }, 'the tab');
     assert.equal(r.text, '41');
     assert.ok(r.right < 2, 'on the right edge');
-    // hovering opens it
-    await pg.mouse.move(r.x, r.y);
-    const opened = await until((st) => st.root.querySelector('.box')?.textContent, 'the opened box');
+    // the mouse coming near opens it; going away closes it (by distance: no flicker over the edge)
+    const isOpen = () => inTab((st) => !!st.root.querySelector('.box'));
+    const waitOpen = async (want, what) => { for (let i = 0; i < 40; i++) { if ((await isOpen()) === want) return; await new Promise((res) => setTimeout(res, 50)); } throw new Error(what); };
+    await pg.mouse.move(r.x - 300, r.y); await pg.mouse.move(r.x - 30, r.y, { steps: 4 });
+    await waitOpen(true, 'opens when the mouse comes near');
+    const opened = await inTab((st) => st.root.querySelector('.box').textContent);
     assert.match(opened, /Reading · (reading|saved)Chapter 41/);
+    await pg.mouse.move(r.x - 60, r.y, { steps: 3 }); // still near the open box
+    await new Promise((res) => setTimeout(res, 500));
+    assert.equal(await isOpen(), true, 'stays open near the box');
+    await pg.mouse.move(200, 200, { steps: 4 });
+    await waitOpen(false, 'closes when the mouse is away');
+    // × closes it and it stays closed under the mouse until the mouse has been away
+    await pg.mouse.move(r.x, r.y, { steps: 4 });
+    await waitOpen(true, 'opens again');
+    await inTab((st) => st.click('close'));
+    await new Promise((res) => setTimeout(res, 500));
+    assert.equal(await isOpen(), false, '× is not undone by the mouse still being there');
+    await pg.mouse.move(200, 200, { steps: 4 }); await pg.mouse.move(r.x, r.y, { steps: 4 });
+    await waitOpen(true, 'opens after the mouse was away');
+    // Pin / Edit and Cancel keep the mechanic working
+    await inTab((st) => st.click('edit'));
+    await inTab((st) => st.click('cancel'));
+    await pg.mouse.move(200, 200, { steps: 4 });
+    await waitOpen(false, 'closes after Cancel');
+    await pg.mouse.move(r.x, r.y, { steps: 4 });
+    await waitOpen(true, 'opens after Cancel');
+    // Settings: no opening on mouse-near; a click opens, a click elsewhere closes
+    await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxHover: false } }));
+    await pg.mouse.move(200, 200, { steps: 4 });
+    await waitOpen(false, 'closes');
+    await new Promise((res) => setTimeout(res, 700)); // the redraw with the new setting
+    await pg.mouse.move(r.x, r.y, { steps: 4 });
+    await new Promise((res) => setTimeout(res, 500));
+    assert.equal(await isOpen(), false, 'click only: the mouse near does not open it');
+    await inTab((st) => st.click('expand'));
+    await waitOpen(true, 'a click opens it');
+    await pg.mouse.click(100, 100);
+    await waitOpen(false, 'a click elsewhere closes it');
+    await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxHover: true } }));
     // Settings: always full, on the left
     await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxMode: 'full', boxSide: 'left' } }));
     await pg.mouse.move(5, 5);

@@ -92,6 +92,8 @@ export function renderPrefs() {
   f.boxNextUp.checked = cfg.boxNextUp !== false;
   for (const r of f.querySelectorAll('input[name=boxMode]')) r.checked = r.value === (cfg.boxMode || 'compact');
   for (const r of f.querySelectorAll('input[name=boxSide]')) r.checked = r.value === (cfg.boxSide || 'right');
+  f.boxHover.checked = cfg.boxHover !== false;
+  $('boxHoverRow').hidden = (cfg.boxMode || 'compact') !== 'compact'; // only the small tab opens by itself
   for (const r of f.querySelectorAll('input[name=theme]')) r.checked = r.value === (cfg.theme || 'auto');
   const sw = f.querySelector('.swatches');
   for (const old of sw.querySelectorAll('label')) old.remove();
@@ -106,7 +108,8 @@ prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
 prefsForm().addEventListener('change', async () => {
   const f = prefsForm(), msg = $('prefsMsg');
   const pick = (n) => f.querySelector(`input[name=${n}]:checked`)?.value;
-  const prefs = { pageIndicator: f.pageIndicator.checked, boxNextUp: f.boxNextUp.checked, theme: pick('theme'), accent: pick('accent'), boxMode: pick('boxMode'), boxSide: pick('boxSide') };
+  const prefs = { pageIndicator: f.pageIndicator.checked, boxNextUp: f.boxNextUp.checked, boxHover: f.boxHover.checked, theme: pick('theme'), accent: pick('accent'), boxMode: pick('boxMode'), boxSide: pick('boxSide') };
+  $('boxHoverRow').hidden = prefs.boxMode !== 'compact';
   applyTheme({ ...state.st.cfg, ...prefs }); // at once; saved just below
   try {
     const cfg = (await send('savePrefs', { prefs })).cfg;

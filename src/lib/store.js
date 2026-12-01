@@ -29,6 +29,7 @@ export const DEFAULT_CFG = {
   pageIndicator: true, // the reading indicator on manga pages
   boxMode: 'compact',  // its style: 'compact' (a small tab on chapter pages, opens on hover) | 'full'
   boxSide: 'right',    // the side of the screen it sits on: 'right' | 'left'
+  boxHover: true,      // the small tab opens when the mouse comes near (else on click / tap)
   boxNextUp: true,     // when caught up, offer the next series with new chapters
   theme: 'auto',       // Shiori's look (pages, popup, indicator): auto (follows the system) | light | dark
   accent: '',          // '' = Shiori's orange, else one of ACCENTS (lib/page-indicator.js)

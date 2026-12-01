@@ -199,6 +199,7 @@ async function showIndicator(tabId, url, again = true) {
     info.key = pageSeries(got.lib, url); // the box keeps an open form while you stay on this series
     info.boxMode = got.cfg.boxMode;
     info.boxSide = got.cfg.boxSide;
+    info.boxHover = got.cfg.boxHover;
     if (info.state === 'pinned') {
       const e = locate(got.lib, url).entry;
       const fname = (n) => (info.folders.find(([k]) => k === n) || [])[1] || `Folder ${n}`;
@@ -610,6 +611,7 @@ const handlers = {
     const p = prefs || {}, out = {};
     if (typeof p.pageIndicator === 'boolean') out.pageIndicator = p.pageIndicator;
     if (typeof p.boxNextUp === 'boolean') out.boxNextUp = p.boxNextUp;
+    if (typeof p.boxHover === 'boolean') out.boxHover = p.boxHover;
     if (['compact', 'full'].includes(p.boxMode)) out.boxMode = p.boxMode;
     if (['right', 'left'].includes(p.boxSide)) out.boxSide = p.boxSide;
     if (['auto', 'light', 'dark'].includes(p.theme)) out.theme = p.theme;
