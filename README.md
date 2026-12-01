@@ -184,27 +184,39 @@ Reading on your other device is not a notice. Notices are kept on this device on
 
 ## Reading indicator on manga pages
 
-On a series or chapter page of a site Shiori knows (or any page of a series you pinned), a small box in
-the bottom-right corner shows where you are:
+On a series or chapter page of a site Shiori knows (or any page of a series you pinned), a box near the
+bottom-right corner (or left: Settings) shows where you are. It grows with the screen (about 13 px text on
+a phone, 15 px on a laptop, 17 px on a large monitor) and on "Follow the system" takes the page's light or
+dark look.
 
-- **pinned:** *Chapter 22 of 40* with **Continue ch 23** (or **Start reading ch 1**); on a chapter page it
-  shows that chapter as *reading* (then *saved*), *re-reading* when it is before the one you reached, or
-  *not saved* with **Save ch N** for a jump far ahead (see above);
+- **While you read** (chapter pages, and series you never read): a **small tab** on the screen's edge with
+  the ribbon, the chapter number and **›**, the next chapter one click away. It opens on hover or tap; it
+  opens by itself when it needs you (a chapter not saved, see above). A dot on it means there is something
+  in the box for you. Settings → *Style: Always full* shows the full box instead; these settings are kept
+  per device, so your phone and PC can differ.
+- **pinned:** the folder and *Chapter 22 of 40* (*+18* new) with **Continue ch 23**, or **Back to ch 22**
+  when no next chapter is known (some sites' series pages list only the first and newest). On a chapter
+  page: *reading*, then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N**
+  for a jump far ahead. Reading a new chapter of a series outside the release-check folder offers **Move to
+  Reading** (release checks only look there).
+- **caught up** (the newest chapter, read): at the end of the page the box offers **Next: <series> ch N →**,
+  the first of the popup's Unread list. Settings can turn this off.
 - **not pinned:** *Read up to ch 7* (from the read-before-pin memory) or *Not started*, with **Continue** /
-  **Start reading** and **Pin**. Pin opens a bigger box: name (empty = from the page), folder (every folder
-  you have; starts in the release-check folder) and the chapter to start at (the one you reached).
-- **pinned:** **Edit** opens the same bigger box to change the folder (e.g. to Completed when you finish)
-  or correct the chapter. While it is open, Shiori does not redraw it, and typing in it never reaches the
-  site's keyboard shortcuts.
+  **Start reading** and **Pin**. Pin opens a bigger box: name (empty = from the page; typed names are kept as
+  typed), folder (every folder you have; starts in the release-check folder) and the chapter to start at.
+- **Edit** (pinned) opens the same bigger box to change the folder (e.g. to Completed when you finish) or
+  correct the chapter; only what you change is sent. While it is open, Shiori does not redraw it, and typing
+  in it does not reach the site's keyboard shortcuts (shortcut: a site listening in the capture phase still
+  sees keys).
 
 The chapter to continue with comes from what Shiori knows, else from the series page's own chapter links
-(and the chapter data some sites embed), looked at again a moment later for lists that load late. A list
-that skips from your chapter far ahead (only the newest few shown) gives no Continue rather than a wrong one.
-× hides it on that page; ☰ → **Settings** turns it on/off.
+(and the chapter data some sites embed), at most one chapter on; a gap gives no Continue rather than a
+wrong one. × makes the box small; ☰ → **Settings** turns it off.
 
 It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
-it or restyle its inside (it can still hide or cover the box, which sits in the page), and its actions
-(Pin, Edit, Save ch N) only ever act on the series of the tab it is on.
+it or restyle its inside (it can still hide or cover the box, which sits in the page; Shiori refuses to act
+while the box is made invisible), and its actions (Pin, Edit, Save ch N, Move) only ever act on the series
+of the tab it is on, checked again in the background.
 
 ## Appearance
 

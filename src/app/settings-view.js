@@ -89,6 +89,9 @@ export function renderPrefs() {
   $('prefsMsg').textContent = 'Changes apply and save as you pick them.'; $('prefsMsg').className = 'small muted';
   const f = prefsForm(), cfg = state.st.cfg;
   f.pageIndicator.checked = cfg.pageIndicator !== false;
+  f.boxNextUp.checked = cfg.boxNextUp !== false;
+  for (const r of f.querySelectorAll('input[name=boxMode]')) r.checked = r.value === (cfg.boxMode || 'compact');
+  for (const r of f.querySelectorAll('input[name=boxSide]')) r.checked = r.value === (cfg.boxSide || 'right');
   for (const r of f.querySelectorAll('input[name=theme]')) r.checked = r.value === (cfg.theme || 'auto');
   const sw = f.querySelector('.swatches');
   for (const old of sw.querySelectorAll('label')) old.remove();
@@ -102,13 +105,14 @@ export function renderPrefs() {
 prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
 prefsForm().addEventListener('change', async () => {
   const f = prefsForm(), msg = $('prefsMsg');
-  const prefs = { pageIndicator: f.pageIndicator.checked, theme: f.querySelector('input[name=theme]:checked')?.value, accent: f.querySelector('input[name=accent]:checked')?.value };
+  const pick = (n) => f.querySelector(`input[name=${n}]:checked`)?.value;
+  const prefs = { pageIndicator: f.pageIndicator.checked, boxNextUp: f.boxNextUp.checked, theme: pick('theme'), accent: pick('accent'), boxMode: pick('boxMode'), boxSide: pick('boxSide') };
   applyTheme({ ...state.st.cfg, ...prefs }); // at once; saved just below
   try {
     const cfg = (await send('savePrefs', { prefs })).cfg;
     // "Saved." only when the background really stored it (an old background still running after
     // an update answers, but ignores settings it doesn't know)
-    if (cfg.theme !== prefs.theme || (cfg.accent || '') !== prefs.accent || cfg.pageIndicator !== prefs.pageIndicator) {
+    if (Object.entries(prefs).some(([k, v]) => (cfg[k] ?? '') !== v)) {
       throw new Error('Not saved: Shiori\'s background is an older version. Reload the extension (chrome://extensions → ↻ on Shiori) and choose again.');
     }
     state.st.cfg = cfg;

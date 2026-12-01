@@ -26,7 +26,10 @@ export const DEFAULT_CFG = {
   autoSync: true,
   releaseChecks: true,
   releaseFolder: 1,    // folder whose series get release checks
-  pageIndicator: true, // the reading indicator on manga pages (bottom right)
+  pageIndicator: true, // the reading indicator on manga pages
+  boxMode: 'compact',  // its style: 'compact' (a small tab on chapter pages, opens on hover) | 'full'
+  boxSide: 'right',    // the side of the screen it sits on: 'right' | 'left'
+  boxNextUp: true,     // when caught up, offer the next series with new chapters
   theme: 'auto',       // Shiori's look (pages, popup, indicator): auto (follows the system) | light | dark
   accent: '',          // '' = Shiori's orange, else one of ACCENTS (lib/page-indicator.js)
 };

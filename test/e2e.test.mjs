@@ -232,10 +232,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-40/');
     let held = null;
     for (let i = 0; i < 150 && !/not saved/.test(held || ''); i++) { held = await box(); await new Promise((r) => setTimeout(r, 100)); }
-    assert.match(held, /Shiori · not savedChapter 40 · newest known 7.*Save ch 40/);
+    assert.match(held, /Reading · not savedChapter 40 · newest known 7.*Save ch 40/); // the folder's name, opened by itself
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
     await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
     assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
+    // the newest chapter, read: caught up, and the box offers the next series with new chapters
+    let caught = null;
+    for (let i = 0; i < 50 && !/caught up/.test(caught || ''); i++) { caught = await box(); await new Promise((r) => setTimeout(r, 100)); }
+    assert.match(caught, /Reading · caught up ✓Chapter 40.*Next: .+ →/);
     await site.close();
     await popup.close();
 
@@ -302,7 +306,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await inBox((st, v) => st.set('folder', v), '3');
     await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
-    assert.match(shown, /Shiori · read up toChapter 23.*Continue ch 24/);
+    assert.match(shown, /Planned · read up toChapter 23.*Continue ch 24/); // the folder you pinned it to
     const pr = await sw.evaluate((id) => self.shiori.handlers.pin({ tabId: id }), rdTab); // already pinned now
     const seenEntry = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), pr.id);
     assert.equal(seenEntry.progress.chap, 23);
@@ -485,6 +489,30 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.check('#prefs input[name=pageIndicator]');
     await cfgIs({ pageIndicator: true });
     await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('reading box: a small tab while reading (next chapter one click away), full or on the left when set', async () => {
+    const pg = await ctx.newPage();
+    await pg.goto('https://arenascan.com/e2e-pin-test-chapter-41/');
+    const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://arenascan.com/e2e-pin-test-chapter-41/' }))[0].id);
+    const inTab = (fn, ...args) => sw.evaluate(async ([id, src, args]) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: new Function('args', `return (${src})(globalThis.__shioriIndicator, ...args)`), args: [args] }))[0].result, [tabId, fn.toString(), args]);
+    const until = async (fn, what) => { for (let i = 0; i < 80; i++) { const v = await inTab(fn).catch(() => null); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } throw new Error('box never showed ' + what); };
+    // the small tab on the right edge: ribbon and chapter number
+    const r = await until((st) => { const t = st && st.root && st.root.querySelector('.tab'); if (!t) return null; const b = t.getBoundingClientRect(); return { text: t.textContent, x: b.x + b.width / 2, y: b.y + b.height / 2, right: innerWidth - b.right }; }, 'the tab');
+    assert.equal(r.text, '41');
+    assert.ok(r.right < 2, 'on the right edge');
+    // hovering opens it
+    await pg.mouse.move(r.x, r.y);
+    const opened = await until((st) => st.root.querySelector('.box')?.textContent, 'the opened box');
+    assert.match(opened, /Reading · (reading|saved)Chapter 41/);
+    // Settings: always full, on the left
+    await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxMode: 'full', boxSide: 'left' } }));
+    await pg.mouse.move(5, 5);
+    const left = await until((st) => { const b = st.root.querySelector('.box:not(.open)'); return b && b.getBoundingClientRect().left < 40 ? b.getBoundingClientRect().left + 1 : null; }, 'the full box on the left');
+    assert.ok(left < 41);
+    assert.equal(await inTab((st) => !!st.root.querySelector('.tab')), false, 'always full: no tab');
+    await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxMode: 'compact', boxSide: 'right' } }));
+    await pg.close();
   });
 
   await t.test('the reading log counted the chapters read in this session', async () => {

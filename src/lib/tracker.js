@@ -1,7 +1,7 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { matchUrl, sameSeries, entrySlug, matchChapterForSeries, slugKey, chapterUrl } from './adapters.js';
-import { setProgress } from './library.js';
+import { matchUrl, sameSeries, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl } from './adapters.js';
+import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
 const CHAP_IN_PATH = /(?:^|[/_-])(?:chapter|chap|ch|episode|ep)[-_ .]?(\d{1,5}(?:[.-]\d{1,2})?)(?=$|[/?#_.-])/i;
@@ -110,6 +110,24 @@ export function farRead(lib, url) {
   return { id: entry.id, chap: match.chap, known: Math.max(...known) };
 }
 
+/**
+ * The series to read next when you are caught up: the first of the popup's Unread list (same folder,
+ * newest release first), not this one. Its next chapter's page, else its series page.
+ * @returns {{name:string, chap:number|null, url:string} | null}
+ */
+export function nextUp(lib, folder, exceptId) {
+  const list = [...lib.entries.values()].filter((e) => e.id !== exceptId && e.folder === folder && isUnread(e))
+    .sort((a, b) => (b.latest.ts || 0) - (a.latest.ts || 0));
+  for (const e of list) {
+    const next = e.next && isNum(e.next.chap) && e.next.chap > e.progress.chap ? e.next : null;
+    let url = null;
+    try { url = next ? chapterUrl(e, next) : null; } catch { /* no link for it */ }
+    url = url || e.url || seriesUrl(e, { link: true });
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) return { name: String(e.name || e.slug), chap: next ? next.chap : null, url };
+  }
+  return null;
+}
+
 // ---- reading before pinning -------------------------------------------------------------
 
 const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:chapter|chap|ch|episode|ep)[-_ .]?\d[^/]*(?:\/\d{1,4})?\/?$/i;
@@ -174,7 +192,11 @@ export function pageInfo(lib, url) {
     let nextUrl = null;
     try { nextUrl = next ? chapterUrl(entry, next) : null; } catch { /* no link for it */ }
     if (nextUrl && !/^https?:\/\//i.test(nextUrl)) nextUrl = null;
-    return { state: 'pinned', read, latest: isNum(entry.latest?.chap) ? entry.latest.chap : null, here, nextChap: next ? next.chap : null, nextUrl };
+    // the last chapter you read: where "Back to ch N" goes when no next chapter is known
+    let lastUrl = null;
+    try { lastUrl = read !== null ? chapterUrl(entry, entry.progress) : null; } catch { /* no link for it */ }
+    if (lastUrl && !/^https?:\/\//i.test(lastUrl)) lastUrl = null;
+    return { state: 'pinned', read, latest: isNum(entry.latest?.chap) ? entry.latest.chap : null, here, nextChap: next ? next.chap : null, nextUrl, lastUrl };
   }
   const s = seriesOf(url);
   if (!s || s.generic) return null;

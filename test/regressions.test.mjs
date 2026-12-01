@@ -438,7 +438,7 @@ test('page indicator: where you are on pinned series, what you read on unpinned 
   const lib = emptyLibrary();
   addEntry(lib, { siteId: 'arena', slug: 'a-portrait-of-pride', name: 'P', progress: { chap: 22, ts: 1 }, latest: { chap: 40, ts: 1 }, next: { chap: 23, slug: 'a-portrait-of-pride-chapter-23', ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
   lib.seen['arena|other-one'] = { chap: 7, ts: Date.now() };
-  assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), { state: 'pinned', read: 22, latest: 40, here: null, nextChap: 23, nextUrl: 'https://arenascan.com/a-portrait-of-pride-chapter-23/' });
+  assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), { state: 'pinned', read: 22, latest: 40, here: null, nextChap: 23, nextUrl: 'https://arenascan.com/a-portrait-of-pride-chapter-23/', lastUrl: 'https://arenascan.com/a-portrait-of-pride-chapter-22/' });
   assert.equal(pageInfo(lib, 'https://arenascan.com/a-portrait-of-pride-chapter-22/').here, 22);
   assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/other-one/'), { state: 'seen', read: 7, here: null });
   assert.deepEqual(pageInfo(lib, 'https://arenascan.com/manga/never-read/'), { state: 'new', read: null, here: null });
@@ -682,4 +682,17 @@ test('sync notices: a deleted series that came back, progress older than the pin
     { kind: 'restored', id: 'Ccccccccc3', name: 'NCcccccccc3' },
   ]);
   assert.deepEqual(surprises(before, after, { restored: false }).map((n) => n.kind), ['progress']);
+});
+
+test('caught up: the next series is the first of the Unread list (same folder, newest release), not this one', async () => {
+  const { nextUp } = await import('../src/lib/tracker.js');
+  const lib = emptyLibrary();
+  const mk = (id, slug, x) => addEntry(lib, { siteId: 'arena', slug, name: slug, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id, ...x });
+  mk('Aaaaaaaaa1', 'here-now', { progress: { chap: 40, ts: 1 }, latest: { chap: 41, ts: 9 } });
+  mk('Bbbbbbbbb2', 'older-news', { progress: { chap: 5, ts: 1 }, latest: { chap: 7, ts: 2 } });
+  mk('Ccccccccc3', 'fresh-news', { progress: { chap: 10, ts: 1 }, latest: { chap: 12, ts: 5 }, next: { chap: 11, slug: 'fresh-news-chapter-11', ts: 5 } });
+  mk('Ddddddddd4', 'other-folder', { folder: 2, progress: { chap: 1, ts: 1 }, latest: { chap: 9, ts: 8 } });
+  mk('Eeeeeeeee5', 'caught-up', { progress: { chap: 3, ts: 1 }, latest: { chap: 3, ts: 7 } });
+  assert.deepEqual(nextUp(lib, 1, 'Aaaaaaaaa1'), { name: 'fresh-news', chap: 11, url: 'https://arenascan.com/fresh-news-chapter-11/' });
+  assert.equal(nextUp(lib, 3, 'Aaaaaaaaa1'), null);
 });

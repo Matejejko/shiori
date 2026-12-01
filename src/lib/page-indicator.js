@@ -1,4 +1,4 @@
-// The reading indicator on manga pages (bottom right). The background injects
+// The reading indicator on manga pages (bottom right or left). The background injects
 // renderPageIndicator(info) into the tab with scripting.executeScript, so the function must be
 // self-contained: no imports, no outside variables. It runs in the extension's isolated world,
 // renders into a closed shadow root (the page can't read your progress from it or restyle its
@@ -18,8 +18,10 @@ export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b
 
 /**
  * @param {null | {url?:string, hide?:boolean, state:'pinned'|'seen'|'new', read:number|null, latest?:number|null,
- *   here:number|null, nextChap?:number|null, nextUrl?:string|null, theme?:'auto'|'light'|'dark', accent?:string,
- *   held?:{chap:number, known:number}, folders?:[number, string][], folder?:number, pinFolder?:number}} info
+ *   here:number|null, nextChap?:number|null, nextUrl?:string|null, lastUrl?:string|null, theme?:'auto'|'light'|'dark',
+ *   accent?:string, defaultAccent?:object, held?:{chap:number, known:number}, folders?:[number, string][], folder?:number,
+ *   pinFolder?:number, folderName?:string, moveTo?:{folder:number, name:string}, caughtUp?:boolean,
+ *   nextUp?:{name:string, chap:number|null, url:string}, boxMode?:'compact'|'full', boxSide?:'right'|'left', key?:string}} info
  *   null or hide: remove the box. url: the page this is for (nothing happens on another page).
  */
 export function renderPageIndicator(info) {
@@ -27,10 +29,15 @@ export function renderPageIndicator(info) {
   const page = location.href.split('#')[0];
   // a slow render for the page before an in-page navigation must not land on this one
   if (info && typeof info.url === 'string' && info.url.split('#')[0] !== page) return;
-  if (!info || info.hide || st.closedOn === page) { st.form = null; if (st.host) st.host.remove(); return; }
+  if (!info || info.hide) { st.form = null; st.sig = null; if (st.host) st.host.remove(); return; }
   if (st.form && ((st.form.key || st.form.page) !== (info.key || page) || !st.host || !st.host.isConnected)) st.form = null;
   if (st.form) { st.later = info; return; } // you are filling in the pin/edit form: a refresh must not wipe it
   st.later = null;
+  if (st.page !== page) { st.page = page; st.open = false; st.small = false; st.nudged = false; } // a new page starts closed
+  // nothing changed since the last draw: leave the box alone (no flicker, an open tab stays open)
+  const sig = JSON.stringify(info);
+  if (st.sig === sig && st.host && st.host.isConnected) return;
+  st.sig = sig;
   if (!st.host || !st.host.isConnected) {
     st.host = document.createElement('div');
     st.root = st.host.attachShadow({ mode: 'closed' });
@@ -40,49 +47,84 @@ export function renderPageIndicator(info) {
   const has = (v) => typeof v === 'number' && Number.isFinite(v);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const ch = (n) => String(n);
+  const http = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 
-  // your look (Settings): theme and accent, as on Shiori's own pages
-  const accent = /^#[0-9a-f]{6}$/i.test(info.accent || '') ? info.accent : null;
+  // your look (Settings). "Follow the system" follows the page you read on: most readers are dark
   const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : null);
+  const accent = hex(info.accent);
   const def = info.defaultAccent || {}; // DEFAULT_ACCENT, passed in (this function can't import)
-  const dark = `.box { color-scheme: dark; --bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);${accent ? '' : ` --ac: ${hex(def.dark)}; --acink: ${hex(def.darkInk)};`} }`;
+  const pageDark = () => {
+    for (const n of [document.body, document.documentElement]) {
+      if (!n) continue;
+      const c = (/rgba?\(([^)]*)\)/.exec(getComputedStyle(n).backgroundColor) || [])[1];
+      if (!c) continue;
+      const [r, g, b, a = 1] = c.split(/[\s,/]+/).filter(Boolean).map(Number);
+      if (a === 0) continue; // transparent: look further out
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+    }
+    return matchMedia('(prefers-color-scheme: dark)').matches;
+  };
+  const dark = info.theme === 'dark' || (info.theme !== 'light' && pageDark());
+  const side = info.boxSide === 'left' ? 'left' : 'right', other = side === 'left' ? 'right' : 'left';
+  const ac = accent || hex(dark ? def.dark : def.light);
   const style = el('style');
   style.textContent = `
     :host { all: initial; }
-    .box { color-scheme: light; --bg: #fbf7f1; --ink: #2a2118; --ink2: #6e604f; --line: #e2d6c6; --hover: rgba(42,33,24,.07); --shadow: rgba(42,33,24,.2); --ac: ${accent || hex(def.light)}; --acink: #fff;
-      position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-      padding: 8px 8px 8px 10px; border-radius: 12px; font: 500 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: var(--bg); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 24px var(--shadow); max-width: calc(100vw - 32px); }
-    ${info.theme === 'dark' ? dark : info.theme === 'light' ? '' : `@media (prefers-color-scheme: dark) { ${dark} }`}
-    .mark { width: 10px; height: 16px; background: var(--ac); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); flex: none; }
-    .txt { display: flex; flex-direction: column; min-width: 120px; flex: 1 1 auto; }
-    .lbl { font-size: 11px; color: var(--ink2); }
+    .box, .tab { color-scheme: ${dark ? 'dark' : 'light'};
+      ${dark ? '--bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);'
+    : '--bg: #fbf7f1; --ink: #2a2118; --ink2: #6e604f; --line: #e2d6c6; --hover: rgba(42,33,24,.07); --shadow: rgba(42,33,24,.2);'}
+      --ac: ${ac}; --acink: ${accent || !dark ? '#fff' : hex(def.darkInk)};
+      /* the ribbon and focus ring: a chosen dark accent is lifted to show on the dark box */
+      --acmark: ${dark && accent ? `color-mix(in srgb, ${accent} 55%, #ece8e1)` : 'var(--ac)'};
+      /* bigger screens, bigger box: ~13px on a phone, ~15px on a laptop, 17px on a large monitor */
+      font: 500 clamp(13px, calc(0.35vw + 9px), 17px)/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+      position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
+      border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); animation: shiori-in .15s ease-out; }
+    @keyframes shiori-in { from { opacity: 0; transform: translateY(.3em); } }
+    @media (prefers-reduced-motion: reduce) { .box, .tab { animation: none; } }
+    .box { ${side}: 1.2em; display: flex; position: fixed; flex-wrap: wrap; align-items: center; gap: .7em; padding: .6em .6em .6em .75em;
+      border-radius: .9em; max-width: calc(100vw - 2.4em); box-sizing: border-box; }
+    .tab { ${side}: 0; border-${side}: 0; border-radius: ${side === 'right' ? '.8em 0 0 .8em' : '0 .8em .8em 0'};
+      display: flex; flex-direction: column; align-items: center; gap: .35em; padding: .55em .45em; }
+    .open-tab { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .3em; position: relative; padding: .1em .2em; border-radius: .4em; }
+    .open-tab .num { font-weight: 700; font-size: .9em; font-variant-numeric: tabular-nums; }
+    .go { all: unset; cursor: pointer; display: grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: .5em; background: var(--ac); color: var(--acink); font-weight: 700; }
+    .dot { position: absolute; top: -.15em; ${other}: -.15em; width: .55em; height: .55em; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px var(--bg); }
+    .mark { width: .75em; height: 1.2em; background: var(--acmark); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); flex: none; }
+    .mark.dim { opacity: .45; }
+    .txt { display: flex; flex-direction: column; min-width: 8em; flex: 1 1 auto; }
+    .lbl { font-size: .82em; color: var(--ink2); }
     .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .of { font-weight: 500; color: var(--ink2); }
-    .btn { all: unset; cursor: pointer; padding: 6px 10px; border-radius: 8px; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; }
+    .new { display: inline-block; margin-${'left'}: .4em; padding: 0 .45em; border-radius: 1em; background: var(--ac); color: var(--acink); font-size: .8em; font-weight: 700; vertical-align: .1em; }
+    .btn { all: unset; cursor: pointer; padding: .45em .75em; border-radius: .6em; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
     .btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
-    .btn:focus-visible, .x:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
-    .x { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--ink2); font-size: 15px; }
-    .x:hover, .btn.ghost:hover { background: var(--hover); }
-    .box.open { flex-direction: column; align-items: stretch; gap: 10px; width: 300px; padding: 12px; }
-    .head { display: flex; align-items: center; gap: 10px; }
+    .btn:focus-visible, .x:focus-visible, .go:focus-visible, .open-tab:focus-visible { outline: 2px solid var(--acmark); outline-offset: 2px; }
+    .x { all: unset; cursor: pointer; width: 1.7em; height: 1.7em; display: grid; place-items: center; border-radius: .45em; color: var(--ink2); font-size: 1.15em; }
+    .x:hover, .btn.ghost:hover, .open-tab:hover { background: var(--hover); }
+    .box.open { flex-direction: column; align-items: stretch; gap: .75em; width: 23em; padding: .9em; }
+    .head { display: flex; align-items: center; gap: .75em; }
     .title { font-weight: 650; flex: 1; }
-    .f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--ink2); min-width: 0; }
-    .f input, .f select { font: 500 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
-      border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; box-sizing: border-box; }
-    .f input:focus-visible, .f select:focus-visible { outline: 2px solid var(--ac); outline-offset: 0; }
-    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .acts { display: flex; justify-content: flex-end; gap: 8px; }
-    .btn:disabled { opacity: .6; cursor: default; }`;
+    .f { display: flex; flex-direction: column; gap: .25em; font-size: .85em; color: var(--ink2); min-width: 0; }
+    .f input, .f select { font: inherit; font-size: 1.15em; color: var(--ink); background: var(--bg);
+      border: 1px solid var(--line); border-radius: .6em; padding: .45em .6em; min-width: 0; width: 100%; box-sizing: border-box; }
+    .f input:focus-visible, .f select:focus-visible { outline: 2px solid var(--acmark); outline-offset: 0; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+    .acts { display: flex; justify-content: flex-end; gap: .6em; }
+    .btn:disabled { opacity: .6; cursor: default; }
+    /* narrow screens: the box wraps; × stays in its top corner instead of on a line of its own */
+    @media (max-width: 560px) { .box:not(.open) { padding-${side === 'right' ? 'right' : 'left'}: 2.6em; } .box:not(.open) > .x { position: absolute; top: .45em; ${side}: .45em; } }`;
 
   const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
-  // send to the background; the button says how it went (the box itself is redrawn by the background)
+  const link = (text, cls, act, url) => { const a = el('a', cls, text); a.href = url; a.dataset.act = act; return a; };
+  // act only while the box can be seen (a page could make it invisible over bait)
   const visible = () => {
     if (!st.host.isConnected || (st.host.checkVisibility && !st.host.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
     let o = 1;
     for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
     return o >= 0.5;
   };
+  // send to the background; the button says how it went (the box itself is redrawn by the background)
   const ask = (b, msg, busy, failed) => {
     if (!visible()) { b.textContent = 'Hidden by the page'; return Promise.resolve(false); } // shortcut: overlays above the box are not detected
     b.textContent = busy; b.disabled = true;
@@ -91,23 +133,34 @@ export function renderPageIndicator(info) {
   const rereading = has(info.here) && has(info.read) && info.here < info.read;
   const held = info.held && has(info.held.chap) ? info.held : null;
   const folders = Array.isArray(info.folders) ? info.folders.filter((f) => Array.isArray(f) && Number.isInteger(f[0])) : [];
+  const pinned = info.state === 'pinned';
+  const saved = pinned && (!has(info.here) || (has(info.read) && info.read >= info.here));
+  const nextUp = info.caughtUp && info.nextUp && http(info.nextUp.url) ? info.nextUp : null;
+  const moveTo = pinned && info.moveTo && Number.isInteger(info.moveTo.folder) ? info.moveTo : null;
+  const canContinue = !held && has(info.nextChap) && http(info.nextUrl) && (!has(info.here) || info.nextChap > info.here) && (!rereading || info.nextChap > info.read);
+  const started = has(info.read) || has(info.here);
+  const continueText = `${started ? 'Continue' : 'Start reading'} ch ${has(info.nextChap) ? ch(info.nextChap) : ''}`;
 
   function summary() {
     const txt = el('div', 'txt');
+    txt.setAttribute('role', 'status');
     const main = el('div', 'main');
-    if (info.state === 'pinned' && held) {
+    const f = typeof info.folderName === 'string' && info.folderName ? info.folderName : 'Shiori'; // where the series is
+    if (pinned && held) {
       // far past what Shiori knows: not saved until the site's chapter list or you confirm it
-      txt.append(el('div', 'lbl', 'Shiori · not saved'));
+      txt.append(el('div', 'lbl', `${f} · not saved`));
       main.append(`Chapter ${ch(held.chap)}`, el('span', 'of', has(held.known) ? ` · newest known ${ch(held.known)}` : ''));
-    } else if (info.state === 'pinned' && rereading) {
-      txt.append(el('div', 'lbl', 'Shiori · re-reading'));
+    } else if (pinned && rereading) {
+      txt.append(el('div', 'lbl', `${f} · re-reading`));
       main.append(`Chapter ${ch(info.here)}`, el('span', 'of', ` · read up to ${ch(info.read)}`));
-    } else if (info.state === 'pinned') {
+    } else if (pinned) {
       // on a chapter page the read is saved once the page has been open a few seconds
-      txt.append(el('div', 'lbl', !has(info.here) ? 'Shiori · read up to' : has(info.read) && info.read >= info.here ? 'Shiori · saved' : 'Shiori · reading'));
+      txt.append(el('div', 'lbl', `${f} · ${!has(info.here) ? 'read up to' : info.caughtUp ? 'caught up ✓' : saved ? 'saved' : 'reading'}`));
       const at = has(info.here) ? info.here : info.read;
       main.append(has(at) ? `Chapter ${ch(at)}` : 'Not started');
-      if (has(at) && has(info.latest) && info.latest >= at) main.append(el('span', 'of', ` of ${ch(info.latest)}`));
+      if (has(at) && has(info.latest) && info.latest > at) main.append(el('span', 'of', ` of ${ch(info.latest)}`));
+      // on the series page: how many new chapters are out
+      if (!has(info.here) && has(info.read) && has(info.latest) && info.latest > info.read) main.append(el('span', 'new', `+${ch(Math.round((info.latest - info.read) * 10) / 10)}`));
     } else {
       txt.append(el('div', 'lbl', 'Shiori · not pinned'));
       main.append(has(info.read) ? `Read up to ch ${ch(info.read)}` : 'Not started');
@@ -115,11 +168,7 @@ export function renderPageIndicator(info) {
     txt.append(main);
     return txt;
   }
-  const closeButton = (onForm) => {
-    const x = onForm ? button('×', 'x', 'close', onForm) : button('×', 'x', 'close', () => { st.form = null; st.closedOn = location.href.split('#')[0]; st.host.remove(); });
-    x.setAttribute('aria-label', onForm ? 'Close this form' : 'Hide the Shiori indicator on this page');
-    return x;
-  };
+  const mark = () => el('span', saved || !pinned ? 'mark' : 'mark dim'); // dim = this chapter is not saved yet
 
   // the bigger box: pin with a name, folder and starting chapter, or change a pinned series' folder
   // and chapter. A refresh from the background while it is open does not wipe what you typed.
@@ -146,8 +195,10 @@ export function renderPageIndicator(info) {
     row.append(field('Folder', folder), field(kind === 'pin' ? 'Start at chapter' : 'Read up to chapter', chap));
     const acts = el('div', 'acts');
     // back to the small box, with what the background sent meanwhile; focus back on Pin / Edit
-    const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
-    head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), closeButton(() => cancel.click()));
+    const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.sig = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
+    const x = button('×', 'x', 'close', () => cancel.click());
+    x.setAttribute('aria-label', 'Close this form');
+    head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), x);
     // only what you changed is sent: your progress can move on (the 5-s save) while this is open
     const chap0 = chap.value, folder0 = folder.value;
     const ok = button(kind === 'pin' ? 'Pin' : 'Save', 'btn', 'submit', async () => {
@@ -158,7 +209,7 @@ export function renderPageIndicator(info) {
         ? { type: 'pinFromPage', url: open.page, name: name.value.trim(), folder: Number(folder.value), chap: changed ? c : undefined }
         : { type: 'editFromPage', url: open.page, folder: folder.value !== folder0 ? Number(folder.value) : undefined, chap: changed ? c : undefined };
       if (await ask(ok, msg, kind === 'pin' ? 'Pinning…' : 'Saving…', kind === 'pin' ? 'Pin failed' : 'Save failed')) {
-        st.form = null; st.focusNext = 'edit'; ok.textContent = kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'; // the background redraws the box
+        st.form = null; st.sig = null; st.focusNext = 'edit'; ok.textContent = kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'; // the background redraws the box
       }
     });
     acts.append(cancel, ok);
@@ -168,46 +219,84 @@ export function renderPageIndicator(info) {
     return box;
   }
 
-  function compact() {
+  // the full box: where you are and what you can do
+  function full() {
     const box = el('div', 'box');
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', 'Shiori');
-    const sum = summary();
-    sum.setAttribute('role', 'status');
-    box.append(el('span', 'mark'), sum);
-    // Continue (or Start reading) wherever the chapter is known — pinned or not
-    if (!held && has(info.nextChap) && typeof info.nextUrl === 'string' && /^https?:\/\//i.test(info.nextUrl) && (!has(info.here) || info.nextChap > info.here) && (!rereading || info.nextChap > info.read)) {
-      const started = has(info.read) || has(info.here);
-      const a = el('a', info.state === 'pinned' ? 'btn' : 'btn ghost', `${started ? 'Continue' : 'Start reading'} ch ${ch(info.nextChap)}`);
-      a.href = info.nextUrl;
-      a.dataset.act = 'continue';
-      box.append(a);
-    }
-    if (info.state === 'pinned' && held) {
+    box.append(mark(), summary());
+    if (canContinue) box.append(link(continueText, pinned ? 'btn' : 'btn ghost', 'continue', info.nextUrl));
+    // no next chapter known (comix series pages list only the first and newest): back to where you were
+    else if (pinned && !held && !has(info.here) && has(info.read) && http(info.lastUrl)) box.append(link(`Back to ch ${ch(info.read)}`, 'btn ghost', 'back', info.lastUrl));
+    if (pinned && held) {
       const b = button(`Save ch ${ch(held.chap)}`, 'btn', 'confirm', () => ask(b, { type: 'confirmRead' }, 'Saving…', 'Save failed'));
       b.title = 'You really read this chapter: save it as your progress';
       box.append(b);
     }
-    if (info.state === 'pinned' && folders.length) {
+    if (nextUp) {
+      const a = link(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', nextUp.url);
+      a.title = `Next series with new chapters: ${nextUp.name}`;
+      box.append(a);
+    }
+    if (moveTo && !held) {
+      // release checks only look at one folder: reading this series means you want its new chapters
+      const b = button(`Move to ${moveTo.name}`, 'btn ghost', 'move', () => ask(b, { type: 'editFromPage', url: page, folder: moveTo.folder }, 'Moving…', 'Move failed'));
+      b.title = `Release checks only look at ${moveTo.name}: move this series there to see its new chapters`;
+      box.append(b);
+    }
+    if (pinned && folders.length) {
       const b = button('Edit', 'btn ghost', 'edit', () => { st.form = { page, key: info.key, kind: 'edit' }; draw(); });
       b.title = 'Change the folder or the chapter you are at';
       box.append(b);
     }
-    if (info.state !== 'pinned') {
+    if (!pinned) {
       const b = button('Pin', 'btn', 'pin', () => {
         if (folders.length) { st.form = { page, key: info.key, kind: 'pin' }; draw(); } else ask(b, { type: 'pinFromPage', url: page }, 'Pinning…', 'Pin failed');
       });
       b.title = has(info.read) ? `Add to Shiori, starting at chapter ${ch(info.read)}` : 'Add to Shiori';
       box.append(b);
     }
-    box.append(closeButton());
+    // × makes it small (Settings turns it off for good)
+    const x = button('×', 'x', 'close', () => { st.open = false; st.small = true; st.focusNext = 'expand'; draw(); });
+    x.setAttribute('aria-label', 'Make the Shiori box small');
+    box.append(x);
+    if (tabbed()) { // opened from the small tab: it closes again when the pointer leaves
+      box.addEventListener('mouseenter', () => clearTimeout(st.hoverT));
+      box.addEventListener('mouseleave', () => { clearTimeout(st.hoverT); st.hoverT = setTimeout(() => { if (!st.form && st.open && !box.matches(':focus-within')) { st.open = false; draw(); } }, 700); });
+    }
     return box;
   }
+
+  // the small tab on the screen's edge while you read: ribbon, chapter, and the next chapter one click away
+  function tab() {
+    const t = el('div', 'tab');
+    t.setAttribute('role', 'group');
+    t.setAttribute('aria-label', 'Shiori');
+    const o = button('', 'open-tab', 'expand', () => { clearTimeout(st.hoverT); st.open = true; st.small = false; st.focusNext = canContinue ? 'continue' : 'close'; draw(); });
+    const at = has(info.here) ? info.here : info.read;
+    o.append(mark(), el('span', 'num', has(at) ? ch(at) : '–'));
+    if (held || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
+    o.setAttribute('aria-label', `Shiori: ${summary().textContent}. Open`);
+    t.append(o);
+    if (canContinue) { const g = link('›', 'go', 'next', info.nextUrl); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
+    t.addEventListener('mouseenter', () => { clearTimeout(st.hoverT); st.hoverT = setTimeout(() => { st.open = true; draw(); }, 150); });
+    t.addEventListener('mouseleave', () => clearTimeout(st.hoverT));
+    return t;
+  }
+
+  // small: on chapter pages and series you never read (Settings: "Small tab while reading"), or after ×
+  const tabbed = () => st.small || (info.boxMode !== 'full' && (has(info.here) || info.state === 'new'));
+  // caught up: at the end of the chapter the box opens with the next series (once per page)
+  if (!st.scrollBound) { st.scrollBound = true; addEventListener('scroll', () => st.onScroll && st.onScroll(), { passive: true }); }
+  st.onScroll = nextUp ? () => {
+    if (st.nudged || st.form || st.open || !tabbed()) return;
+    if (document.documentElement.scrollHeight - innerHeight - scrollY < innerHeight * 0.8) { st.nudged = true; st.open = true; st.small = false; draw(); }
+  } : null;
 
   function draw() {
     const want = st.focusNext || (st.root.activeElement && st.root.activeElement.dataset.act);
     st.focusNext = null;
-    const box = st.form ? form(st.form.kind) : compact();
+    const box = st.form ? form(st.form.kind) : tabbed() && !st.open && !held ? tab() : full();
     // typing in the box must not reach the site's keyboard shortcuts (n = next chapter, arrows…)
     for (const t of ['keydown', 'keyup', 'keypress']) box.addEventListener(t, (e) => e.stopPropagation());
     st.root.replaceChildren(style, box);
@@ -218,4 +307,5 @@ export function renderPageIndicator(info) {
     st.set = (name, value) => { const n = st.root.querySelector(`[name="${name}"]`); if (n) { n.value = value; } return !!n; };
   }
   draw();
+  if (st.onScroll) st.onScroll(); // already at the end (a short page, or you scrolled before the save)
 }

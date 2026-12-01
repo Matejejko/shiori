@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
@@ -197,6 +197,22 @@ async function showIndicator(tabId, url, again = true) {
     const h = held.get(tabId);
     if (h && h.url === url && farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known }; // saved meanwhile: no longer held
     info.key = pageSeries(got.lib, url); // the box keeps an open form while you stay on this series
+    info.boxMode = got.cfg.boxMode;
+    info.boxSide = got.cfg.boxSide;
+    if (info.state === 'pinned') {
+      const e = locate(got.lib, url).entry;
+      const fname = (n) => (info.folders.find(([k]) => k === n) || [])[1] || `Folder ${n}`;
+      info.folderName = fname(e.folder);
+      const num = (v) => typeof v === 'number';
+      const saved = num(info.here) && num(info.read) && info.read >= info.here;
+      // a new chapter of a series outside the release-check folder: release checks only look there
+      if (saved && info.read === info.here && e.folder !== got.cfg.releaseFolder) info.moveTo = { folder: got.cfg.releaseFolder, name: fname(got.cfg.releaseFolder) };
+      // the newest chapter, read: caught up (and, if you want it, the next series with new chapters)
+      if (saved && num(info.latest) && info.here >= info.latest) {
+        info.caughtUp = true;
+        if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
+      }
+    }
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
     boxTabs.add(tabId);
     if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
@@ -593,6 +609,9 @@ const handlers = {
     // only these, only valid values (they reach every manga page's indicator)
     const p = prefs || {}, out = {};
     if (typeof p.pageIndicator === 'boolean') out.pageIndicator = p.pageIndicator;
+    if (typeof p.boxNextUp === 'boolean') out.boxNextUp = p.boxNextUp;
+    if (['compact', 'full'].includes(p.boxMode)) out.boxMode = p.boxMode;
+    if (['right', 'left'].includes(p.boxSide)) out.boxSide = p.boxSide;
     if (['auto', 'light', 'dark'].includes(p.theme)) out.theme = p.theme;
     if (ACCENTS.some(([, hex]) => hex === p.accent)) out.accent = p.accent;
     const cfg = await store.setConfig(out);

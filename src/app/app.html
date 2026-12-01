@@ -132,8 +132,19 @@
         </div>
         <div class="card stack">
           <h2>Reading indicator</h2>
-          <p class="muted small">The box in the bottom-right corner of manga pages: where you are, Continue / Start reading, and Pin.</p>
+          <p class="muted small">The box on manga pages: where you are, the next chapter, Pin and Edit. These settings are kept on this device only, so your phone and PC can differ.</p>
           <label class="check"><input name="pageIndicator" type="checkbox"> Show it on manga pages</label>
+          <fieldset class="seg" aria-label="Reading indicator style">
+            <legend class="lbl">Style</legend>
+            <label class="check"><input type="radio" name="boxMode" value="compact"> Small tab while reading (opens on hover or tap)</label>
+            <label class="check"><input type="radio" name="boxMode" value="full"> Always full</label>
+          </fieldset>
+          <fieldset class="seg" aria-label="Reading indicator side">
+            <legend class="lbl">Side</legend>
+            <label class="check"><input type="radio" name="boxSide" value="right"> Right</label>
+            <label class="check"><input type="radio" name="boxSide" value="left"> Left</label>
+          </fieldset>
+          <label class="check"><input name="boxNextUp" type="checkbox"> When you are caught up, offer the next series with new chapters</label>
         </div>
         <p id="prefsMsg" class="small muted" aria-live="polite">Changes apply and save as you pick them.</p>
       </form>
