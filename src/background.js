@@ -13,6 +13,7 @@ import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/pa
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
+import { seriesKey } from './lib/merge.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
 const store = new Store(api.storage.local);
@@ -194,7 +195,8 @@ async function showIndicator(tabId, url, again = true) {
     info.pinFolder = got.cfg.releaseFolder;
     if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
     const h = held.get(tabId);
-    if (h && h.url === url) info.held = { chap: h.chap, known: h.known };
+    if (h && h.url === url && farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known }; // saved meanwhile: no longer held
+    info.key = pageSeries(got.lib, url); // the box keeps an open form while you stay on this series
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
     boxTabs.add(tabId);
     if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
@@ -243,6 +245,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   await showIndicator(tabId, url);
   if (!far) return;
   // ask the site: if its chapter list has this chapter, the read is real and is saved without a click
+  if (!(await store.getConfig()).releaseChecks) return; // you turned site checks off: Save ch N in the box decides
   await runReleaseChecks({ ids: [far.id], force: true }).catch(() => {});
   const still = farRead(await store.loadLibrary(), url);
   if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
@@ -432,6 +435,14 @@ export function cleanName(s, hostname = '', chapterPage = false) {
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
 const keepUrl = (siteId, slug, match, href) => (match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
+/** Which series a page is: the pinned entry it belongs to, else its site + slug (one key per series). */
+function pageSeries(lib, url) {
+  const e = locate(lib, url).entry;
+  if (e) return 'id:' + e.id;
+  const s = seriesOf(url);
+  return s && s.slug !== '/' ? seriesKey(s) : null;
+}
+
 /** The box's Edit form: folder and chapter of the series of this page (never another one). */
 function editPage(url, { folder, chap }) {
   return store.withLock(async () => {
@@ -447,9 +458,10 @@ function editPage(url, { folder, chap }) {
 }
 
 /** chap: where progress starts — undefined: the chapter on the page or read before pinning; null: not started. */
-async function pinTab(tabId, { name: nameOverride, folder = 1, chap } = {}) {
+async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {}) {
   const tab = await api.tabs.get(tabId);
   const lib0 = await store.loadLibrary();
+  if (url && pageSeries(lib0, url) !== pageSeries(lib0, tab.url)) throw new Error('The page changed: open Pin again.');
   const { entry, match } = locate(lib0, tab.url);
   if (entry) return { already: true, id: entry.id };
   let siteId, slug;
@@ -487,7 +499,8 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap } = {}) {
     const fields = {
       siteId, slug,
       url: keepUrl(siteId, slug, match, tab.url),
-      name: cleanName(nameOverride || scraped.h1 || scraped.ogTitle || scraped.title, new URL(tab.url).hostname, !nameOverride && !!page) || slug,
+      // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
+      name: (nameOverride ? String(nameOverride).replace(/\s+/g, ' ').trim().slice(0, 300) : cleanName(scraped.h1 || scraped.ogTitle || scraped.title, new URL(tab.url).hostname, !!page)) || slug,
       img: cover ? cover.key : undefined,
       progress: readSoFar ? (readSoFar.slug ? { chap: readSoFar.chap, slug: readSoFar.slug, ts: now } : { chap: readSoFar.chap, ts: now }) : undefined,
       cLang: 'en', folder: Number(folder) || 1, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */ ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,
@@ -762,9 +775,17 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const folder = Number.isInteger(msg.folder) && msg.folder >= 1 && msg.folder <= 9999 ? msg.folder : undefined;
     const chap = msg.chap === null ? null : typeof msg.chap === 'number' && Number.isFinite(msg.chap) && msg.chap >= 0 && msg.chap < 1e6 ? msg.chap : undefined;
     const name = typeof msg.name === 'string' ? msg.name.trim().slice(0, 300) : '';
-    const act = msg.type === 'pinFromPage'
-      ? pinTab(tabId, { name: name || undefined, folder, chap })
-      : editPage(sender.tab.url, { folder, chap });
+    const act = (async () => {
+      // the series the form was opened for must still be this tab's: a page script can change the
+      // address under your click (to another series' page)
+      const lib = await store.loadLibrary();
+      const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
+      if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed: open the form again.');
+      if (msg.type === 'editFromPage') return editPage(msg.url, { folder, chap });
+      const r = await pinTab(tabId, { name: name || undefined, folder, chap, url: msg.url });
+      if (r && r.already) throw new Error('Already pinned: use Edit.'); // your name/folder/chapter were not applied
+      return r;
+    })();
     act.then(
       (r) => { sendResponse({ ok: true, result: { done: !!r } }); return api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url)); },
       (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }),

@@ -292,13 +292,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // typing in it never reaches the site's own keyboard shortcuts
     await rd.evaluate(() => { window.__keys = 0; document.addEventListener('keydown', () => { window.__keys++; }); });
     await inBox((st) => { const n = st.root.querySelector('[name=name]'); n.focus(); });
-    await rd.keyboard.type('Seen');
+    await rd.keyboard.type('Read Seen Manga'); // typed names are kept as typed (no title cleaning)
     assert.equal(await rd.evaluate(() => window.__keys), 0);
-    assert.equal(await inBox((st) => st.root.querySelector('[name=name]').value), 'Seen');
+    assert.equal(await inBox((st) => st.root.querySelector('[name=name]').value), 'Read Seen Manga');
     // a refresh from the background meanwhile (any library change redraws open boxes) does not wipe the form
     await sw.evaluate(async () => { const l = await self.shiori.store.loadLibrary(); await self.shiori.handlers.edit({ id: l.order[0], patch: { score: 3 } }); });
     await new Promise((r) => setTimeout(r, 1200));
-    assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Seen');
+    assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Read Seen Manga');
     await inBox((st, v) => st.set('folder', v), '3');
     await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
@@ -308,7 +308,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(seenEntry.progress.chap, 23);
     assert.equal(seenEntry.progress.slug, 'e2e-seen-chapter-23');
     assert.equal(seenEntry.folder, 3); // the folder picked in the box
-    assert.equal(seenEntry.name, 'Seen');
+    assert.equal(seenEntry.name, 'Read Seen Manga');
     // after pinning, those 23 chapters count as pinned: both totals now agree
     await app.click('#folderTabs button[data-folder=""]'); // leave Stats so it re-renders
     const [pinnedAfter, allAfter] = await statNums();
@@ -319,10 +319,30 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((id) => self.shiori.handlers.setProgress({ id, chap: 30, manual: true }), seenEntry.id);
     for (let i = 0; i < 50 && !/Chapter 30/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /read up toChapter 30/);
+    // Edit sends only what you changed: progress that moved on while the form was open stays
+    await inBox((st) => st.click('edit'));
+    await sw.evaluate((id) => self.shiori.handlers.setProgress({ id, chap: 31, manual: false }), seenEntry.id);
+    await inBox((st) => { st.set('folder', '2'); st.click('submit'); });
+    let moved = null;
+    for (let i = 0; i < 50; i++) { moved = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id); if (moved.folder === 2) break; await new Promise((r) => setTimeout(r, 100)); }
+    assert.deepEqual([moved.folder, moved.progress.chap], [2, 31]);
+    // a page script swapping the address to another series under your click: refused, nothing changes
+    await new Promise((r) => setTimeout(r, 800));
+    const otherBefore = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test'));
+    await inBox((st) => st.click('edit'));
+    await inBox((st) => { st.set('folder', '5'); history.replaceState({}, '', '/manga/e2e-pin-test/'); st.click('submit'); }); // swap right under the click
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal((await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id)).folder, 2);
+    const otherAfter = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test'));
+    assert.deepEqual([otherAfter.folder, otherAfter.progress.chap], [otherBefore.folder, otherBefore.progress.chap]);
+    await rd.evaluate(() => history.replaceState({}, '', '/manga/e2e-seen/'));
+    await new Promise((r) => setTimeout(r, 800));
+    await inBox((st) => st.click('cancel'));
     // Edit in the box: folder and chapter of this page's series
+    await new Promise((r) => setTimeout(r, 800));
     await inBox((st) => st.click('edit'));
     assert.match(await readIndicator(), /Change in Shiori.*Folder.*Read up to chapter.*Save/);
-    assert.equal(await inBox((st) => st.root.querySelector('[name=folder]').value), '3');
+    assert.equal(await inBox((st) => st.root.querySelector('[name=folder]').value), '2');
     await inBox((st) => { st.set('folder', '4'); st.set('chap', '12'); st.click('submit'); });
     let edited = null;
     for (let i = 0; i < 50; i++) { edited = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id); if (edited.folder === 4) break; await new Promise((r) => setTimeout(r, 100)); }

@@ -28,7 +28,7 @@ export function renderPageIndicator(info) {
   // a slow render for the page before an in-page navigation must not land on this one
   if (info && typeof info.url === 'string' && info.url.split('#')[0] !== page) return;
   if (!info || info.hide || st.closedOn === page) { st.form = null; if (st.host) st.host.remove(); return; }
-  if (st.form && (st.form.page !== page || !st.host || !st.host.isConnected)) st.form = null;
+  if (st.form && ((st.form.key || st.form.page) !== (info.key || page) || !st.host || !st.host.isConnected)) st.form = null;
   if (st.form) { st.later = info; return; } // you are filling in the pin/edit form: a refresh must not wipe it
   st.later = null;
   if (!st.host || !st.host.isConnected) {
@@ -50,12 +50,12 @@ export function renderPageIndicator(info) {
   style.textContent = `
     :host { all: initial; }
     .box { color-scheme: light; --bg: #fbf7f1; --ink: #2a2118; --ink2: #6e604f; --line: #e2d6c6; --hover: rgba(42,33,24,.07); --shadow: rgba(42,33,24,.2); --ac: ${accent || hex(def.light)}; --acink: #fff;
-      position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; align-items: center; gap: 10px;
+      position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
       padding: 8px 8px 8px 10px; border-radius: 12px; font: 500 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 24px var(--shadow); max-width: calc(100vw - 32px); }
     ${info.theme === 'dark' ? dark : info.theme === 'light' ? '' : `@media (prefers-color-scheme: dark) { ${dark} }`}
     .mark { width: 10px; height: 16px; background: var(--ac); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); flex: none; }
-    .txt { display: flex; flex-direction: column; min-width: 0; }
+    .txt { display: flex; flex-direction: column; min-width: 120px; flex: 1 1 auto; }
     .lbl { font-size: 11px; color: var(--ink2); }
     .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .of { font-weight: 500; color: var(--ink2); }
@@ -77,7 +77,14 @@ export function renderPageIndicator(info) {
 
   const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
   // send to the background; the button says how it went (the box itself is redrawn by the background)
+  const visible = () => {
+    if (!st.host.isConnected || (st.host.checkVisibility && !st.host.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    let o = 1;
+    for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+    return o >= 0.5;
+  };
   const ask = (b, msg, busy, failed) => {
+    if (!visible()) { b.textContent = 'Hidden by the page'; return Promise.resolve(false); } // shortcut: overlays above the box are not detected
     b.textContent = busy; b.disabled = true;
     return chrome.runtime.sendMessage(msg).then((r) => { if (!r || !r.ok) { b.textContent = (r && r.error) || failed; b.disabled = false; } return !!(r && r.ok); }, () => { b.textContent = failed; b.disabled = false; return false; });
   };
@@ -108,9 +115,9 @@ export function renderPageIndicator(info) {
     txt.append(main);
     return txt;
   }
-  const closeButton = () => {
-    const x = button('×', 'x', 'close', () => { st.form = null; st.closedOn = location.href.split('#')[0]; st.host.remove(); });
-    x.setAttribute('aria-label', 'Hide the Shiori indicator on this page');
+  const closeButton = (onForm) => {
+    const x = onForm ? button('×', 'x', 'close', onForm) : button('×', 'x', 'close', () => { st.form = null; st.closedOn = location.href.split('#')[0]; st.host.remove(); });
+    x.setAttribute('aria-label', onForm ? 'Close this form' : 'Hide the Shiori indicator on this page');
     return x;
   };
 
@@ -121,7 +128,7 @@ export function renderPageIndicator(info) {
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', kind === 'pin' ? 'Pin this series to Shiori' : 'Change this series in Shiori');
     const head = el('div', 'head');
-    head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), closeButton());
+    const open = st.form; // the page and series this form is for (sent along: the background checks it)
     const field = (label, input) => { const l = el('label', 'f'); l.append(el('span', '', label), input); return l; };
     const folder = el('select');
     folder.name = 'folder';
@@ -131,38 +138,45 @@ export function renderPageIndicator(info) {
     chap.name = 'chap'; chap.type = 'number'; chap.min = '0'; chap.step = 'any';
     const startAt = [info.here, info.read].filter(has);
     chap.value = kind === 'pin' ? (startAt.length ? String(Math.max(...startAt)) : '') : has(info.read) ? String(info.read) : '';
-    chap.placeholder = 'not started';
+    chap.placeholder = kind === 'pin' ? 'not started' : '';
+    if (kind === 'edit' && chap.value !== '') chap.required = true; // a chapter can be corrected, not removed
     const name = el('input');
     name.name = 'name'; name.type = 'text'; name.maxLength = 300; name.placeholder = 'from the page';
     const row = el('div', 'two');
     row.append(field('Folder', folder), field(kind === 'pin' ? 'Start at chapter' : 'Read up to chapter', chap));
     const acts = el('div', 'acts');
-    // back to the small box, with what the background sent meanwhile
-    const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; if (st.later) renderPageIndicator(st.later); else draw(); });
-    const num = () => (chap.value.trim() === '' ? null : Number(chap.value));
+    // back to the small box, with what the background sent meanwhile; focus back on Pin / Edit
+    const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
+    head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), closeButton(() => cancel.click()));
+    // only what you changed is sent: your progress can move on (the 5-s save) while this is open
+    const chap0 = chap.value, folder0 = folder.value;
     const ok = button(kind === 'pin' ? 'Pin' : 'Save', 'btn', 'submit', async () => {
-      const c = num();
-      if (c !== null && !(Number.isFinite(c) && c >= 0)) { chap.focus(); return; }
+      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2", -3, or emptied in Edit: say so, don't guess
+      const c = chap.value.trim() === '' ? null : Number(chap.value);
+      const changed = chap.value !== chap0;
       const msg = kind === 'pin'
-        ? { type: 'pinFromPage', name: name.value.trim(), folder: Number(folder.value), chap: c }
-        : { type: 'editFromPage', folder: Number(folder.value), chap: c };
+        ? { type: 'pinFromPage', url: open.page, name: name.value.trim(), folder: Number(folder.value), chap: changed ? c : undefined }
+        : { type: 'editFromPage', url: open.page, folder: folder.value !== folder0 ? Number(folder.value) : undefined, chap: changed ? c : undefined };
       if (await ask(ok, msg, kind === 'pin' ? 'Pinning…' : 'Saving…', kind === 'pin' ? 'Pin failed' : 'Save failed')) {
-        st.form = null; ok.textContent = kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'; // the background redraws the box
+        st.form = null; st.focusNext = 'edit'; ok.textContent = kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'; // the background redraws the box
       }
     });
     acts.append(cancel, ok);
     if (kind === 'pin') box.append(head, field('Name', name), row, acts); else box.append(head, row, acts);
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel.click(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); ok.click(); } });
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel.click(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); ok.click(); } });
     setTimeout(() => (kind === 'pin' ? name : folder).focus(), 0);
     return box;
   }
 
   function compact() {
     const box = el('div', 'box');
-    box.setAttribute('role', 'status');
-    box.append(el('span', 'mark'), summary());
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Shiori');
+    const sum = summary();
+    sum.setAttribute('role', 'status');
+    box.append(el('span', 'mark'), sum);
     // Continue (or Start reading) wherever the chapter is known — pinned or not
-    if (has(info.nextChap) && typeof info.nextUrl === 'string' && /^https?:\/\//i.test(info.nextUrl) && (!has(info.here) || info.nextChap > info.here) && (!rereading || info.nextChap > info.read)) {
+    if (!held && has(info.nextChap) && typeof info.nextUrl === 'string' && /^https?:\/\//i.test(info.nextUrl) && (!has(info.here) || info.nextChap > info.here) && (!rereading || info.nextChap > info.read)) {
       const started = has(info.read) || has(info.here);
       const a = el('a', info.state === 'pinned' ? 'btn' : 'btn ghost', `${started ? 'Continue' : 'Start reading'} ch ${ch(info.nextChap)}`);
       a.href = info.nextUrl;
@@ -175,13 +189,13 @@ export function renderPageIndicator(info) {
       box.append(b);
     }
     if (info.state === 'pinned' && folders.length) {
-      const b = button('Edit', 'btn ghost', 'edit', () => { st.form = { page, kind: 'edit' }; draw(); });
+      const b = button('Edit', 'btn ghost', 'edit', () => { st.form = { page, key: info.key, kind: 'edit' }; draw(); });
       b.title = 'Change the folder or the chapter you are at';
       box.append(b);
     }
     if (info.state !== 'pinned') {
       const b = button('Pin', 'btn', 'pin', () => {
-        if (folders.length) { st.form = { page, kind: 'pin' }; draw(); } else ask(b, { type: 'pinFromPage' }, 'Pinning…', 'Pin failed');
+        if (folders.length) { st.form = { page, key: info.key, kind: 'pin' }; draw(); } else ask(b, { type: 'pinFromPage', url: page }, 'Pinning…', 'Pin failed');
       });
       b.title = has(info.read) ? `Add to Shiori, starting at chapter ${ch(info.read)}` : 'Add to Shiori';
       box.append(b);
@@ -191,10 +205,13 @@ export function renderPageIndicator(info) {
   }
 
   function draw() {
+    const want = st.focusNext || (st.root.activeElement && st.root.activeElement.dataset.act);
+    st.focusNext = null;
     const box = st.form ? form(st.form.kind) : compact();
     // typing in the box must not reach the site's keyboard shortcuts (n = next chapter, arrows…)
     for (const t of ['keydown', 'keyup', 'keypress']) box.addEventListener(t, (e) => e.stopPropagation());
     st.root.replaceChildren(style, box);
+    if (want && !st.form) { const n = st.root.querySelector(`[data-act="${want}"]`); if (n) n.focus(); }
     // for the extension's own tests (this isolated world is invisible to the page)
     st.text = () => box.textContent;
     st.click = (act) => { const n = st.root.querySelector(`[data-act="${act}"]`); if (n) n.click(); return !!n; };
