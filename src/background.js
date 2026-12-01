@@ -185,12 +185,7 @@ async function showIndicator(tabId, url, again = true) {
       if (boxTabs.delete(tabId)) { saveBoxTabs(); await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] }); }
       return;
     }
-    if (!info.nextUrl) {
-      const [res] = await api.scripting.executeScript({ target: { tabId }, func: pageLinks });
-      const at = [info.here, info.read].filter((n) => typeof n === 'number'); // where you are, or how far you read
-      const t = readTarget(got.lib, url, (res && res.result) || [], at.length ? Math.max(...at) : null);
-      if (t) { info.nextUrl = t.url; info.nextChap = t.chap; }
-    }
+    await findNext(tabId, url, got.lib, info);
     info.theme = got.cfg.theme;
     info.accent = accentOf(got.cfg);
     info.defaultAccent = DEFAULT_ACCENT;
@@ -209,12 +204,21 @@ async function showIndicator(tabId, url, again = true) {
       const e = locate(got.lib, url).entry;
       const fname = (n) => (info.folders.find(([k]) => k === n) || [])[1] || `Folder ${n}`;
       info.folderName = fname(e.folder);
+      info.name = String(e.name || e.slug).slice(0, 300); // which series Shiori matched (mirrors, renamed slugs)
+      // Undo of the automatic save on this page; after Undo, the chapter waits for Save ch N
+      const u = (await undoAll())[tabId];
+      if (u && u.url === url && u.id === e.id) {
+        if (u.undone && !(info.read >= u.chap)) info.held = { chap: u.chap, known: u.prev };
+        else if (!u.undone && info.read === u.chap) info.undo = { chap: u.prev };
+      }
       const num = (v) => typeof v === 'number';
       const saved = num(info.here) && num(info.read) && info.read >= info.here;
       // a new chapter of a series outside the release-check folder: release checks only look there
       if (saved && info.read === info.here && e.folder !== got.cfg.releaseFolder) info.moveTo = { folder: got.cfg.releaseFolder, name: fname(got.cfg.releaseFolder) };
       // the newest chapter, read: caught up (and, if you want it, the next series with new chapters)
-      if (saved && num(info.latest) && info.here >= info.latest && !info.nextUrl) {
+      // only when a release check has confirmed the newest chapter (else "newest" is just the last one you read)
+      const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']);
+      if (saved && num(info.latest) && info.here >= info.latest && !info.nextUrl && relchk[e.id] && !relerr[e.id]) {
         info.caughtUp = true;
         if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
       }
@@ -224,6 +228,31 @@ async function showIndicator(tabId, url, again = true) {
     if (!info.nextUrl && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
+/** The next chapter for info (pageInfo): known from the library, else from the page's own links. */
+async function findNext(tabId, url, lib, info) {
+  if (info.nextUrl) return;
+  const [res] = await api.scripting.executeScript({ target: { tabId }, func: pageLinks });
+  const at = [info.here, info.read].filter((n) => typeof n === 'number'); // where you are, or how far you read
+  const t = readTarget(lib, url, (res && res.result) || [], at.length ? Math.max(...at) : null);
+  if (t) { info.nextUrl = t.url; info.nextChap = t.chap; }
+}
+
+// The keyboard shortcut for "next chapter" (no keys set by default: you choose them, Settings →
+// Reading indicator). It goes where the box's Continue would: after this chapter, or after the
+// one you reached when re-reading.
+api.commands?.onCommand.addListener((name, tab) => { if (name === 'next-chapter') goNext(tab).catch(() => {}); });
+async function goNext(tab) {
+  if (!tab) [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !/^https?:/.test(tab.url || '')) return;
+  const lib = await store.loadLibrary();
+  const info = pageInfo(lib, tab.url);
+  if (!info) return;
+  await findNext(tab.id, tab.url, lib, info);
+  const num = (v) => typeof v === 'number';
+  const past = Math.max(num(info.here) ? info.here : -Infinity, num(info.read) && num(info.here) && info.here < info.read ? info.read : -Infinity);
+  if (num(info.nextChap) && /^https?:\/\//i.test(info.nextUrl || '') && info.nextChap > past) await api.tabs.update(tab.id, { url: info.nextUrl });
+}
+
 const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)
 // A page counts as read once it has stayed open DWELL_MS: a page's script flicking the address
 // through chapters (or other series) counts nothing.
@@ -242,15 +271,23 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 });
 
 /** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
+// Undo of an automatic save, per tab: { [tabId]: {url, id, prev, chap, undone?} } in session storage
+// (the worker sleeps after ~30 s idle; an in-memory map would be gone by the time you press Undo)
+const undoAll = async () => (await api.storage.session.get('undo').catch(() => ({}))).undo || {};
+async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId] = v; else delete all[tabId]; await api.storage.session.set({ undo: all }).catch(() => {}); }
+
 async function trackTab(tabId, url, { confirmed = false } = {}) {
+  let saved = null;
   const far = await store.withLock(async () => {
     const lib = await store.loadLibrary();
     const far = confirmed ? null : farRead(lib, url);
     if (far) return far;
+    const prev = locate(lib, url).entry?.progress?.chap;
     const id = trackVisit(lib, url);
     if (id) {
       countRead(lib, await store.deviceId());
       await store.saveLibrary(lib);
+      if (typeof prev === 'number') saved = { url, id, prev, chap: lib.entries.get(id).progress.chap };
     } else if (!locate(lib, url).entry) {
       // not pinned (yet): remember how far you read, so pinning later starts there
       // known manga sites only: on any other site a "chapter-4" or "ep-12" path is not manga
@@ -264,6 +301,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
     return null;
   });
   if (far) held.set(tabId, { url, ...far }); else if (held.get(tabId)?.url === url) held.delete(tabId);
+  if (saved || (await undoAll())[tabId]) await setUndo(tabId, saved); // a new save replaces (or a page clears) the old undo
   await showIndicator(tabId, url);
   if (!far) return;
   // ask the site: if its chapter list has this chapter, the read is real and is saved without a click
@@ -272,7 +310,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   const still = farRead(await store.loadLibrary(), url);
   if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -790,9 +828,26 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof sender.tab.id !== 'number') return false;
     const tabId = sender.tab.id;
     // …or save the held read on that tab's page (only one Shiori held, for exactly this address)
+    if (msg.type === 'undoRead') {
+      (async () => {
+        const u = (await undoAll())[tabId];
+        if (!u || u.undone || u.url !== sender.tab.url || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to undo here.');
+        await store.withLock(async () => {
+          const lib = await store.loadLibrary();
+          if (lib.entries.get(u.id)?.progress?.chap !== u.chap) throw new Error('Progress changed meanwhile.');
+          setProgress(lib, u.id, u.prev, { manual: true });
+          await store.saveLibrary(lib);
+        });
+        await setUndo(tabId, { ...u, undone: true }); // the chapter stays: Save ch N puts it back
+        await showIndicator(tabId, sender.tab.url, false);
+      })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      return true;
+    }
     if (msg.type === 'confirmRead') {
       (async () => {
         let h = held.get(tabId);
+        const u = (await undoAll())[tabId];
+        if (!h && u && u.undone && u.url === sender.tab.url) h = { url: u.url }; // Save after Undo
         // the worker slept since the read was held (the map is gone): the box's page, if it is still this tab's and still far
         if (!h && typeof msg.url === 'string' && msg.url === sender.tab.url.split('#')[0] && farRead(await store.loadLibrary(), msg.url)) h = { url: sender.tab.url };
         if (!h || h.url !== sender.tab.url) throw new Error('Nothing to save here.');
@@ -834,4 +889,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers };
+globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext };

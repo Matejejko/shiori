@@ -236,7 +236,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
     await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
     assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
-    // the newest chapter, read: caught up, and at the end of the page the box offers the next series
+    // the newest chapter, read: caught up (once a release check confirmed the newest chapter), and at
+    // the end of the page the box offers the next series
+    await sw.evaluate(async (id) => { // (the test's own release check could not reach the fake site: its error goes too)
+      const { relchk = {}, relerr = {} } = await chrome.storage.local.get(['relchk', 'relerr']);
+      relchk[id] = Date.now(); delete relerr[id];
+      await chrome.storage.local.set({ relchk, relerr });
+      await self.shiori.handlers.savePrefs({ prefs: {} });
+    }, entry.id);
     await site.evaluate(() => { document.body.style.minHeight = '4000px'; scrollTo(0, 4000); });
     let caught = null;
     for (let i = 0; i < 50 && !/caught up/.test(caught || ''); i++) { caught = await box(); await new Promise((r) => setTimeout(r, 100)); }
@@ -288,6 +295,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await rd.evaluate(() => document.documentElement.textContent.includes('Read up to ch')), false, 'the page cannot read the indicator');
     // in the box (closed shadow root: driven through the extension's isolated world)
     const inBox = (fn, ...args) => sw.evaluate(async ([id, src, args]) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: new Function('args', `return (${src})(globalThis.__shioriIndicator, ...args)`), args: [args] }))[0].result, [rdTab, fn.toString(), args]);
+    // the next-chapter shortcut goes where Continue would (here: ch 24, from the page's own links)
+    await sw.evaluate(async (id) => self.shiori.goNext(await chrome.tabs.get(id)), rdTab);
+    await rd.waitForURL('**/e2e-seen-chapter-24/');
+    await rd.goBack();
+    await rd.waitForURL('**/manga/e2e-seen/');
+    shown = null; // wait for the box of this page, not the text read before
+    for (let i = 0; i < 50 && !/Read up to ch 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     // Pin opens the bigger form: name, folder, starting chapter (the chapter you reached)
     await inBox((st) => st.click('pin'));
     shown = await readIndicator();
@@ -451,6 +465,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     };
     await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
     assert.equal(await app.$('#prefs button[type=submit]'), null, 'no Save button');
+    assert.equal(await app.textContent('#shortcutKey'), 'not set'); // you choose the keys (chrome://extensions/shortcuts)
     await app.check('#prefs input[name=theme][value=dark]');
     assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), 'dark', 'applies at once');
     await app.check('#prefs input[name=accent][value="#2563eb"]');
@@ -512,7 +527,27 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.mouse.move(r.x - 300, r.y); await pg.mouse.move(r.x - 30, r.y, { steps: 4 });
     await waitOpen(true, 'opens when the mouse comes near');
     const opened = await inTab((st) => st.root.querySelector('.box').textContent);
-    assert.match(opened, /Reading · (reading|saved)Chapter 41/);
+    assert.match(opened, /^A Portrait of PrideReading · (reading|saved)Chapter 41/); // the series Shiori matched, by name
+    // Undo the automatic save (a peek is not a read): back to 40, the chapter waits for Save ch 41
+    const pinId = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const prog = () => sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)).progress.chap, pinId);
+    for (let i = 0; i < 80 && (await prog()) !== 41; i++) await new Promise((res) => setTimeout(res, 100));
+    assert.equal(await until((st) => /Undo/.test(st.root.querySelector('.box')?.textContent || '') || null, 'Undo'), true);
+    await inTab((st) => st.click('undo'));
+    for (let i = 0; i < 50 && (await prog()) !== 40; i++) await new Promise((res) => setTimeout(res, 100));
+    assert.equal(await prog(), 40);
+    assert.match(await until((st) => /not saved/.test(st.text()) && st.text(), 'not saved after Undo'), /not savedChapter 41.*Save ch 41/);
+    await inTab((st) => st.click('confirm'));
+    for (let i = 0; i < 50 && (await prog()) !== 41; i++) await new Promise((res) => setTimeout(res, 100));
+    assert.equal(await prog(), 41, 'Save after Undo puts it back');
+    // Esc closes the open box and gives the keys back to the page
+    await until((st) => st.root.querySelector('.box') && !/not saved|Saving/.test(st.text()) ? true : null, 'the saved box');
+    if (!(await isOpen())) { await pg.mouse.move(r.x - 300, r.y); await pg.mouse.move(r.x - 30, r.y, { steps: 4 }); await waitOpen(true, 'reopen'); }
+    await inTab((st) => st.root.querySelector('[data-act=edit]').focus());
+    await pg.keyboard.press('Escape');
+    await waitOpen(false, 'Esc closes it');
+    assert.equal(await inTab((st) => st.root.activeElement === null), true, 'Esc gives focus back to the page');
+    await pg.mouse.move(200, 200, { steps: 4 });
     await pg.mouse.move(r.x - 60, r.y, { steps: 3 }); // still near the open box
     await new Promise((res) => setTimeout(res, 500));
     assert.equal(await isOpen(), true, 'stays open near the box');

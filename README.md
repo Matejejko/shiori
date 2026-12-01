@@ -201,8 +201,14 @@ dark look.
   page: *reading*, then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N**
   for a jump far ahead. Reading a new chapter of a series outside the release-check folder offers **Move to
   Reading** (release checks only look there).
-- **caught up** (the newest chapter, read): at the end of the page the box offers **Next: <series> ch N →**,
-  the first of the popup's Unread list. Settings can turn this off.
+- **caught up** (the newest chapter, read, and a release check has confirmed it is the newest): at the end
+  of the page the box offers **Next: <series> ch N →**, the first of the popup's Unread list. Settings can
+  turn this off.
+- **Undo:** after the 5-s save the open box offers **Undo** while you are on that page (a peek is not a
+  read): progress goes back, and the chapter waits with **Save ch N** in case you change your mind.
+- The full box names the series Shiori matched; **Esc** closes it and gives the keys back to the page.
+- **Next-chapter shortcut** (optional): Settings → Reading indicator → *Choose keys…* opens Chrome's
+  shortcut page (Firefox: about:addons → ⚙ → Manage Extension Shortcuts); it goes where Continue would.
 - **not pinned:** *Read up to ch 7* (from the read-before-pin memory) or *Not started*, with **Continue** /
   **Start reading** and **Pin**. Pin opens a bigger box: name (empty = from the page; typed names are kept as
   typed), folder (every folder you have; starts in the release-check folder) and the chapter to start at.

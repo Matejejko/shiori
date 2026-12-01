@@ -104,6 +104,7 @@ export function renderPageIndicator(info) {
     .mark.dim { opacity: .45; }
     .txt { display: flex; flex-direction: column; min-width: 8em; flex: 1 1 auto; }
     .lbl { font-size: .82em; color: var(--ink2); }
+    .nm { font-size: .82em; font-weight: 650; max-width: 20em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .of { font-weight: 500; color: var(--ink2); }
     .new { display: inline-block; margin-${'left'}: .4em; padding: 0 .45em; border-radius: 1em; background: var(--ac); color: var(--acink); font-size: .8em; font-weight: 700; vertical-align: .1em; }
@@ -157,6 +158,8 @@ export function renderPageIndicator(info) {
     txt.setAttribute('role', 'status');
     const main = el('div', 'main');
     const f = typeof info.folderName === 'string' && info.folderName ? info.folderName : 'Shiori'; // where the series is
+    // which series Shiori matched this page to (mirrors and renamed addresses: worth seeing)
+    if (pinned && typeof info.name === 'string' && info.name) { const n = el('div', 'nm', info.name); n.title = info.name; txt.append(n); }
     if (pinned && held) {
       // far past what Shiori knows: not saved until the site's chapter list or you confirm it
       txt.append(el('div', 'lbl', `${f} · not saved`));
@@ -240,6 +243,12 @@ export function renderPageIndicator(info) {
     if (canContinue) box.append(link(continueText, pinned ? 'btn' : 'btn ghost', 'continue', info.nextUrl));
     // no next chapter known (comix series pages list only the first and newest): back to where you were
     else if (pinned && !held && !has(info.here) && has(info.read) && http(info.lastUrl)) box.append(link(`Back to ch ${ch(info.read)}`, 'btn ghost', 'back', info.lastUrl));
+    // the 5-s save of this chapter can be taken back while you are on the page (a peek is not a read)
+    if (pinned && !held && saved && has(info.here) && info.undo && has(info.undo.chap)) {
+      const b = button('Undo', 'btn ghost', 'undo', () => ask(b, { type: 'undoRead', url: page }, 'Undoing…', 'Undo failed'));
+      b.title = `Not read: back to chapter ${ch(info.undo.chap)}`;
+      box.append(b);
+    }
     if (pinned && held) {
       const b = button(`Save ch ${ch(held.chap)}`, 'btn', 'confirm', () => ask(b, { type: 'confirmRead', url: page }, 'Saving…', 'Save failed'));
       b.title = 'You really read this chapter: save it as your progress';
@@ -345,6 +354,8 @@ export function renderPageIndicator(info) {
     const box = st.form ? form(st.form.kind) : tabbed() && !st.open && (!held || st.small) ? tab() : full();
     // typing in the box must not reach the site's keyboard shortcuts (n = next chapter, arrows…)
     for (const t of ['keydown', 'keyup', 'keypress']) box.addEventListener(t, (e) => e.stopPropagation());
+    // Esc: the box gets small (like ×) and the keys go back to the page
+    if (!st.form) box.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; e.preventDefault(); if (st.root.activeElement) st.root.activeElement.blur(); st.small = true; st.mouse = true; close(); });
     // fade in only when what is shown changes (tab / box / form), not on every redraw (the 5-s save)
     const view = st.form ? 'form' : box.className;
     if (view !== st.view) box.classList.add('anim');

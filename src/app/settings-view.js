@@ -94,6 +94,7 @@ export function renderPrefs() {
   for (const r of f.querySelectorAll('input[name=boxSide]')) r.checked = r.value === (cfg.boxSide || 'right');
   f.boxHover.checked = cfg.boxHover !== false;
   $('boxHoverRow').hidden = (cfg.boxMode || 'compact') !== 'compact'; // only the small tab opens by itself
+  showShortcut();
   for (const r of f.querySelectorAll('input[name=theme]')) r.checked = r.value === (cfg.theme || 'auto');
   const sw = f.querySelector('.swatches');
   for (const old of sw.querySelectorAll('label')) old.remove();
@@ -104,6 +105,18 @@ export function renderPrefs() {
     sw.append(h('label', { class: 'check' }, input, dot));
   }
 }
+// the next-chapter shortcut: keys are chosen in the browser's own page (Chrome has no API to set them)
+const firefox = navigator.userAgent.includes('Firefox');
+async function showShortcut() {
+  let key = '';
+  try { key = ((await api.commands.getAll()).find((c) => c.name === 'next-chapter') || {}).shortcut || ''; } catch { /* no commands API */ }
+  $('shortcutKey').textContent = key || 'not set';
+  $('setShortcut').hidden = firefox;
+  if (firefox) $('shortcutHelp').textContent = 'Optional: it goes where the box\'s Continue would. Choose the keys in about:addons → ⚙ → Manage Extension Shortcuts.';
+}
+$('setShortcut').addEventListener('click', () => api.tabs.create({ url: 'chrome://extensions/shortcuts' })); // (hidden in Firefox: extensions can't open about:addons)
+window.addEventListener('focus', () => { if (!$('tab-prefs').hidden) showShortcut(); }); // back from the shortcut page
+
 prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
 prefsForm().addEventListener('change', async () => {
   const f = prefsForm(), msg = $('prefsMsg');
