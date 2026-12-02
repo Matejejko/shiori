@@ -35,7 +35,6 @@ export function openEditor(id) {
   const urls = state.lib.urls[id] || {};
   const f = {
     name: h('input', { type: 'text', value: e.name || '' }),
-    url: h('input', { type: 'url', value: e.url || '', placeholder: urls.series || 'https://…' }),
     folder: h('select', {}, knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === e.folder }))),
     type: h('select', {}, h('option', { value: '', text: '(none)' }), knownKeys('type').map((v) => h('option', { value: v, text: labelFor('type', v), selected: v === e.type }))),
     tags: h('details', { class: 'tagpick' }, h('summary'), h('div', { class: 'opts', role: 'group', attrs: { 'aria-label': 'Tags' } })),
@@ -45,12 +44,12 @@ export function openEditor(id) {
     endTs: h('input', { type: 'date', value: toDateInput(e.endTs) }),
     progress: h('input', { type: 'number', step: 'any', min: 0, value: numOrEmpty(e.progress?.chap) }),
     coverFile: h('input', { type: 'file', accept: 'image/*', attrs: { hidden: true, 'aria-label': 'Cover image file' } }),
-    moveUrl: h('input', { type: 'url', placeholder: 'https://new-site/series/…', attrs: { 'aria-label': 'Address of the series on the new site' } }),
+    moveUrl: h('input', { type: 'url', class: 'grow', placeholder: 'https://new-site/series/…', attrs: { 'aria-label': 'Address of the series on the new site' } }),
   };
   fillTagPicker(f.tags, knownKeys('tag', true), new Set(Array.isArray(e.tags) ? e.tags : []), '(no tags)');
   // values as shown; Save sends only what differs from this snapshot (see formPatch)
   const readForm = () => ({
-    name: f.name.value.trim(), url: f.url.value.trim() || undefined, folder: Number(f.folder.value),
+    name: f.name.value.trim(), folder: Number(f.folder.value),
     type: f.type.value === '' ? undefined : Number(f.type.value),
     tags: pickedTags(f.tags).concat(f.newTag.value.trim() ? [f.newTag.value.trim()] : []),
     score: f.score.value === '' ? undefined : Number(f.score.value),
@@ -60,11 +59,22 @@ export function openEditor(id) {
   const init = { ...readForm(), progress: f.progress.value };
   const msg = h('span', { class: 'small' });
   const seriesLink = safeHttpUrl(e.url || urls.series);
+  const movePanel = h('div', { class: 'move-panel', attrs: { hidden: true } },
+    h('p', { class: 'small', text: 'Paste this series’ address on the new site (its series or a chapter page). Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
+    h('div', { class: 'row tight' }, f.moveUrl,
+      h('button', { type: 'button', text: 'Move', on: { click: async () => {
+        try {
+          const r = await send('move', { id, url: f.moveUrl.value });
+          dlg.close();
+          await load();
+          openEditor(r.id);
+        } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+      } } }),
+      h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; } } })));
   const nextLink = safeHttpUrl(urls.next);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();
     try {
-      if (f.url.value.trim() !== (init.url ?? '') && f.url.value.trim() && !safeHttpUrl(f.url.value.trim())) throw new Error('URL must start with http(s)://');
       const cur = readForm();
       if (cur.name === '') cur.name = init.name; // an empty name is not a rename
       const patch = formPatch(e, init, cur);
@@ -107,6 +117,11 @@ export function openEditor(id) {
         h('dt', { text: 'Finished' }), h('dd', { text: e.endTs ? new Date(e.endTs).toLocaleDateString() : '–' }),
         h('dt', { text: 'Source' }), h('dd', { class: 'muted', text: `${e.siteId} / ${e.slug}` }))),
     h('div', { class: 'ed-body' },
+      // the site, and moving the series to another one (the old site died or changed its address)
+      h('div', { class: 'site-bar' },
+        h('span', { class: 'lbl', text: 'Site' }), h('span', { class: 'chip site', text: e.siteId }),
+        h('button', { type: 'button', class: 'move-open', text: 'Move to another site…', on: { click: () => { movePanel.hidden = false; f.moveUrl.focus(); } } })),
+      movePanel,
       h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Reading' }),
         h('label', {}, 'Progress (chapter)', f.progress),
         h('label', {}, 'Score', f.score),
@@ -119,22 +134,12 @@ export function openEditor(id) {
         h('label', {}, 'Add a tag', f.newTag)),
       h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Series' }),
         h('label', { class: 'full' }, 'Name', f.name),
-        h('label', { class: 'full' }, 'Series URL (optional; rebuilt from site + slug when empty)', f.url),
         h('div', { class: 'full' }, h('div', { class: 'lbl', text: 'Cover' }),
           h('div', { class: 'row tight' },
             h('button', { type: 'button', class: 'ghost', text: 'Find cover', attrs: { title: 'Look the cover up on the site' }, on: { click: () => coverAction(() => send('findCover', { id })) } }),
             h('button', { type: 'button', class: 'ghost', text: 'Upload image…', on: { click: () => f.coverFile.click() } }),
             f.coverFile))),
-      h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Move to another site' }),
-        h('p', { class: 'muted small full', text: 'Site gone or moved? Paste this series’ address on the new site. Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
-        h('div', { class: 'full row tight' }, f.moveUrl, h('button', { type: 'button', class: 'ghost', text: 'Move', on: { click: async () => {
-          try {
-            const r = await send('move', { id, url: f.moveUrl.value });
-            dlg.close();
-            await load();
-            openEditor(r.id);
-          } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
-        } } })))),
+      ),
     h('div', { class: 'ed-foot' },
       h('div', { class: 'row tight' },
         h('button', { type: 'button', class: 'danger quiet edit-only', text: 'Delete', on: { click: async () => {

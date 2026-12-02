@@ -185,9 +185,11 @@ Reading on your other device is not a notice. Notices are kept on this device on
 ## Reading indicator on manga pages
 
 On a series or chapter page of a site Shiori knows (or any page of a series you pinned), a box near the
-bottom-right corner (or left: Settings) shows where you are. It grows with the screen (about 13 px text on
-a phone, 15 px on a laptop, 17 px on a large monitor) and on "Follow the system" takes the page's light or
-dark look.
+bottom-right corner (or left: Settings) shows where you are. On "Follow the system" it takes the page's
+light or dark look.
+
+The box is small (12–14 px text, a little bigger on big screens) and grows upwards: the series and chapter
+on top, the buttons underneath.
 
 - **While you read** (chapter pages, and series you never read): a **small tab** on the screen's edge with
   the ribbon, the chapter number and **›**, the next chapter one click away. It opens when the mouse comes
@@ -250,8 +252,9 @@ per run, a failed site asked again after a week; off when release checks are off
 
 ## Moving a series to another site
 
-Sites go down or change domain. In a series' window: *Edit details* → **Move to another site** → paste the
-series' address on the new site (series or chapter page). The series gets a new id on the new site with
+Sites go down or change domain. In a series' window: *Edit details* → the **Site** bar at the top →
+**Move to another site…** → paste the series' address on the new site (series or chapter page). This is
+the only way to change a series' site or address (there is no address field to type into). The series gets a new id on the new site with
 your progress (as a chapter number — sites sometimes number differently, correct it with *Set* if needed),
 folder, tags, score, dates, name and cover; the old id is deleted, so the dead site's chapter list can't
 sync back. Reading done on the old site on a device that hadn't synced the move yet is not carried over.

@@ -85,14 +85,14 @@ export function renderPageIndicator(info) {
       --ac: ${ac}; --acink: ${accent || !dark ? '#fff' : hex(def.darkInk)};
       /* the ribbon and focus ring: a chosen dark accent is lifted to show on the dark box */
       --acmark: ${dark && accent ? `color-mix(in srgb, ${accent} 55%, #ece8e1)` : 'var(--ac)'};
-      /* bigger screens, bigger box: ~13px on a phone, ~15px on a laptop, 17px on a large monitor */
-      font: 500 clamp(13px, calc(0.35vw + 9px), 17px)/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+      /* a little bigger on bigger screens: 12px on a phone or laptop, ~13px at 1920, 14px on a large monitor */
+      font: 500 clamp(12px, calc(0.15vw + 10px), 14px)/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
       position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
       border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); }
     .anim { animation: shiori-in .15s ease-out; }
     @keyframes shiori-in { from { opacity: 0; transform: translateY(.3em); } }
     @media (prefers-reduced-motion: reduce) { .anim { animation: none; } }
-    .box { ${side}: 1.2em; display: flex; position: fixed; flex-wrap: wrap; align-items: center; gap: .7em; padding: .6em .6em .6em .75em;
+    .box { ${side}: 1.2em; position: fixed; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .5em .6em; padding: .6em .55em .65em .7em; width: max-content; max-width: min(17em, calc(100vw - 2.4em));
       border-radius: .9em; max-width: calc(100vw - 2.4em); box-sizing: border-box; }
     .tab { ${side}: 0; border-${side}: 0; border-radius: ${side === 'right' ? '.8em 0 0 .8em' : '0 .8em .8em 0'};
       display: flex; flex-direction: column; align-items: center; gap: .35em; padding: .55em .45em; }
@@ -100,21 +100,22 @@ export function renderPageIndicator(info) {
     .open-tab .num { font-weight: 700; font-size: .9em; font-variant-numeric: tabular-nums; }
     .go { all: unset; cursor: pointer; display: grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: .5em; background: var(--ac); color: var(--acink); font-weight: 700; }
     .dot { position: absolute; top: -.15em; ${other}: -.15em; width: .55em; height: .55em; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px var(--bg); }
-    .mark { width: .75em; height: 1.2em; background: var(--acmark); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); flex: none; }
+    .mark { width: .75em; height: 1.2em; margin-top: .1em; background: var(--acmark); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); flex: none; }
+    .acts-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4em; }
     .mark.dim { opacity: .45; }
-    .txt { display: flex; flex-direction: column; min-width: 8em; flex: 1 1 auto; }
+    .txt { display: flex; flex-direction: column; min-width: 0; }
     .lbl { font-size: .82em; color: var(--ink2); }
     .nm { font-size: .82em; font-weight: 650; max-width: 20em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .of { font-weight: 500; color: var(--ink2); }
     .new { display: inline-block; margin-${'left'}: .4em; padding: 0 .45em; border-radius: 1em; background: var(--ac); color: var(--acink); font-size: .8em; font-weight: 700; vertical-align: .1em; }
-    .btn { all: unset; cursor: pointer; padding: .45em .75em; border-radius: .6em; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
+    .btn { all: unset; cursor: pointer; padding: .4em .65em; border-radius: .55em; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
     .done { padding: .45em .75em; border-radius: .6em; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--line); font-weight: 650; white-space: nowrap; }
     .btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
     .btn:focus-visible, .x:focus-visible, .go:focus-visible, .open-tab:focus-visible { outline: 2px solid var(--acmark); outline-offset: 2px; }
     .x { all: unset; cursor: pointer; width: 1.7em; height: 1.7em; display: grid; place-items: center; border-radius: .45em; color: var(--ink2); font-size: 1.15em; }
     .x:hover, .btn.ghost:hover, .open-tab:hover { background: var(--hover); }
-    .box.open { flex-direction: column; align-items: stretch; gap: .75em; width: 23em; padding: .9em; }
+    .box.open { display: flex; flex-direction: column; align-items: stretch; gap: .7em; width: 19em; max-width: calc(100vw - 2.4em); padding: .8em; }
     .head { display: flex; align-items: center; gap: .75em; }
     .title { font-weight: 650; flex: 1; }
     .f { display: flex; flex-direction: column; gap: .25em; font-size: .85em; color: var(--ink2); min-width: 0; }
@@ -125,7 +126,7 @@ export function renderPageIndicator(info) {
     .acts { display: flex; justify-content: flex-end; gap: .6em; }
     .btn:disabled { opacity: .6; cursor: default; }
     /* narrow screens: the box wraps; × stays in its top corner instead of on a line of its own */
-    @media (max-width: 560px) { .box:not(.open) { padding-${side === 'right' ? 'right' : 'left'}: 2.6em; } .box:not(.open) > .x { position: absolute; top: .45em; ${side}: .45em; } }`;
+`;
 
   const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', (e) => { st.mouse = e.detail > 0; onClick(e); }); return b; };
   const link = (text, cls, act, url) => { const a = el('a', cls, text); a.href = url; a.dataset.act = act; return a; };
@@ -243,46 +244,48 @@ export function renderPageIndicator(info) {
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', 'Shiori');
     box.append(mark(), summary());
-    if (canContinue) box.append(link(continueText, pinned ? 'btn' : 'btn ghost', 'continue', go.url));
-    else if (go && go.kind === 'done') { const d = el('span', 'done', continueText); d.title = `Chapter ${ch(go.chap)} is the newest Shiori knows`; box.append(d); }
+    const acts = el('div', 'acts-row'); // the buttons, on a row under the text (the box grows up, not sideways)
+    if (canContinue) acts.append(link(continueText, pinned ? 'btn' : 'btn ghost', 'continue', go.url));
+    else if (go && go.kind === 'done') { const d = el('span', 'done', continueText); d.title = `Chapter ${ch(go.chap)} is the newest Shiori knows`; acts.append(d); }
     // the 5-s save of this chapter can be taken back while you are on the page (a peek is not a read)
     if (pinned && !held && saved && has(info.here) && info.undo && has(info.undo.chap)) {
       const b = button('Undo', 'btn ghost', 'undo', () => ask(b, { type: 'undoRead', url: page }, 'Undoing…', 'Undo failed'));
       b.title = `Not read: back to chapter ${ch(info.undo.chap)}`;
-      box.append(b);
+      acts.append(b);
     }
     if (pinned && held) {
       const b = button(`Save ch ${ch(held.chap)}`, 'btn', 'confirm', () => ask(b, { type: 'confirmRead', url: page }, 'Saving…', 'Save failed'));
       b.title = 'You really read this chapter: save it as your progress';
-      box.append(b);
+      acts.append(b);
     }
     if (nextUp) {
       const a = link(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', nextUp.url);
       a.title = `Next series with new chapters: ${nextUp.name}`;
-      box.append(a);
+      acts.append(a);
     }
     if (moveTo && !held) {
       // release checks only look at one folder: reading this series means you want its new chapters
       const b = button(`Move to ${moveTo.name}`, 'btn ghost', 'move', () => ask(b, { type: 'editFromPage', url: page, folder: moveTo.folder }, 'Moving…', 'Move failed'));
       b.title = `Release checks only look at ${moveTo.name}: move this series there to see its new chapters`;
-      box.append(b);
+      acts.append(b);
     }
     if (pinned && folders.length) {
       const b = button('Edit', 'btn ghost', 'edit', () => { st.form = { page, key: info.key, kind: 'edit' }; draw(); });
       b.title = 'Change the folder or the chapter you are at';
-      box.append(b);
+      acts.append(b);
     }
     if (!pinned) {
       const b = button('Pin', 'btn', 'pin', () => {
         if (folders.length) { st.form = { page, key: info.key, kind: 'pin' }; draw(); } else ask(b, { type: 'pinFromPage', url: page }, 'Pinning…', 'Pin failed');
       });
       b.title = has(info.read) ? `Add to Shiori, starting at chapter ${ch(info.read)}` : 'Add to Shiori';
-      box.append(b);
+      acts.append(b);
     }
     // × makes it small (Settings turns it off for good)
     const x = button('×', 'x', 'close', () => { st.small = true; st.focusNext = 'expand'; close(); });
     x.setAttribute('aria-label', 'Make the Shiori box small');
     box.append(x);
+    if (acts.childNodes.length) box.append(acts);
     return box;
   }
 

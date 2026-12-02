@@ -411,6 +411,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const progress = await app.textContent('#edit .ed-progress .num');
     const folder = await app.textContent('#edit .line .chip >> nth=1');
     await app.click('#edit .edit-toggle');
+    // first in the edit form: the site and a visible "Move to another site…"; no URL field to type into
+    assert.equal(await app.$('#edit input[type=url]:not([aria-label])'), null, 'no manual series URL field');
+    assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), false);
+    await app.click('#edit .move-open');
+    assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), true);
     await app.fill('#edit input[aria-label="Address of the series on the new site"]', 'https://manga.example.org/series/moved-here/');
     await app.click('#edit button:text-is("Move")');
     await app.waitForFunction(() => document.querySelector('#edit .chip.site')?.textContent === 'manga.example.org');
@@ -616,7 +621,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.goto('https://arenascan.com/manga/e2e-pin-test/');
     let txt = null;
     for (let i = 0; i < 60 && !/Newest read/.test(txt || ''); i++) { txt = await inTab((st) => st && st.text && st.text()).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
-    assert.match(txt, /read up toChapter 41Newest read ✓/);
+    assert.match(txt, /read up toChapter 41.*Newest read ✓/);
     await pg.close();
   });
 
