@@ -188,8 +188,10 @@ On a series or chapter page of a site Shiori knows (or any page of a series you 
 bottom-right corner (or left: Settings) shows where you are. On "Follow the system" it takes the page's
 light or dark look.
 
-The box is small (12–14 px text, a little bigger on big screens) and grows upwards: the series and chapter
-on top, the buttons underneath.
+The box is small and grows upwards: the series and chapter on top, the buttons underneath. Its text is
+12 px on phones (below 900 px wide) and grows with bigger screens: ~12.6 px on a laptop, ~14 px at 1920
+wide, ~16 px at 2560 (a 27" monitor), at most 17 px; the small tab and the distance from the corner grow
+with it.
 
 - **While you read** (chapter pages, and series you never read): a **small tab** on the screen's edge with
   the ribbon, the chapter number and **›**, the next chapter one click away. It opens when the mouse comes

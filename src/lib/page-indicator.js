@@ -85,11 +85,14 @@ export function renderPageIndicator(info) {
       --ac: ${ac}; --acink: ${accent || !dark ? '#fff' : hex(def.darkInk)};
       /* the ribbon and focus ring: a chosen dark accent is lifted to show on the dark box */
       --acmark: ${dark && accent ? `color-mix(in srgb, ${accent} 55%, #ece8e1)` : 'var(--ac)'};
-      /* a little bigger on bigger screens: 12px on a phone or laptop, ~13px at 1920, 14px on a large monitor */
-      font: 500 clamp(12px, calc(0.15vw + 10px), 14px)/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+      /* 12px on phones (and below 900px wide); bigger screens below */
+      font: 500 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
       position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
       border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); }
     .anim { animation: shiori-in .15s ease-out; }
+    /* bigger screens, bigger box and tab (and, in em, further from the corner): ~12.6px on a laptop,
+       ~14px at 1920 wide, ~16px at 2560 (a 27" monitor), at most 17px */
+    @media (min-width: 900px) { .box, .tab { font-size: clamp(12px, calc(0.3vw + 8.5px), 17px); } }
     @keyframes shiori-in { from { opacity: 0; transform: translateY(.3em); } }
     @media (prefers-reduced-motion: reduce) { .anim { animation: none; } }
     .box { ${side}: 1.2em; position: fixed; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .5em .6em; padding: .6em .55em .65em .7em; width: max-content; max-width: min(17em, calc(100vw - 2.4em));
