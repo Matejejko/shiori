@@ -90,9 +90,10 @@ export function renderPageIndicator(info) {
       position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
       border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); }
     .anim { animation: shiori-in .15s ease-out; }
-    /* bigger screens, bigger box and tab (and, in em, further from the corner): ~12.6px on a laptop,
-       ~14px at 1920 wide, ~16px at 2560 (a 27" monitor), at most 17px */
-    @media (min-width: 900px) { .box, .tab { font-size: clamp(12px, calc(0.3vw + 8.5px), 17px); } }
+    /* bigger screens, bigger box and tab (and, in em, further from the corner): ~12.6px on a laptop
+       (1366 wide), ~17px at 1920, ~18px at 2048 (a 27" at 125% scaling), at most 21px. Monitors are read
+       from further away than laptops, so this grows faster than the screen */
+    @media (min-width: 900px) { .box, .tab { font-size: clamp(12px, calc(0.79vw + 1.8px), 21px); } }
     @keyframes shiori-in { from { opacity: 0; transform: translateY(.3em); } }
     @media (prefers-reduced-motion: reduce) { .anim { animation: none; } }
     .box { ${side}: 1.2em; position: fixed; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .5em .6em; padding: .6em .55em .65em .7em; width: max-content; max-width: min(17em, calc(100vw - 2.4em));
