@@ -10,7 +10,7 @@ import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
-import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
+import { applyChapters, fetchChapters, dueEntries, isBlockedPage, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { seriesKey } from './lib/merge.js';
@@ -419,7 +419,7 @@ function runReleaseChecks({ ids = null, force = false }) {
     const { relchk = {} } = await api.storage.local.get('relchk');
     const lib = await store.loadLibrary();
     const due = ids
-      ? ids.map((id) => lib.entries.get(id)).filter((e) => e && getAdapter(e.siteId)?.list)
+      ? ids.map((id) => lib.entries.get(id)).filter((e) => e && canCheck(e))
       : dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined });
     const results = [];
     for (const e of due) {
@@ -555,7 +555,8 @@ export function cleanName(s, hostname = '', chapterPage = false) {
 }
 
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
-const keepUrl = (siteId, slug, match, href) => (match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
+const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
+  : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
 /** Which series a page is: the pinned entry it belongs to, else its site + slug (one key per series). */
 function pageSeries(lib, url) {
@@ -632,7 +633,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     addEntry(lib, e, now);
     await store.saveLibrary(lib);
     // look up its chapters right away instead of waiting for the 6-hourly check
-    if (getAdapter(siteId)?.list && (await store.getConfig()).releaseChecks) setTimeout(() => runReleaseChecks({ ids: [e.id], force: true }).catch(() => {}), 0);
+    if (canCheck(e) && (await store.getConfig()).releaseChecks) setTimeout(() => runReleaseChecks({ ids: [e.id], force: true }).catch(() => {}), 0);
     return { pinned: true, id: e.id, cover: !!cover };
   });
 }
@@ -710,7 +711,7 @@ const handlers = {
       await store.saveLibrary(lib);
       return nid;
     });
-    if (getAdapter(siteId)?.list && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [newId], force: true }).catch(() => {});
+    if (canCheck({ siteId, slug, url: pageUrl }) && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [newId], force: true }).catch(() => {});
     return { id: newId, siteId };
   },
   async savePrefs({ prefs }) {

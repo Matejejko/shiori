@@ -234,9 +234,13 @@ test('bot-challenge pages are recognised (and real pages are not)', () => {
   for (const f of ['arena-series.html', 'comix-series.html', 'vortex-series.html', 'mangareadorg-series.html']) assert.ok(!isBlockedPage(read(f)), f);
 });
 
-test('sites without a chapter list method say so', async () => {
+test('sites without a chapter list method say so; any other site is asked through its series page', async () => {
   await assert.rejects(fetchChapters({ siteId: 'kagane', slug: 'x' }, fakeFetch()), /not supported/);
-  await assert.rejects(fetchChapters({ siteId: 'www.webtoon.xyz', slug: '/read/x' }, fakeFetch()), /not supported/);
+  // any other site: its series page (see the any-site test in regressions); MangaPin's own reader has none
+  await assert.rejects(fetchChapters({ siteId: 'my.mangapin.com', slug: '/read/x/' }, fakeFetch()), /not supported/);
+  let asked = null;
+  await fetchChapters({ siteId: 'www.webtoon.xyz', slug: '/read/x' }, async (req) => { asked = req.url; return ''; });
+  assert.equal(asked, 'https://www.webtoon.xyz/read/x');
 });
 
 test('covers for series without one: per-site source, the series\' own image, http(s) only', async () => {

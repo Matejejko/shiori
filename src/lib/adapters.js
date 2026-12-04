@@ -198,6 +198,13 @@ export function listRequest(entry) {
 const URLISH = /(?:https?:\/\/[a-z0-9.-]+)?(?:\/[A-Za-z0-9._~%!$&'()*+,;=:@-]+)+\/?/gi;
 const unescapeText = (t) => t.replace(/\\u002[fF]/g, '/').replace(/\\\//g, '/').replace(/&#x2[fF];|&#47;/g, '/').replace(/&amp;/g, '&');
 
+/** Every URL-ish string in a page/JSON body, made absolute against `base`. */
+export function urlsIn(text, base) {
+  const out = [];
+  for (const m of unescapeText(String(text)).matchAll(URLISH)) { try { out.push(new URL(m[0], base)); } catch { /* not a URL */ } }
+  return out;
+}
+
 /** Chapter links of *this* series found anywhere in a page/JSON body, deduplicated by number. */
 export function extractChapterLinks(entry, text, baseUrl) {
   const a = getAdapter(entry.siteId);
@@ -205,9 +212,7 @@ export function extractChapterLinks(entry, text, baseUrl) {
   const hosts = compiled(a.id).hosts;
   const want = slugKey(entry.siteId, entry.slug);
   const out = new Map();
-  for (const m of unescapeText(String(text)).matchAll(URLISH)) {
-    let u;
-    try { u = new URL(m[0], baseUrl || `https://${a.host}/`); } catch { continue; }
+  for (const u of urlsIn(text, baseUrl || `https://${a.host}/`)) {
     if (!hosts.includes(bare(u.hostname))) continue;
     let hit = matchUrl(u.href);
     if (!hit || hit.kind !== 'chapter' || hit.chap === null || slugKey(a.id, hit.slug) !== want) hit = matchChapterForSeries(u.href, a.id, entry.slug);

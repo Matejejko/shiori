@@ -669,7 +669,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await inTab(tabId, (st) => st.click('submit'));
     let e = null;
     for (let i = 0; i < 50 && !e; i++) { e = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((x) => x.siteId === 'e2e-anymanga.example') || null); if (!e) await new Promise((r) => setTimeout(r, 100)); }
-    assert.deepEqual([e.slug, e.name, e.progress.chap], ['/manga/e2e-any', 'Any Series', 2]);
+    assert.deepEqual([e.slug, e.name, e.progress.chap, e.url], ['/manga/e2e-any', 'Any Series', 2, `${site}/manga/e2e-any`]); // the address as the site writes it
     // the series page is recognised too (pinned now: it says where you are)
     await pg.goto(`${site}/manga/e2e-any`);
     assert.match(await until(tabId, (st) => st && st.host && st.host.isConnected && /Chapter 2|ch 2/.test(st.text()) && st.text(), 'the series page box'), /Any Series/);

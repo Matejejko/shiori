@@ -455,6 +455,33 @@ test('any manga site: series and chapter pages are recognised from the page; boo
   assert.equal(locate(lib, 'https://m.example/comics/abc/chapter/26/').match.chap, 26);
 });
 
+test('release checks on any site: its series page as the site writes it, this series\' own links, no guessed next', async () => {
+  const { fetchChapters, applyChapters, canCheck, dueEntries } = await import('../src/lib/releases.js');
+  const { chapterUrl } = await import('../src/lib/adapters.js');
+  const pages = JSON.parse(readFileSync(join(FIXTURES, 'sites/generic-pages.json'), 'utf8'));
+  const html = (k) => pages[k].links.map((u) => `<a href="${u}">x</a>`).join('');
+  const mk = (siteId, slug, read) => ({ siteId, slug, name: 'S', cLang: 'en', folder: 1, tags: [], progress: { chap: read, ts: 1 }, ts: 1, createTs: 1, id: 'Generic001' });
+  const run = async (e, k) => { let asked; const r = await fetchChapters(e, async (req) => { asked = req.url; return html(k); }); return { asked, r, e2: applyChapters(e, r.chapters, 5, { complete: r.complete }) }; };
+  // manganato's page links 99 and 50 (the rest comes by script): the newest is right, the next stays unknown
+  let { asked, r, e2 } = await run(mk('www.manganato.gg', '/manga/a-game-that-saves-humankind', 97), 'nato-series');
+  assert.equal(asked, 'https://www.manganato.gg/manga/a-game-that-saves-humankind'); // no "/" added: kunmanga and nyx redirect that to plain http
+  assert.deepEqual([r.complete, e2.latest.chap, e2.next], [false, 99, undefined]);
+  ({ r, e2 } = await run(mk('nyxscans.com', '/series/accidental-love', 77), 'nyx-series'));
+  assert.deepEqual([e2.latest.chap, e2.next], [98, { chap: 77.1, slug: '/series/accidental-love/chapter-77.1', ts: 5 }]);
+  assert.equal(chapterUrl(e2, e2.next), 'https://nyxscans.com/series/accidental-love/chapter-77.1'); // Continue links there
+  ({ r } = await run(mk('www.kunmanga.online', '/manga/first-class-seat-to-the-abyss', 10), 'kun-series'));
+  assert.deepEqual(r.chapters.map((c) => c.chap).sort((a, b) => a - b), [1, 11, 12]);
+  // the page's other series (sidebars, latest updates) are not this one's chapters
+  ({ r } = await run(mk('www.manganato.gg', '/manga/not-on-this-page', 1), 'nato-home'));
+  assert.deepEqual(r.chapters, []);
+  // due like any series in the release folder; MangaPin's own reader (an app page) is never asked
+  const lib = emptyLibrary();
+  addEntry(lib, mk('nyxscans.com', '/series/accidental-love', 77));
+  assert.deepEqual(dueEntries(lib, { folder: 1 }).map((e) => e.id), ['Generic001']);
+  assert.equal(canCheck(mk('my.mangapin.com', '/read/some-title/', 1)), false);
+  assert.equal(canCheck(mk('some.site', 'no-path', 1)), false); // nothing to fetch
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();

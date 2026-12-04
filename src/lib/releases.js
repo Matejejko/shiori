@@ -1,7 +1,8 @@
 // Release checks: fetch a series' chapter list, update latest/next.
 
 import { withField } from './mangapin.js';
-import { getAdapter, listRequest, extractChapters } from './adapters.js';
+import { getAdapter, listRequest, extractChapters, urlsIn } from './adapters.js';
+import { locate } from './tracker.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
 
@@ -49,10 +50,44 @@ export function applyChapters(entry, chapters, now = Date.now(), { complete = tr
 }
 
 /**
+ * A site Shiori has no adapter for: the series page, from the stored path (as the site writes it:
+ * some answer an added "/" with a redirect to plain http) or address. Null on known sites.
+ */
+function genericSeriesPage(e) {
+  // MangaPin's own reader (my.mangapin.com/read/…) draws everything by script: no chapter links to find
+  if (getAdapter(e.siteId) || /^(www\.)?my\.mangapin\.com$/i.test(String(e.siteId))) return null;
+  const s = String(e.slug ?? '');
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('/') && s !== '/' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(e.siteId))) return `https://${e.siteId}${s}`;
+  return typeof e.url === 'string' && /^https?:\/\//i.test(e.url) ? e.url : null;
+}
+
+/** Whether release checks can look this series up: a known site with a chapter list, or any site's series page. */
+export const canCheck = (e) => !!(getAdapter(e.siteId)?.list || genericSeriesPage(e));
+
+/**
+ * On a site Shiori has no adapter for: this series' chapter links in its page, found the way reading
+ * is tracked there (tracker.locate), with their addresses (they are not built from a template).
+ */
+export function genericChapterLinks(entry, text, baseUrl) {
+  const lib = { entries: new Map([[entry.id, entry]]) };
+  const out = new Map();
+  for (const u of urlsIn(text, baseUrl)) {
+    const { entry: hit, match } = locate(lib, u.href);
+    if (!hit || match?.kind !== 'chapter' || typeof match.chap !== 'number' || out.has(match.chap)) continue;
+    out.set(match.chap, { chap: match.chap, slug: u.pathname + u.search, url: u.href });
+  }
+  return [...out.values()];
+}
+
+/**
  * Fetch + parse one series. `fetchText(req)` performs a request ({url, method, headers}).
  * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean}>}
  */
 export async function fetchChapters(entry, fetchText) {
+  const page = genericSeriesPage(entry);
+  // a page may list only some chapters (manganato: the newest 50): never complete (see applyChapters)
+  if (page) return { chapters: genericChapterLinks(entry, await fetchText({ url: page }), page), complete: false };
   const reqs = listRequest(entry);
   if (!reqs) throw new Error(`${entry.siteId}: release checks not supported for this site`);
   const all = new Map();
@@ -75,7 +110,7 @@ export function dueEntries(lib, { folder = 1, checked = {}, now = Date.now(), in
   const out = [];
   for (const id of lib.order) {
     const e = lib.entries.get(id);
-    if (!e || e.folder !== folder || !getAdapter(e.siteId) || !getAdapter(e.siteId).list) continue;
+    if (!e || e.folder !== folder || !canCheck(e)) continue;
     if ((checked[id] || 0) + interval > now) continue;
     out.push(e);
   }
