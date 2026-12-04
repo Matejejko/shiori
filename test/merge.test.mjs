@@ -279,10 +279,13 @@ test('series de-duplication through the server: commutative, convergent, and no 
       else { const c = (e.progress?.chap ?? 0) + R.int(1, 3); setProgress(d, id, c, { now }); best.set(e.slug, Math.max(best.get(e.slug) ?? 0, c)); }
     }
     const [x, y, z] = devices;
-    // Not asserted: associativity over arbitrary device states. A copy deleted by a fold
-    // tombstone is merged into its survivor only if the two meet in the same merge, which
-    // through the server (it always holds the survivor) they do; two devices merging each
-    // other directly could drop such a copy's off-frontier read history (never its chapter).
+    // Not asserted: associativity over arbitrary device states. It does not hold (~0.2% of
+    // rounds): a delete on one device and a second pin of the same series (its own id) on
+    // another — the delete covers that pin only if the two pins were folded together before it
+    // arrived, so the order of merges decides whether the series lives (README, "One series,
+    // one entry"). A copy deleted by a fold tombstone is also merged into its survivor only if
+    // the two meet in the same merge. Through the server, the only way Shiori merges, every
+    // device converges (asserted below).
     void z;
     assert.equal(libraryFingerprint(mergeLibraries(x, y)), libraryFingerprint(mergeLibraries(y, x)));
     for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) { server = mergeLibraries(server, devices[i]); devices[i] = structuredClone(server); }

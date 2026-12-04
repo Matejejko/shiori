@@ -509,6 +509,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForFunction(() => !document.documentElement.dataset.theme && !document.documentElement.style.getPropertyValue('--ai'));
     await cfgIs({ theme: 'auto', accent: '' });
     assert.equal(await app.$$eval('.labels .card[data-kind=folder] .rows .row', (r) => r.length) >= 5, true, 'folder names live here now');
+    // a folder name typed but not saved yet survives a look at another tab
+    const nameBox = '.labels .card[data-kind=folder] .rows .row:first-child input.grow';
+    const was = await app.inputValue(nameBox);
+    await app.fill(nameBox, 'Typed not saved');
+    await app.click('#settingsNav .tab[data-tab=stats]');
+    await app.click('#settingsNav .tab[data-tab=prefs]');
+    assert.equal(await app.inputValue(nameBox), 'Typed not saved');
+    await app.fill(nameBox, was);
     assert.equal(await app.evaluate(() => !!globalThis.__shioriIndicator), false, 'no indicator box on Shiori\'s own pages');
     await app.uncheck('#prefs input[name=pageIndicator]');
     await cfgIs({ pageIndicator: false });

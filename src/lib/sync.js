@@ -98,7 +98,7 @@ const sameContent = (a, b) => libraryFingerprint(a) === libraryFingerprint(b)
  * @param {{store: import('./store.js').Store, dav: import('./webdav.js').WebDav, now?: ()=>number, log?: (s:string)=>void}} o
  * @returns {Promise<{pushed:boolean, pulled:number, attempts:number, conflicts:number, coversUp:number, coversDown:number}>}
  */
-export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir = REMOTE_DIR }) {
+export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir = REMOTE_DIR, onMerge = () => {} }) {
   const { DIR, DOC, COVERS, BACKUPS } = pathsFor(dir);
 
   async function snapshot(text) {
@@ -152,7 +152,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const plan = await store.withLock(async () => {
       const local = await store.loadLibrary();
       const m = remoteLib ? mergeLibraries(remoteLib, local) : local;
-      if (!sameContent(m, local)) stats.pulled = await store.saveLibrary(m, { silent: true });
+      if (!sameContent(m, local)) { onMerge(local, m); stats.pulled = await store.saveLibrary(m, { silent: true }); } // what this merge changed, nothing done meanwhile
       return { m, needPush: !remoteLib || !sameContent(m, remoteLib) };
     });
     if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null }); break; }

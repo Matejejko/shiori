@@ -129,10 +129,10 @@ function runSync(reason) {
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
     try {
-      const before = await store.loadLibrary();
-      const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s) });
+      const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
+      const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
       await store.setSyncState({ running: false });
-      await addNotices(surprises(before, await store.loadLibrary())).catch((e) => console.warn('[shiori notices]', e));
+      await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       return { ok: true, stats };
     } catch (err) {
       const msg = String(err && err.message || err);

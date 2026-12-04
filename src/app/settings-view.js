@@ -152,8 +152,11 @@ function labelRow(kind, key, name) {
       : h('button', { type: 'button', class: 'ghost icon', text: '✕', attrs: { 'aria-label': `remove ${kind} ${key}` }, on: { click: (ev) => ev.target.closest('.row').remove() } }));
 }
 let labelsBase = { folder: {}, type: {}, tag: {} }; // names as rendered: only changes are saved
-export function renderLabels() {
-  if (!state.lib) return;
+const labelsForm = () => JSON.stringify([...document.querySelectorAll('.labels .rows .row')].map((r) => [...r.querySelectorAll('input')].map((i) => i.value)));
+let labelsShown = null;
+export function renderLabels({ force = false } = {}) {
+  // unsaved typing survives switching tabs (Save sends it against labelsBase)
+  if (!state.lib || (!force && labelsShown !== null && labelsForm() !== labelsShown)) return;
   labelsBase = { folder: {} };
   for (const card of document.querySelectorAll('.labels .card')) {
     const kind = card.dataset.kind;
@@ -165,6 +168,7 @@ export function renderLabels() {
     }
     card.querySelector('.add').onclick = () => rows.append(labelRow(kind, '', ''));
   }
+  labelsShown = labelsForm();
 }
 $('saveLabels').addEventListener('click', async () => {
   const labels = { folder: {} };
@@ -184,6 +188,6 @@ $('saveLabels').addEventListener('click', async () => {
   try {
     await send('saveLabels', { labels, base: labelsBase });
     $('labelsMsg').textContent = 'Saved.'; $('labelsMsg').className = 'small ok-text';
-    await load(); renderLabels();
+    await load(); renderLabels({ force: true });
   } catch (e) { $('labelsMsg').textContent = e.message; $('labelsMsg').className = 'small err-text'; }
 });

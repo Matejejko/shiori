@@ -684,6 +684,34 @@ test('sync notices: a deleted series that came back, progress older than the pin
   assert.deepEqual(surprises(before, after, { restored: false }).map((n) => n.kind), ['progress']);
 });
 
+test('sync notices come from the merge itself: your own restore while a sync runs is not one, the other PC\'s is', async () => {
+  const { surprises, exportBackup } = await import('../src/lib/library.js');
+  const server = fakeDav();
+  const dav = new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch });
+  const dir = 'notices';
+  const pc = new Store(new MemoryArea()), other = new Store(new MemoryArea());
+  const run = async (store) => { const found = []; await syncOnce({ store, dav, dir, onMerge: (l, m) => found.push(...surprises(l, m)) }); return found; };
+  const id = 'Aaaaaaaaa1';
+  let lib = await pc.loadLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'one', name: 'One', cLang: 'en', folder: 1, tags: [], ts: 100, createTs: 100, id });
+  await pc.saveLibrary(lib);
+  await run(pc); await run(other);
+  const backup = exportBackup(await pc.loadLibrary(), () => undefined);
+  lib = await pc.loadLibrary(); deleteEntry(lib, id); await pc.saveLibrary(lib);
+  await run(pc); await run(other);
+  assert.equal((await other.loadLibrary()).entries.has(id), false);
+
+  // restore the backup on this PC just as the sync starts (after the old code took its "before")
+  const stale = await pc.loadLibrary();
+  let restore = async () => { restore = null; await pc.withLock(async () => { const plan = planImport(await pc.loadLibrary(), new Set(), backup, 'replace'); await pc.saveLibrary(plan.lib); }); };
+  for (const k of ['head', 'getText']) { const f = dav[k].bind(dav); dav[k] = async (...a) => { if (restore) await restore(); return f(...a); }; } // its first request
+  assert.deepEqual(await run(pc), []);
+  assert.deepEqual(surprises(stale, await pc.loadLibrary()).map((n) => n.kind), ['restored']); // what 0.4.0 reported
+  assert.deepEqual(await run(pc), []); // pushed now (a change during a sync goes out with the next one)
+  // the other PC did not restore it: there it is a surprise
+  assert.deepEqual((await run(other)).map((n) => [n.kind, n.id]), [['restored', id]]);
+});
+
 test('caught up: the next series is the first of the Unread list (same folder, newest release), not this one', async () => {
   const { nextUp } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();

@@ -101,6 +101,10 @@ two devices before they synced, or imported from a file that has it under anothe
 the rules above into the one with the smaller id, and the other is deleted. Every device does the same, so
 they converge on the same single entry. Importing `xyz` at chapter 22 into a library that has `xyz` at
 chapter 12 therefore gives one `xyz` at chapter 22 (and a correction made after the file's reading still wins).
+One race has no single right answer: you delete a series on one PC while the other PC, not synced yet,
+pinned it again under its own id. If the two pins had already met (synced), the delete covers both; if
+not, the other pin stays, like a pin made after the delete. Which happens depends on who synced first, so
+this part is not order-independent; every PC still ends with the same library, since all go through the server.
 
 **Clocks.** Every decision above compares device timestamps. A device whose clock is more than 10 min off
 the server's (`Date` header) refuses to sync and says so, instead of silently winning or losing every conflict.
