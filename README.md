@@ -128,7 +128,10 @@ Import: choose what the file is — **Shiori backup** (default; also a server sn
 export**; a file of the other kind is refused with a hint. Modes (both show a dry-run summary first; applying re-checks it and asks again if a sync changed
 the library meanwhile):
 
-- **merge**: file entries merge in exactly like a sync. Series you deleted (on any device) are *not* re-added.
+- **merge**: file entries merge in exactly like a sync. Series you deleted (on any device) are *not* re-added
+  from a Shiori backup. A **MangaPin** export gives every series new ids each time it is made, so a series
+  you deleted in Shiori is listed under *Added* in the dry run and would come back: check that list
+  before applying.
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
@@ -247,8 +250,11 @@ names are set on the same page.
 
 Pinning takes the cover from the page you pin. A series without one — MangaPin lost some, and a few image
 servers refuse requests that don't come from their own pages — gets it looked up where the site shows it:
-comix's embedded page data, the asura and ezmanga APIs (`series.cover` / `cover`), and for every other site
-the page's link-preview image (`og:image`). That happens automatically after release checks (a few series
+comix's embedded page data, the asura, ezmanga and vortex APIs, valir's page data (the cover next to the
+series' own address), and for every other site the page's link-preview image (`og:image`), else the image
+the page marks as the series' (MangaThemesia's `itemprop="image"`). A series whose address is on this
+machine or your home network is never looked up, and a cover is never fetched from there (also not
+after a redirect). That happens automatically after release checks (a few series
 per run, a failed site asked again after a week; off when release checks are off), or at once with
 *Find cover* in the series window. *Upload image…* there takes any image file. A new cover syncs like any edit.
 
@@ -263,16 +269,19 @@ sync back. Reading done on the old site on a device that hadn't synced the move 
 
 ## Sites
 
+Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
+valir): a series shows them as new when they are free to read, and *next* never points at a paywall.
+
 | siteId | chapter list (no JavaScript) | notes |
 |---|---|---|
-| comix | **latest chapter only** (embedded page data) | full list API needs a token minted by obfuscated JS; chapter URLs need a per-chapter id → "next" is only set when it is the directly following chapter |
+| comix | **first and latest chapter only** (embedded page data) | full list API needs a token minted by obfuscated JS; chapter URLs need a per-chapter id → "next" is only set when it is the directly following chapter |
 | vortex | JSON API (2 requests) | `vortexmanga.com` → `vortexscans.org` |
 | thunder | chapter links in page | rotating numeric slug prefix is ignored when matching; links use the unprefixed series URL (redirects) |
 | asura | JSON API `api.asurascans.com` | HTML is behind Cloudflare; rotating `-xxxxxxxx` hash ignored when matching; `asuracomic.net` URLs are rebuilt on `asurascans.com` |
 | arena, kingofshojo | chapter links in page | MangaThemesia |
 | rolia | JSON API (needs manga id: `rawId`, else read from the page) | |
 | ezmanga | JSON API `vapi.ezmanga.org` (MangaPin's own endpoint) | site HTML is behind Cloudflare; chapter URL shape unverified |
-| valir | page data (Next.js) | paged series (>1 page) are treated as partial |
+| valir | page data (Next.js), newest first | series over 100 chapters: the newest 100 (treated as partial) |
 | mangareadorg | chapter links in page, else Madara `POST …/ajax/chapters/` | |
 | kagane | — | Cloudflare everywhere; reader URLs carry opaque ids, so chapters can't be tracked from the URL |
 | hostnames (generic) | — | tracked by stored path/url; no release checks |
@@ -313,4 +322,5 @@ test/                    node:test suites, fixtures (incl. saved live site respo
 tools/shiori-to-mangapin.html  Shiori backup / server snapshot -> MangaPin export (one self-contained page,
                          runs offline in any browser, uploads nothing; not part of the extension)
 tools/make-fixture.mjs   synthetic export generator
+tools/pack.sh            zips only the extension (manifest, icons, src) as shiori-<version>.zip
 ```

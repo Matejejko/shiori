@@ -52,13 +52,13 @@ select {
     linear-gradient(-45deg, transparent 45%, var(--ink-2) 45%, var(--ink-2) 60%, transparent 60%);
   background-size: 6px 6px; background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%; background-repeat: no-repeat;
 }
-input[type=checkbox], input[type=radio] { min-height: 0; width: 16px; height: 16px; accent-color: var(--ai); margin: 0; }
+input[type=checkbox], input[type=radio] { min-height: 0; width: 16px; height: 16px; accent-color: var(--ai); margin: 0; flex: none; }
 input[type=file] { border-style: dashed; padding: 6px; height: auto; }
 input[type=file]::file-selector-button {
   margin-right: 10px; min-height: 28px; padding: 0 12px; border-radius: var(--r-ctl);
   border: 1px solid var(--edge); background: transparent; color: var(--ink); font: inherit; cursor: pointer;
 }
-::placeholder { color: var(--ink-2); opacity: .8; }
+::placeholder { color: var(--ink-2); opacity: 1; }
 :focus-visible { outline: 2px solid var(--ai-text); outline-offset: 2px; }
 a { color: var(--ai-text); text-underline-offset: 3px; }
 
@@ -122,7 +122,7 @@ progress::-moz-progress-bar { background: var(--ai); }
 }
 
 /* notices (ui/notices.js): top right, in your accent colour, until you act on them */
-#notices { position: fixed; top: var(--s3); right: var(--s3); z-index: 50; display: flex; flex-direction: column; gap: var(--s2); width: min(360px, calc(100vw - 2 * var(--s3))); }
+#notices { position: fixed; top: var(--s3); right: var(--s3); z-index: 50; display: flex; flex-direction: column; gap: var(--s2); width: min(360px, calc(100vw - 2 * var(--s3))); max-height: calc(100vh - 2 * var(--s3)); overflow-y: auto; }
 #notices:empty { display: none; }
 .notice { display: flex; gap: var(--s2); align-items: flex-start; background: var(--sheet); color: var(--ink); border: 1px solid var(--ai); border-left-width: 4px; border-radius: var(--r-float); padding: var(--s3); box-shadow: var(--shadow-float); }
 .notice strong { color: var(--ai-text); }

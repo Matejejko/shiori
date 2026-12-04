@@ -6,16 +6,18 @@ import { $, confirmBox, state } from './shared.js';
 // ---------------------------------------------------------------------------------------
 // import / export
 
-let fileText = null;
+let fileText = null, runs = 0;
 async function dryRun() {
   const box = clear($('summary'));
+  const run = ++runs; // only the latest dry run may show (a Replace one syncs first and comes back late)
   if (!fileText) return;
   const mode = document.querySelector('input[name=mode]:checked').value;
   const source = document.querySelector('input[name=source]:checked').value;
   box.append(h('p', { class: 'muted', text: 'Analysing…' }));
   let r;
   try { r = await send('importFile', { text: fileText, mode, source, apply: false }); }
-  catch (e) { clear(box).append(h('p', { class: 'err-text', text: 'Cannot import: ' + e.message })); return; }
+  catch (e) { if (run === runs) clear(box).append(h('p', { class: 'err-text', text: 'Cannot import: ' + e.message })); return; }
+  if (run !== runs) return;
   const s = r.summary;
   const names = (list) => h('ul', {}, list.slice(0, 200).map((x) => h('li', { text: `${x.name} (${x.siteId})` })));
   clear(box).append(h('div', { class: 'summary' },
@@ -24,6 +26,8 @@ async function dryRun() {
       ? 'Series not in the file are deleted on all devices; series in the file are kept and merged like sync (newer reading and edits are never rolled back).'
       : 'Series from the file are merged in like sync (newer reading and edits win).' }),
     s.syncWarning ? h('p', { class: 'err-text small', text: s.syncWarning }) : null,
+    // MangaPin makes new ids on every export: a series deleted here is not recognised as deleted
+    mode === 'merge' && s.kind !== 'shiori' && s.kind !== 'snapshot' && s.added.length ? h('p', { class: 'small', text: 'MangaPin gives every series a new id in each export, so a series you deleted in Shiori shows under New and would come back: check that list.' }) : null,
     h('dl', {},
       h('dt', { text: 'In file' }), h('dd', { text: `${s.fileEntries} entries, ${s.fileCovers} covers` }),
       h('dt', { text: 'New' }), h('dd', { text: String(s.added.length) }),

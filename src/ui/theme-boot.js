@@ -7,7 +7,7 @@ try {
   if (/^#[0-9a-f]{6}$/i.test(look.accent || '')) {
     r.style.setProperty('--ai', look.accent);
     r.style.setProperty('--ai-ink', '#ffffff');
-    r.style.setProperty('--ai-soft', `color-mix(in srgb, ${look.accent} 16%, var(--sheet))`);
+    r.style.setProperty('--ai-soft', `color-mix(in srgb, ${look.accent} 12%, var(--sheet))`);
     r.style.setProperty('--ai-text', `light-dark(${look.accent}, color-mix(in srgb, ${look.accent} 50%, var(--ink)))`); // = dom.js accentText
   }
 } catch { /* no storage: follow the system */ }

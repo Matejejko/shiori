@@ -1,4 +1,6 @@
 body { min-height: 100vh; }
+#notices { top: 72px; max-height: calc(100vh - 84px); } /* below the header: Sync now and ☰ stay reachable */
+@media (max-width: 700px) { #notices { top: 112px; max-height: calc(100vh - 124px); } }
 
 /* ---- header ---------------------------------------------------------------------- */
 .top {
@@ -84,7 +86,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .tile .name { min-height: 2.6em; /* always 2 lines tall, so the progress bar sits at the same height on every tile */ font-weight: 600; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .tile .line { display: flex; gap: var(--s2); font-size: 12px; color: var(--ink-2); min-width: 0; }
 .tile .line .site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.tile .line .folder { flex: none; }
+.tile .line .folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile .line .folder::before { content: ""; display: inline-block; width: 1px; height: 10px; margin-right: var(--s2); background: var(--line); vertical-align: -1px; }
 .tile progress { margin-top: 3px; }
 .tile .read { font-size: 12px; color: var(--ink-2); }
@@ -202,7 +204,7 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .labels .rows { display: flex; flex-direction: column; gap: var(--s2); max-height: 60vh; overflow: auto; }
 .labels .rows .row input.key { width: 64px; font-variant-numeric: tabular-nums; }
 .labels .add { align-self: flex-start; }
-button.icon { width: var(--ctl-h); padding: 0; flex: none; }
+.icon { width: var(--ctl-h); padding: 0; flex: none; }
 
 /* confirmation (delete / replace) */
 dialog#confirm {
@@ -304,3 +306,4 @@ fieldset.seg legend { padding: 0; margin-bottom: var(--s1); width: 100%; }
 .swatches input:checked + .swatch { outline: 3px solid var(--ink); outline-offset: 2px; }
 .swatches input:focus-visible + .swatch { outline: 3px solid var(--ai-text); outline-offset: 2px; }
 .section-h { margin: var(--s3) 0 0; font-size: 18px; }
+.move-panel .grow { flex-basis: 16em; } /* a phone: the address gets the full width, the buttons wrap */

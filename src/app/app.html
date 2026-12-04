@@ -82,7 +82,7 @@
       <div class="card stack">
         <h2>Export</h2>
         <p class="muted small">Writes <code>Shiori-DDMMYYYY.json</code>: a Shiori backup of your whole library with covers. Import it here on any device. Going back to MangaPin? Open <code>tools/shiori-to-mangapin.html</code> from the Shiori repository and drop the backup on it.</p>
-        <div><button id="export" type="button">Export backup</button> <span id="exportMsg" class="muted small"></span></div>
+        <div><button id="export" type="button">Export backup</button> <span id="exportMsg" class="muted small" aria-live="polite"></span></div>
       </div>
     </section>
 
@@ -101,7 +101,7 @@
         <div class="row tight">
           <button type="submit">Save</button>
           <button id="test" type="button" class="ghost">Test connection</button>
-          <span id="settingsMsg" class="small"></span>
+          <span id="settingsMsg" class="small" aria-live="polite"></span>
         </div>
       </form>
       <div id="hostAccess" class="card stack" hidden>
@@ -157,7 +157,7 @@
       <div class="labels">
         <div class="card" data-kind="folder"><div class="rows"></div><button type="button" class="ghost add">Add</button></div>
       </div>
-      <div class="row tight"><button id="saveLabels" type="button">Save labels</button><span id="labelsMsg" class="small"></span></div>
+      <div class="row tight"><button id="saveLabels" type="button">Save labels</button><span id="labelsMsg" class="small" aria-live="polite"></span></div>
     </section>
   </main>
 

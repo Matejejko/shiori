@@ -293,6 +293,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     for (let i = 0; i < 50 && !/Read up to ch 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /not pinned.*Read up to ch 23.*Continue ch 24.*Pin/); // the next chapter comes from the page's own links
     assert.equal(await rd.evaluate(() => document.documentElement.textContent.includes('Read up to ch')), false, 'the page cannot read the indicator');
+    assert.equal(await rd.evaluate(() => { const f = window.find('Read up to'); getSelection().removeAllRanges(); return f; }), false, 'nor search it (window.find looks into closed shadow roots)');
     // in the box (closed shadow root: driven through the extension's isolated world)
     const inBox = (fn, ...args) => sw.evaluate(async ([id, src, args]) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: new Function('args', `return (${src})(globalThis.__shioriIndicator, ...args)`), args: [args] }))[0].result, [rdTab, fn.toString(), args]);
     // the next-chapter shortcut goes where Continue would (here: ch 24, from the page's own links)
@@ -523,7 +524,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const inTab = (fn, ...args) => sw.evaluate(async ([id, src, args]) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: new Function('args', `return (${src})(globalThis.__shioriIndicator, ...args)`), args: [args] }))[0].result, [tabId, fn.toString(), args]);
     const until = async (fn, what) => { for (let i = 0; i < 80; i++) { const v = await inTab(fn).catch(() => null); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } throw new Error('box never showed ' + what); };
     // the small tab on the right edge: ribbon and chapter number
-    const r = await until((st) => { const t = st && st.root && st.root.querySelector('.tab'); if (!t) return null; const b = t.getBoundingClientRect(); return { text: t.textContent, x: b.x + b.width / 2, y: b.y + b.height / 2, right: innerWidth - b.right }; }, 'the tab');
+    const r = await until((st) => { const t = st && st.root && st.root.querySelector('.tab'); if (!t) return null; const b = t.getBoundingClientRect(); return { text: st.text(), x: b.x + b.width / 2, y: b.y + b.height / 2, right: innerWidth - b.right }; }, 'the tab');
     assert.equal(r.text, '41');
     assert.ok(r.right < 2, 'on the right edge');
     // the mouse coming near opens it; going away closes it (by distance: no flicker over the edge)
@@ -531,13 +532,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const waitOpen = async (want, what) => { for (let i = 0; i < 40; i++) { if ((await isOpen()) === want) return; await new Promise((res) => setTimeout(res, 50)); } throw new Error(what); };
     await pg.mouse.move(r.x - 300, r.y); await pg.mouse.move(r.x - 30, r.y, { steps: 4 });
     await waitOpen(true, 'opens when the mouse comes near');
-    const opened = await inTab((st) => st.root.querySelector('.box').textContent);
+    const opened = await inTab((st) => st.text());
     assert.match(opened, /^A Portrait of PrideReading · (reading|saved)Chapter 41/); // the series Shiori matched, by name
     // Undo the automatic save (a peek is not a read): back to 40, the chapter waits for Save ch 41
     const pinId = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
     const prog = () => sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)).progress.chap, pinId);
     for (let i = 0; i < 80 && (await prog()) !== 41; i++) await new Promise((res) => setTimeout(res, 100));
-    assert.equal(await until((st) => /Undo/.test(st.root.querySelector('.box')?.textContent || '') || null, 'Undo'), true);
+    assert.equal(await until((st) => /Undo/.test((st.root.querySelector('.box') ? st.text() : '')) || null, 'Undo'), true);
     await inTab((st) => st.click('undo'));
     for (let i = 0; i < 50 && (await prog()) !== 40; i++) await new Promise((res) => setTimeout(res, 100));
     assert.equal(await prog(), 40);
@@ -649,7 +650,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForSelector('#notices .notice');
     assert.match(await app.textContent('#notices'), /Older progress came back.*Test series: now chapter 50.*was ch 2.*Set back to ch 2/);
     const box = await app.$eval('#notices', (n) => { const r = n.getBoundingClientRect(); return { right: innerWidth - r.right, top: r.top }; });
-    assert.ok(box.top < 40 && box.right < 40, 'top right');
+    assert.ok(box.top < 90 && box.right < 40, 'top right, below the header');
     await app.click('#notices .notice button:not(.x)');
     await app.waitForFunction(() => !document.querySelector('#notices .notice'));
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);

@@ -7,7 +7,7 @@ import { normalizeTags, folderChoices } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
-import { makeCover, fetchImage } from './lib/cover.js';
+import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp, pageAction } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
@@ -16,6 +16,9 @@ import { b64ToBytes } from './lib/base64.js';
 import { seriesKey } from './lib/merge.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
+// the token and the library are for Shiori's own pages and this worker, not for code injected into web
+// pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
+api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
 const store = new Store(api.storage.local);
 
 const SYNC_DEBOUNCE_MS = 5000;
@@ -211,7 +214,7 @@ async function showIndicator(tabId, url, again = true) {
       // Undo of the automatic save on this page; after Undo, the chapter waits for Save ch N
       const u = (await undoAll())[tabId];
       if (u && u.url === url && u.id === e.id) {
-        if (u.undone && !(info.read >= u.chap)) info.held = { chap: u.chap, known: u.prev };
+        if (u.undone && !(info.read >= u.chap)) info.held = { chap: u.chap, known: info.latest ?? u.prev };
         else if (!u.undone && info.read === u.chap) info.undo = { chap: u.prev };
       }
       const num = (v) => typeof v === 'number';
@@ -221,7 +224,8 @@ async function showIndicator(tabId, url, again = true) {
       // the newest chapter, read: caught up (and, if you want it, the next series with new chapters)
       // only when a release check has confirmed the newest chapter (else "newest" is just the last one you read)
       const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']);
-      if (saved && num(info.latest) && info.here >= info.latest && !info.go && relchk[e.id] && !relerr[e.id]) {
+      // (a check from before the newest chapter was raised by your own read does not confirm it)
+      if (saved && num(info.latest) && info.here >= info.latest && !info.go && relchk[e.id] >= (e.latest?.ts || 0) && !relerr[e.id]) {
         info.caughtUp = true;
         if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
       }
@@ -444,6 +448,8 @@ async function findCover(id, { ifMissing = false } = {}) {
   if (!e) throw new Error('no such entry');
   const src = coverSource(e);
   if (!src) throw new Error('No page to look for this series on.');
+  // its address comes from a sync or an imported file: never look on this machine or the home network
+  if (privateUrl(src)) throw new Error('This series\' page is on this machine or the home network: no cover lookup there.');
   const img = coverFromResponse(e, await fetchText({ url: src }), src);
   if (!img) throw new Error('The site shows no cover for this series.');
   return setCover(id, await makeCover(await fetchImage(img)), { ifMissing });
@@ -861,8 +867,10 @@ const handlers = {
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== api.runtime.id) return false;
-  // the page indicator (our own injected code, in a web page's tab) may do one thing: pin that tab
-  if (sender.tab && sender.url && !sender.url.startsWith(api.runtime.getURL(''))) {
+  // our own extension pages (popup, library) only when the sender says so; anything else is a web page
+  const ext = typeof sender.url === 'string' && sender.url.startsWith(api.runtime.getURL(''));
+  // the page indicator (our own injected code, in a web page's tab) may only act on that tab's page
+  if (sender.tab && !ext) {
     if (!msg || typeof sender.tab.id !== 'number') return false;
     const tabId = sender.tab.id;
     // …or save the held read on that tab's page (only one Shiori held, for exactly this address)
@@ -919,8 +927,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     ).catch(() => {});
     return true;
   }
-  // everything else: only our own extension pages
-  if (sender.url && !sender.url.startsWith(api.runtime.getURL(''))) return false;
+  // everything else: only our own extension pages (no sender address: refused)
+  if (!ext) return false;
   const h = msg && handlers[msg.type];
   if (!h) return false;
   Promise.resolve().then(() => h(msg)).then(

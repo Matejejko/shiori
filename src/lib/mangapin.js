@@ -78,6 +78,17 @@ function maxNestedTs(e) {
   return m;
 }
 
+const tooDeep = (v, d = 0) => d > 50 || (!!v && typeof v === 'object' && Object.values(v).some((x) => tooDeep(x, d + 1)));
+/**
+ * An entry Shiori can hold at all (crafted files): an object with a string id; siteId, slug and name are
+ * text when present; not nested absurdly deep (that broke every merge, so every sync).
+ */
+export function usableEntry(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.id !== 'string') return false;
+  for (const k of ['siteId', 'slug', 'name']) if (e[k] !== undefined && typeof e[k] !== 'string') return false;
+  return !tooDeep(e);
+}
+
 /** Light validation; returns list of problems (strings). Never mutates. */
 export function validateEntry(e) {
   const p = [];
@@ -112,8 +123,8 @@ export function parseExport(text) {
   let duplicateIds = 0, droppedEntries = 0;
   data.entries.forEach((obj, i) => {
     const errs = validateEntry(obj);
-    for (const e of errs) problems.push(`entry #${i}${obj && obj.name ? ` (${String(obj.name).slice(0, 40)})` : ''}: ${e}`);
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj) || typeof obj.id !== 'string') { droppedEntries++; return; } // unusable without an id
+    for (const e of errs) problems.push(`entry #${i}${obj && typeof obj.name === 'string' ? ` (${obj.name.slice(0, 40)})` : ''}: ${e}`);
+    if (!usableEntry(obj)) { droppedEntries++; return; } // no id, or crafted (see usableEntry)
     if (seen.has(obj.id)) { duplicateIds++; problems.push(`entry #${i}: duplicate id ${obj.id} (will be merged)`); }
     seen.add(obj.id);
     entries.push({ id: obj.id, raw: JSON.stringify(obj), obj });

@@ -54,7 +54,11 @@ export function renderPageIndicator(info) {
   }
   // values can arrive as undefined instead of null (the injection serializes args): treat both as "none"
   const has = (v) => typeof v === 'number' && Number.isFinite(v);
-  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  // text is drawn from an attribute by CSS (::before), not as text nodes: window.find() searches closed
+  // shadow roots, so a page could read your series, folders and next series letter by letter
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.dataset.t = text; return n; };
+  const say = (n, text) => { n.dataset.t = text; };
+  const textOf = (n) => [...n.querySelectorAll('[data-t]')].map((x) => x.dataset.t).join('');
   const ch = (n) => String(n);
   const http = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 
@@ -79,6 +83,7 @@ export function renderPageIndicator(info) {
   const style = el('style');
   style.textContent = `
     :host { all: initial; }
+    [data-t]::before { content: attr(data-t); }
     .box, .tab { color-scheme: ${dark ? 'dark' : 'light'};
       ${dark ? '--bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);'
     : '--bg: #fbf7f1; --ink: #2a2118; --ink2: #6e604f; --line: #e2d6c6; --hover: rgba(42,33,24,.07); --shadow: rgba(42,33,24,.2);'}
@@ -97,7 +102,7 @@ export function renderPageIndicator(info) {
     @keyframes shiori-in { from { opacity: 0; transform: translateY(.3em); } }
     @media (prefers-reduced-motion: reduce) { .anim { animation: none; } }
     .box { ${side}: 1.2em; position: fixed; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .5em .6em; padding: .6em .55em .65em .7em; width: max-content; max-width: min(17em, calc(100vw - 2.4em));
-      border-radius: .9em; max-width: calc(100vw - 2.4em); box-sizing: border-box; }
+      border-radius: .9em; box-sizing: border-box; }
     .tab { ${side}: 0; border-${side}: 0; border-radius: ${side === 'right' ? '.8em 0 0 .8em' : '0 .8em .8em 0'};
       display: flex; flex-direction: column; align-items: center; gap: .35em; padding: .55em .45em; }
     .open-tab { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .3em; position: relative; padding: .1em .2em; border-radius: .4em; }
@@ -144,9 +149,9 @@ export function renderPageIndicator(info) {
   // send to the background; the button says how it went (the box itself is redrawn by the background)
   const ask = (b, msg, busy, failed) => {
     if (orphan()) { clearInterval(st.watch); st.host.remove(); return Promise.resolve(false); } // Shiori was reloaded: reload the page
-    if (!visible()) { b.textContent = 'Hidden by the page'; return Promise.resolve(false); } // shortcut: overlays above the box are not detected
-    b.textContent = busy; b.disabled = true;
-    return chrome.runtime.sendMessage(msg).then((r) => { if (!r || !r.ok) { b.textContent = (r && r.error) || failed; b.disabled = false; } return !!(r && r.ok); }, () => { b.textContent = failed; b.disabled = false; return false; });
+    if (!visible()) { say(b, 'Hidden by the page'); return Promise.resolve(false); } // shortcut: overlays above the box are not detected
+    say(b, busy); b.disabled = true;
+    return chrome.runtime.sendMessage(msg).then((r) => { if (!r || !r.ok) { say(b, (r && r.error) || failed); b.disabled = false; } return !!(r && r.ok); }, () => { say(b, failed); b.disabled = false; return false; });
   };
   const rereading = has(info.here) && has(info.read) && info.here < info.read;
   const held = info.held && has(info.held.chap) ? info.held : null;
@@ -171,22 +176,22 @@ export function renderPageIndicator(info) {
     if (pinned && held) {
       // far past what Shiori knows: not saved until the site's chapter list or you confirm it
       txt.append(el('div', 'lbl', `${f} · not saved`));
-      main.append(`Chapter ${ch(held.chap)}`, el('span', 'of', has(held.known) ? ` · newest known ${ch(held.known)}` : ''));
+      main.append(el('span', '', `Chapter ${ch(held.chap)}`), el('span', 'of', has(held.known) ? ` · newest known ${ch(held.known)}` : ''));
     } else if (pinned && rereading) {
       txt.append(el('div', 'lbl', `${f} · re-reading`));
-      main.append(`Chapter ${ch(info.here)}`, el('span', 'of', ` · read up to ${ch(info.read)}`));
+      main.append(el('span', '', `Chapter ${ch(info.here)}`), el('span', 'of', ` · read up to ${ch(info.read)}`));
     } else if (pinned) {
       // on a chapter page the read is saved once the page has been open a few seconds
       txt.append(el('div', 'lbl', !has(info.here) && !has(info.read) ? f : `${f} · ${!has(info.here) ? 'read up to' : info.caughtUp ? 'caught up ✓' : saved ? 'saved' : 'reading'}`));
       const at = has(info.here) ? info.here : info.read;
-      main.append(has(at) ? `Chapter ${ch(at)}` : 'Not started');
+      main.append(el('span', '', has(at) ? `Chapter ${ch(at)}` : 'Not started'));
       if (has(at) && has(info.latest) && info.latest > at) main.append(el('span', 'of', ` of ${ch(info.latest)}`));
       // on the series page: how many new chapters are out
       const fresh = has(info.read) && has(info.latest) ? Math.floor(info.latest - info.read) : 0; // whole chapters (no "+0.5")
       if (!has(info.here) && fresh >= 1) main.append(el('span', 'new', `+${fresh}`));
     } else {
       txt.append(el('div', 'lbl', 'Shiori · not pinned'));
-      main.append(has(info.read) ? `Read up to ch ${ch(info.read)}` : has(info.here) ? `Chapter ${ch(info.here)}` : 'Not started');
+      main.append(el('span', '', has(info.read) ? `Read up to ch ${ch(info.read)}` : has(info.here) ? `Chapter ${ch(info.here)}` : 'Not started'));
     }
     txt.append(main);
     return txt;
@@ -205,7 +210,7 @@ export function renderPageIndicator(info) {
     const folder = el('select');
     folder.name = 'folder';
     const current = kind === 'pin' ? info.pinFolder : info.folder;
-    for (const [n, name] of folders) { const o = el('option', '', String(name)); o.value = String(n); o.selected = n === current; folder.append(o); }
+    for (const [n, name] of folders) { const o = el('option'); o.textContent = String(name); /* (option text is not searchable) */ o.value = String(n); o.selected = n === current; folder.append(o); }
     const chap = el('input');
     chap.name = 'chap'; chap.type = 'number'; chap.min = '0'; chap.step = 'any';
     const startAt = [info.here, info.read].filter(has);
@@ -232,7 +237,7 @@ export function renderPageIndicator(info) {
         ? { type: 'pinFromPage', url: open.page, name: name.value.trim(), folder: Number(folder.value), chap: changed ? c : undefined }
         : { type: 'editFromPage', url: open.page, folder: folder.value !== folder0 ? Number(folder.value) : undefined, chap: changed ? c : undefined };
       if (await ask(ok, msg, kind === 'pin' ? 'Pinning…' : 'Saving…', kind === 'pin' ? 'Pin failed' : 'Save failed')) {
-        st.form = null; st.sig = null; st.focusNext = 'edit'; ok.textContent = kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'; // the background redraws the box
+        st.form = null; st.sig = null; st.focusNext = 'edit'; say(ok, kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'); // the background redraws the box
       }
     });
     acts.append(cancel, ok);
@@ -302,7 +307,7 @@ export function renderPageIndicator(info) {
     const at = has(info.here) ? info.here : info.read;
     o.append(mark(), el('span', 'num', has(at) ? ch(at) : '–'));
     if (held || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
-    o.setAttribute('aria-label', `Shiori: ${summary().textContent}. Open`);
+    o.setAttribute('aria-label', `Shiori: ${textOf(summary())}. Open`);
     t.append(o);
     if (canContinue) { const g = link('›', 'go', 'next', go.url); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
     return t;
@@ -372,7 +377,7 @@ export function renderPageIndicator(info) {
     st.root.replaceChildren(style, box);
     if (want && !st.form) { const n = st.root.querySelector(`[data-act="${want}"]`); if (n) n.focus(); }
     // for the extension's own tests (this isolated world is invisible to the page)
-    st.text = () => box.textContent;
+    st.text = () => textOf(box);
     st.click = (act) => { const n = st.root.querySelector(`[data-act="${act}"]`); if (n) n.click(); return !!n; };
     st.set = (name, value) => { const n = st.root.querySelector(`[name="${name}"]`); if (n) { n.value = value; } return !!n; };
   }

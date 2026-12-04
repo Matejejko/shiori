@@ -2,7 +2,7 @@
 // Covers are content-addressed files /Shiori/covers/<bytes>-<md5>.webp, uploaded once.
 
 import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels } from './merge.js';
-import { coverKeyToFile, coverFileToKey, parseCoverKey, verifyCover, referencedImgKeys } from './mangapin.js';
+import { coverKeyToFile, coverFileToKey, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
 import { md5 } from './md5.js';
 import { b64ToBytes, bytesToB64 } from './base64.js';
 import { DavError } from './webdav.js';
@@ -62,7 +62,7 @@ export function libFromDoc(d, what = 'library') {
   }
   const entries = new Map(), meta = new Map(), order = [];
   for (const e of d.entries) {
-    if (!e || typeof e.id !== 'string') continue;
+    if (!usableEntry(e)) continue; // crafted: unusable (see usableEntry)
     if (!entries.has(e.id)) order.push(e.id);
     entries.set(e.id, e);
     if (d.meta && d.meta[e.id]) meta.set(e.id, d.meta[e.id]);

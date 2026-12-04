@@ -57,31 +57,37 @@ export function openEditor(id) {
     endTs: f.endTs.value === toDateInput(e.endTs) ? e.endTs : fromDateInput(f.endTs.value),
   });
   const init = { ...readForm(), progress: f.progress.value };
-  const msg = h('span', { class: 'small' });
+  const msg = h('span', { class: 'small', attrs: { role: 'status' } });
   const seriesLink = safeHttpUrl(e.url || urls.series);
+  // the form's edits, sent as Save does (also before a Move, so they are not lost)
+  const saveForm = async () => {
+    const cur = readForm();
+    if (cur.name === '') cur.name = init.name; // an empty name is not a rename
+    const patch = formPatch(e, init, cur);
+    if (Object.keys(patch).length) await send('edit', { id, patch });
+    const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
+    if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
+    if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
+  };
+  const moveBtn = h('button', { type: 'button', text: 'Move', on: { click: async () => {
+    try {
+      await saveForm();
+      const r = await send('move', { id, url: f.moveUrl.value });
+      dlg.close();
+      await load();
+      openEditor(r.id);
+    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+  } } });
+  f.moveUrl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); moveBtn.click(); } }); // not the form's Save
   const movePanel = h('div', { class: 'move-panel', attrs: { hidden: true } },
     h('p', { class: 'small', text: 'Paste this series’ address on the new site (its series or a chapter page). Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
-    h('div', { class: 'row tight' }, f.moveUrl,
-      h('button', { type: 'button', text: 'Move', on: { click: async () => {
-        try {
-          const r = await send('move', { id, url: f.moveUrl.value });
-          dlg.close();
-          await load();
-          openEditor(r.id);
-        } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
-      } } }),
+    h('div', { class: 'row tight' }, f.moveUrl, moveBtn,
       h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; } } })));
   const nextLink = safeHttpUrl(urls.next);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();
     try {
-      const cur = readForm();
-      if (cur.name === '') cur.name = init.name; // an empty name is not a rename
-      const patch = formPatch(e, init, cur);
-      if (Object.keys(patch).length) await send('edit', { id, patch });
-      const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
-      if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
-      if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
+      await saveForm();
       dlg.close();
       await load();
     } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }

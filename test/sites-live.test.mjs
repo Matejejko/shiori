@@ -51,7 +51,7 @@ test('cover fetches refuse more local addresses: trailing dots, one-label names,
   const { fetchImage } = await import('../src/lib/cover.js');
   const asked = [];
   const ok = async (u) => { asked.push(u); return new Response('x', { status: 200 }); };
-  for (const u of ['http://localhost./a', 'http://router.local./a', 'http://intranet/a', 'http://100.64.1.2/a', 'http://100.127.255.1/a']) {
+  for (const u of ['http://localhost./a', 'http://router.local./a', 'http://intranet/a', 'http://100.64.1.2/a', 'http://100.127.255.1/a', 'http://0.1.2.3/a']) {
     await assert.rejects(fetchImage(u, { fetchImpl: ok }), /local or private/, u);
   }
   assert.deepEqual(asked, []);

@@ -750,3 +750,16 @@ test('crafted files: a "constructor" device in reading days does not break sync 
   assert.equal(out.dev['2026-12-01'], 2);
   assert.equal(out.constructor.injected, 1); // kept as an ordinary device name
 });
+
+test('crafted files: entries with a non-text name/site/slug or absurd nesting are left out, the rest imports', async () => {
+  const { libFromDoc } = await import('../src/lib/sync.js');
+  const { parseExport } = await import('../src/lib/mangapin.js');
+  let deep = {}; const root = deep; for (let i = 0; i < 3000; i++) { deep.x = {}; deep = deep.x; }
+  const ok = { id: 'Aaaaaaaaa1', siteId: 'arena', slug: 'a', name: 'A', ts: 1 };
+  const bad = [{ id: 'Bbbbbbbbb2', siteId: 'arena', slug: 'b', name: { toString: 1 }, ts: 1 }, { id: 'Ccccccccc3', siteId: 'arena', slug: 'c', name: 'C', ts: 1, extra: root }];
+  const lib = libFromDoc({ format: 'shiori-library', version: 3, entries: [ok, ...bad] });
+  assert.deepEqual([...lib.entries.keys()], ['Aaaaaaaaa1']);
+  const mp = parseExport(JSON.stringify({ version: 1, entries: [ok, ...bad], imgs: {} }));
+  assert.deepEqual(mp.entries.map((e) => e.id), ['Aaaaaaaaa1']);
+  assert.equal(mp.droppedEntries, 2);
+});

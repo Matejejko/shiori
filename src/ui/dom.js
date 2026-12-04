@@ -13,7 +13,7 @@ export function applyTheme(cfg) {
   const theme = cfg && (cfg.theme === 'light' || cfg.theme === 'dark') ? cfg.theme : '';
   if (theme) r.dataset.theme = theme; else delete r.dataset.theme;
   const ac = accentOf(cfg);
-  const vars = { '--ai': ac, '--ai-ink': ac && '#ffffff', '--ai-soft': ac && `color-mix(in srgb, ${ac} 16%, var(--sheet))`, '--ai-text': ac && accentText(ac) };
+  const vars = { '--ai': ac, '--ai-ink': ac && '#ffffff', '--ai-soft': ac && `color-mix(in srgb, ${ac} 12%, var(--sheet))`, '--ai-text': ac && accentText(ac) };
   for (const [k, v] of Object.entries(vars)) { if (v) r.style.setProperty(k, v); else r.style.removeProperty(k); }
   try { localStorage.setItem('shiori.look', JSON.stringify({ theme, accent: ac })); } catch { /* no cache: a brief system-theme flash */ }
 }
