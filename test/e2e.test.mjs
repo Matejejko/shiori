@@ -542,11 +542,16 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     for (let i = 0; i < 50 && (await prog()) !== 40; i++) await new Promise((res) => setTimeout(res, 100));
     assert.equal(await prog(), 40);
     assert.match(await until((st) => /not saved/.test(st.text()) && st.text(), 'not saved after Undo'), /not savedChapter 41.*Save ch 41/);
+    // a reader changing its own address (?page=2) does not save the chapter you took back
+    await pg.evaluate(() => history.replaceState({}, '', location.pathname + '?page=2'));
+    await new Promise((res) => setTimeout(res, 6000));
+    assert.equal(await prog(), 40, 'an Undone chapter is not saved again by itself');
+    await until((st) => /not saved/.test(st.text()) ? true : null, 'not saved after the address change');
     await inTab((st) => st.click('confirm'));
     for (let i = 0; i < 50 && (await prog()) !== 41; i++) await new Promise((res) => setTimeout(res, 100));
     assert.equal(await prog(), 41, 'Save after Undo puts it back');
     // Esc closes the open box and gives the keys back to the page
-    await until((st) => st.root.querySelector('.box') && !/not saved|Saving/.test(st.text()) ? true : null, 'the saved box');
+    await until((st) => st.text && !/not saved|Saving/.test(st.text()) ? true : null, 'the saved state');
     if (!(await isOpen())) { await pg.mouse.move(r.x - 300, r.y); await pg.mouse.move(r.x - 30, r.y, { steps: 4 }); await waitOpen(true, 'reopen'); }
     await inTab((st) => st.root.querySelector('[data-act=edit]').focus());
     await pg.keyboard.press('Escape');
@@ -636,6 +641,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
 
   await t.test('notices: one stays at the top right until you act; its fix applies', async () => {
     const id = await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order[0]);
+    await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 50, manual: true }), id); // the progress that "came back"
     await sw.evaluate(async (id) => {
       await chrome.storage.local.set({ notices: [{ kind: 'progress', id, name: 'Test series', from: 2, to: 50, nid: 'n1', at: Date.now() }] });
       chrome.runtime.sendMessage({ type: 'notices' }).catch(() => {});

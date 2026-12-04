@@ -49,20 +49,25 @@ export class WebDav {
   async request(method, path, { headers = {}, body, okStatuses } = {}) {
     // one deadline for the whole exchange, body included: a connection that stalls mid-download
     // must not keep the sync waiting forever
-    const signal = AbortSignal.timeout(this.timeoutMs);
     let res;
-    try {
-      res = await this.fetch(this.url(path), {
-        method,
-        headers: { Authorization: this.auth, ...headers },
-        body,
-        credentials: 'omit',
-        cache: 'no-store',
-        redirect: 'follow',
-        signal,
-      });
-    } catch (err) {
-      throw netError(method, path, err);
+    for (let i = 0; ; i++) {
+      const signal = AbortSignal.timeout(this.timeoutMs);
+      try {
+        res = await this.fetch(this.url(path), {
+          method,
+          headers: { Authorization: this.auth, ...headers },
+          body,
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'follow',
+          signal,
+        });
+      } catch (err) {
+        throw netError(method, path, err);
+      }
+      // 425 Too Early: OpenCloud is still processing another device's upload of this file (seconds at most)
+      if (res.status !== 425 || i >= 4) break;
+      await new Promise((r) => setTimeout(r, 250 * 2 ** i));
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
     if (res.status === 401 || res.status === 403) {

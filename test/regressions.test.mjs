@@ -711,3 +711,42 @@ test('reading box main button: next after this chapter (also re-reading), start,
   // a newer chapter on the page than the newest Shiori knew: continue, not done
   assert.equal(pageAction({ here: null, read: 2, latest: 2, nextChap: 3, nextUrl: u(3) }).kind, 'continue');
 });
+
+// ---- 0.4.0 audit ----
+test('tracking: a confirmed far chapter does not become the "newest" (an Undo could never lower it)', async () => {
+  const { trackVisit } = await import('../src/lib/tracker.js');
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'far', name: 'F', progress: { chap: 6, ts: 1 }, latest: { chap: 18, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
+  trackVisit(lib, 'https://arenascan.com/far-chapter-40/', 10, { bumpLatest: false });
+  assert.deepEqual([lib.entries.get('AAAAAAAAAA').progress.chap, lib.entries.get('AAAAAAAAAA').latest.chap], [40, 18]);
+  trackVisit(lib, 'https://arenascan.com/far-chapter-41/', 20); // a normal read past the newest still raises it
+  assert.equal(lib.entries.get('AAAAAAAAAA').latest.chap, 41);
+});
+
+test('tracking: any part of the next chapter is not a far jump (6.2 -> 7.1 / 7.2), the one after is', async () => {
+  const { farRead } = await import('../src/lib/tracker.js');
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'kunmanga.com', slug: '/manga/x', url: 'https://kunmanga.com/manga/x/', name: 'K', progress: { chap: 6.2, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
+  const at = (p) => farRead(lib, `https://kunmanga.com/manga/x/${p}/`);
+  assert.equal(at('chapter-7-1'), null);
+  assert.equal(at('chapter-7-2'), null);
+  assert.equal(at('chapter-8').chap, 8);
+});
+
+test('sync: OpenCloud "425 Too Early" (another device is uploading) is waited out, not an error', async () => {
+  const { WebDav: Dav } = await import('../src/lib/webdav.js');
+  let n = 0;
+  const f = async () => (++n < 3 ? new Response('', { status: 425 }) : new Response('{"a":1}', { status: 200, headers: { etag: '"e"' } }));
+  const dav = new Dav({ url: 'https://dav.test/', user: 'u', token: 't', fetch: f });
+  const r = await dav.getText('Shiori/library.json');
+  assert.equal(r.text, '{"a":1}');
+  assert.equal(n, 3);
+});
+
+test('crafted files: a "constructor" device in reading days does not break sync or reach Object', async () => {
+  const { mergeDays } = await import('../src/lib/merge.js');
+  const out = mergeDays(JSON.parse('{"constructor": {"length": 5, "injected": 1}}'), { dev: { '2026-12-01': 2 } });
+  assert.equal(Object.injected, undefined);
+  assert.equal(out.dev['2026-12-01'], 2);
+  assert.equal(out.constructor.injected, 1); // kept as an ordinary device name
+});

@@ -82,13 +82,13 @@ function seriesRest(path, p) {
  * Called on every tab URL change. Advances progress of a pinned series (forward only) and
  * bumps `latest` if the user reads past it. Mutates `lib`; returns the entry id if changed.
  */
-export function trackVisit(lib, url, now = Date.now()) {
+export function trackVisit(lib, url, now = Date.now(), { bumpLatest = true } = {}) {
   const { entry, match } = locate(lib, url);
   if (!entry || !match || match.kind !== 'chapter' || typeof match.chap !== 'number') return null;
   const changed = setProgress(lib, entry.id, match.chap, { slug: match.generic ? undefined : match.chapSlug, now });
   if (!changed) return null;
   let e = lib.entries.get(entry.id);
-  if (!e.latest || typeof e.latest.chap !== 'number' || e.latest.chap < match.chap) {
+  if (bumpLatest && (!e.latest || typeof e.latest.chap !== 'number' || e.latest.chap < match.chap)) {
     const { slug, id, ...keep } = e.latest || {}; // the old chapter's link fields don't describe this one
     const latest = { ...keep, chap: match.chap, ts: e.progress.ts };
     e = withField(e, 'latest', latest);
@@ -106,7 +106,7 @@ export function farRead(lib, url) {
   const { entry, match } = locate(lib, url);
   if (!entry || !match || match.kind !== 'chapter' || !isNum(match.chap)) return null;
   const known = [entry.progress?.chap, entry.latest?.chap].filter(isNum);
-  if (!known.length || match.chap <= Math.floor(Math.max(...known)) + 1) return null;
+  if (!known.length || match.chap < Math.floor(Math.max(...known)) + 2) return null; // any part of the next chapter (6.2 -> 7.1)
   return { id: entry.id, chap: match.chap, known: Math.max(...known) };
 }
 

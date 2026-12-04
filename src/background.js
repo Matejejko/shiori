@@ -195,7 +195,10 @@ async function showIndicator(tabId, url, again = true) {
     info.pinFolder = got.cfg.releaseFolder;
     if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
     const h = held.get(tabId);
-    if (h && h.url === url && farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known }; // saved meanwhile: no longer held
+    if (h && h.url === url) {
+      if (farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known };
+      else return trackTab(tabId, url); // a later release check found it (or it was saved meanwhile): save it, like the first check would have
+    }
     info.key = pageSeries(got.lib, url); // the box keeps an open form while you stay on this series
     info.boxMode = got.cfg.boxMode;
     info.boxSide = got.cfg.boxSide;
@@ -282,7 +285,8 @@ const dwell = new Map(); // tabId -> timer
 const held = new Map(); // tabId -> {url, id, chap, known}: a read far past what is known, not saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   const url = change.url || (change.status === 'complete' ? tab.url : null);
-  if (!url || !/^https?:/.test(url) || lastSeen.get(tabId) === url) return;
+  if (url && !/^https?:/.test(url)) { lastSeen.delete(tabId); clearTimeout(dwell.get(tabId)); return; } // left the web: coming back is a new visit
+  if (!url || lastSeen.get(tabId) === url) return;
   lastSeen.set(tabId, url);
   clearTimeout(dwell.get(tabId));
   dwell.set(tabId, setTimeout(() => {
@@ -298,17 +302,25 @@ const undoAll = async () => (await api.storage.session.get('undo').catch(() => (
 async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId] = v; else delete all[tabId]; await api.storage.session.set({ undo: all }).catch(() => {}); }
 
 async function trackTab(tabId, url, { confirmed = false } = {}) {
-  let saved = null;
+  let saved = null, keep = null;
+  const u = (await undoAll())[tabId];
   const far = await store.withLock(async () => {
     const lib = await store.loadLibrary();
+    const { entry, match } = locate(lib, url);
+    // still the chapter of this tab's Undo (a reload, an in-page address change): the Undo stays; a chapter
+    // you took back is not read again by that (only Save ch N saves it), and its first save was counted already
+    const same = u && entry?.id === u.id && match?.chap === u.chap;
+    if (same) keep = { ...u, url };
+    const undone = same && u.undone;
+    if (undone && !confirmed) return null;
     const far = confirmed ? null : farRead(lib, url);
     if (far) return far;
-    const prev = locate(lib, url).entry?.progress?.chap;
-    const id = trackVisit(lib, url);
+    const prevP = entry?.progress, prev = prevP?.chap;
+    const id = trackVisit(lib, url, Date.now(), { bumpLatest: !confirmed }); // a chapter only you vouch for is not the site's newest (latest never goes back: an Undo could not take it back)
     if (id) {
-      countRead(lib, await store.deviceId());
+      if (!undone) countRead(lib, await store.deviceId());
       await store.saveLibrary(lib);
-      if (typeof prev === 'number') saved = { url, id, prev, chap: lib.entries.get(id).progress.chap };
+      if (typeof prev === 'number') saved = { url, id, prev, prevSlug: prevP.slug, chap: lib.entries.get(id).progress.chap };
     } else if (!locate(lib, url).entry) {
       // not pinned (yet): remember how far you read, so pinning later starts there
       // known manga sites only: on any other site a "chapter-4" or "ep-12" path is not manga
@@ -322,7 +334,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
     return null;
   });
   if (far) held.set(tabId, { url, ...far }); else if (held.get(tabId)?.url === url) held.delete(tabId);
-  if (saved || (await undoAll())[tabId]) await setUndo(tabId, saved); // a new save replaces (or a page clears) the old undo
+  if (saved || keep || u) await setUndo(tabId, saved || keep); // a new save replaces (or a page clears) the old undo
   await showIndicator(tabId, url);
   if (!far) return;
   // ask the site: if its chapter list has this chapter, the read is real and is saved without a click
@@ -413,11 +425,13 @@ function runReleaseChecks({ ids = null, force = false }) {
 // covers for series that have none (MangaPin lost some; some CDNs refused at pin time)
 
 /** Store a new cover and point the series at it (a normal field edit, so it syncs). */
-function setCover(id, cover) {
+function setCover(id, cover, { ifMissing = false } = {}) {
   return store.withLock(async () => {
-    await store.putCovers([[cover.key, cover.b64]]); // before the entry that uses it (see Store cover cleanup)
     const lib = await store.loadLibrary();
     if (!lib.entries.has(id)) throw new Error('no such entry');
+    // the automatic lookup decided "no cover" before its site fetches: one synced meanwhile (e.g. uploaded on the other PC) wins
+    if (ifMissing && lib.entries.get(id).img) return { key: lib.entries.get(id).img };
+    await store.putCovers([[cover.key, cover.b64]]); // before the entry that uses it (see Store cover cleanup)
     editEntry(lib, id, { img: cover.key });
     await store.saveLibrary(lib);
     return { key: cover.key };
@@ -425,14 +439,14 @@ function setCover(id, cover) {
 }
 
 /** Look the cover up where the site shows it (see adapters.coverSource) and use it. */
-async function findCover(id) {
+async function findCover(id, { ifMissing = false } = {}) {
   const e = (await store.loadLibrary()).entries.get(id);
   if (!e) throw new Error('no such entry');
   const src = coverSource(e);
   if (!src) throw new Error('No page to look for this series on.');
   const img = coverFromResponse(e, await fetchText({ url: src }), src);
   if (!img) throw new Error('The site shows no cover for this series.');
-  return setCover(id, await makeCover(await fetchImage(img)));
+  return setCover(id, await makeCover(await fetchImage(img)), { ifMissing });
 }
 
 const COVER_RETRY_MS = 7 * 86400e3; // a site that had no cover for a series is asked again after a week
@@ -451,7 +465,7 @@ async function fillMissingCovers({ manual = false } = {}) {
   for (const e of todo) {
     coverTry[e.id] = now;
     broadcast({ type: 'covers', done: found, total: todo.length });
-    try { await findCover(e.id); delete coverTry[e.id]; found++; } catch (err) { console.info('[shiori covers]', e.name, err.message); }
+    try { await findCover(e.id, { ifMissing: true }); delete coverTry[e.id]; found++; } catch (err) { console.info('[shiori covers]', e.name, err.message); }
   }
   for (const id of Object.keys(coverTry)) if (!lib.entries.has(id)) delete coverTry[id];
   await api.storage.local.set({ coverTry });
@@ -664,6 +678,8 @@ const handlers = {
     const newId = await store.withLock(async () => {
       const lib = await store.loadLibrary();
       const nid = moveEntry(lib, id, { siteId, slug, url: pageUrl });
+      const r = seenFor(lib.seen, siteId, slug); // read there before moving: like pinning, start there (forward only)
+      if (r) setProgress(lib, nid, r.chap, { slug: r.slug });
       await store.saveLibrary(lib);
       return nid;
     });
@@ -724,6 +740,7 @@ const handlers = {
     if (n && act === 'fix') {
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
+        if (n.kind === 'progress' && lib.entries.get(n.id)?.progress?.chap !== n.to) throw new Error('Progress changed since this notice: set it in the series window.');
         const ok = n.kind === 'restored' ? deleteEntry(lib, n.id) : setProgress(lib, n.id, typeof n.from === 'number' ? n.from : 0, { manual: true });
         if (ok) await store.saveLibrary(lib);
       });
@@ -856,7 +873,10 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await store.withLock(async () => {
           const lib = await store.loadLibrary();
           if (lib.entries.get(u.id)?.progress?.chap !== u.chap) throw new Error('Progress changed meanwhile.');
-          setProgress(lib, u.id, u.prev, { manual: true });
+          // its link too (comix needs it); stamped right after the undone read, not now: reads on your
+          // other PC since then still count
+          const t = lib.entries.get(u.id).progress.ts;
+          setProgress(lib, u.id, u.prev, { manual: true, slug: u.prevSlug, now: typeof t === 'number' ? t + 1 : undefined });
           await store.saveLibrary(lib);
         });
         await setUndo(tabId, { ...u, undone: true }); // the chapter stays: Save ch N puts it back
@@ -867,6 +887,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'confirmRead') {
       (async () => {
         let h = held.get(tabId);
+        if (h && h.url !== sender.tab.url) h = null; // held on a page this tab has left
         const u = (await undoAll())[tabId];
         if (!h && u && u.undone && u.url === sender.tab.url) h = { url: u.url }; // Save after Undo
         // the worker slept since the read was held (the map is gone): the box's page, if it is still this tab's and still far
