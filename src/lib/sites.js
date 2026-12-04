@@ -90,11 +90,11 @@ export const SITES = {
       parse: (e, text, req) => {
         const d = json(text);
         if (req.step === 'post') {
-          const last = d && d.lastChapter;
-          return { ctx: { postId: d && d.post && d.post.id }, chapters: last && typeof last.number === 'number' ? [{ chap: last.number, slug: last.slug }] : [], complete: false };
+          return { ctx: { postId: d && d.post && d.post.id }, chapters: [] }; // its lastChapter may be coin-locked (no flag here)
         }
         const list = (d && d.post && d.post.chapters) || [];
-        return { chapters: list.filter((c) => typeof c.number === 'number').map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: true };
+        // isLocked: coin early access, not out for you yet (as asura's is_premium)
+        return { chapters: list.filter((c) => typeof c.number === 'number' && c.isLocked !== true).map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: true };
       },
     },
   },
@@ -111,11 +111,18 @@ export const SITES = {
     slugKey: stripThemesiaId, slugBase: stripThemesiaId,
     chapterForSlug: themesiaChapterForSlug,
     linkSlug: 'base', // /comics/<title>/ 301-redirects to the current prefixed URL; a stale prefix 404s
-    list: { requests: (e, a) => [{ url: `https://${a.host}/comics/${encodeURIComponent(stripThemesiaId(e.slug))}/` }], complete: true },
+    list: {
+      requests: (e, a) => [{ url: `https://${a.host}/comics/${encodeURIComponent(stripThemesiaId(e.slug))}/` }],
+      // coin-locked chapters: no link in the list, but the "New Chapter" button still points at the newest
+      parse: (e, text, req, ctx, h) => {
+        const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^>]*lockedChapterModal/g)].map((m) => Number(m[1])));
+        return { chapters: h.extractChapterLinks(e, text, req.url).filter((c) => !locked.has(c.chap)), complete: true };
+      },
+    },
   },
   asura: {
     // the API also lists a linked novel's and recommendations' covers: only `series` is this one
-    cover: { url: (e) => `https://api.asurascans.com/api/series/${encodeURIComponent(stripAsuraHash(e.slug))}`, pick: (t) => json(t)?.series?.cover || null },
+    cover: { url: (e) => `https://api.asurascans.com/api/series/${encodeURIComponent(stripAsuraHash(e.slug))}`, pick: (t) => { const d = json(t); return (d?.series || d?.data?.series)?.cover || null; } }, // sometimes wrapped in {data}
     name: 'Asura Scans', host: 'asurascans.com', legacyHosts: ['asuracomic.net', 'asura.gg', 'asuratoon.com'],
     seriesRe: [`^/comics/(?<slug>${SEG})/?$`, `^/series/(?<slug>${SEG})/?$`],
     chapterRe: [`^/comics/(?<slug>${SEG})/chapter/(?<cslug>(?<chap>${NUM_DOT}))/?$`, `^/series/(?<slug>${SEG})/chapter/(?<cslug>(?<chap>${NUM_DOT}))/?$`],
@@ -204,7 +211,7 @@ export const SITES = {
       parse: (e, text) => {
         const d = json(text);
         const list = (d && Array.isArray(d.data) && d.data) || [];
-        return { chapters: list.filter((c) => typeof c.number === 'number').map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: !(d && d.totalPages > 1) };
+        return { chapters: list.filter((c) => typeof c.number === 'number' && c.requiresPurchase !== true).map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: !(d && d.totalPages > 1) }; // paid: not out for you yet
       },
     },
   },
@@ -221,28 +228,32 @@ export const SITES = {
     // Next.js: every chapter is in the RSC flight data ("chapters":[{"number":1,…}]) even when
     // only some are rendered as links; the page may be paged (?page=N, "totalPages").
     list: {
+      requests: (e, a) => [{ url: `https://${a.host}/series/comic/${encodeURIComponent(e.slug)}?sort=desc` }], // newest 100 first
       parse: (e, text, req, ctx, h) => {
         const flat = text.replace(/\\"/g, '"');
         const pages = /"totalPages":(\d+)/.exec(flat);
         const byNum = new Map(h.extractChapterLinks(e, text, req.url).map((c) => [c.chap, c]));
         const start = flat.indexOf('"chapters":[');
+        const locked = new Set(); // coin early access: not out for you yet (as asura's is_premium)
         if (start >= 0) {
           const end = flat.indexOf('"currentPage"', start);
           const body = flat.slice(start, end > start ? end : start + 500000);
           // a chapter's own number directly follows its id (nested objects may carry other "number"s)
-          for (const m of body.matchAll(/\{"id":"[^"]*","number":(\d{1,5}(?:\.\d{1,3})?)/g)) {
+          for (const m of body.matchAll(/\{"id":"[^"]*","number":(\d{1,5}(?:\.\d{1,3})?)(?:[^{}]*?("isLocked":true))?/g)) {
             const chap = Number(m[1]);
+            if (m[2]) locked.add(chap);
             if (!byNum.has(chap)) byNum.set(chap, { chap, slug: m[1] });
           }
         }
-        return { chapters: [...byNum.values()], complete: !(pages && Number(pages[1]) > 1) };
+        return { chapters: [...byNum.values()].filter((c) => !locked.has(c.chap)), complete: !(pages && Number(pages[1]) > 1) };
       },
     },
   },
   mangareadorg: {
     name: 'MangaRead', host: 'www.mangaread.org', mirrors: ['mangaread.org'],
     seriesRe: [`^/manga/(?<slug>${SEG})/?$`],
-    chapterRe: [`^/manga/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>${NUM_DASH})[^/?#]*)/?$`],
+    // a decimal only when nothing follows: "chapter-92-100-seconds" is chapter 92 titled "100 Seconds"
+    chapterRe: [`^/manga/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>\\d{1,5}(?:-\\d{1,3}(?=/?$))?)[^/?#]*)/?$`],
     seriesUrl: '/manga/{slug}/',
     chapterUrl: ['/manga/{slug}/{cslug}/', '/manga/{slug}/chapter-{chap}/'],
     chapSep: '-',

@@ -149,7 +149,7 @@ const ROUTES = {
   'roliascan.com/manga/goblin-corporation/': 'rolia-series.html',
   'roliascan.com/auth/manga-chapters?manga_id=275456&offset=0&limit=500&order=DESC': 'rolia-chapters-api.json',
   'vapi.ezmanga.org/api/v1/series/the-kind-intruder/chapters?page=1&perPage=100&sort=desc': 'ezmanga-chapters-api.json',
-  'valirscans.org/series/comic/became-a-family-with-the-four-duke-brothers': 'valir-series.html',
+  'valirscans.org/series/comic/became-a-family-with-the-four-duke-brothers?sort=desc': 'valir-series.html',
   'www.mangaread.org/manga/a-i-doctor/': 'mangareadorg-series.html',
   'www.mangaread.org/manga/a-i-doctor/ajax/chapters/': 'mangareadorg-ajax-chapters.html',
 };
@@ -165,14 +165,14 @@ function fakeFetch(seen = []) {
 const LISTS = [
   // siteId, slug, expected count, min, max, complete, sample {chap, slug}
   ['comix', '1j7n-not-interested-in-dating', 2, 1, 68, false, { chap: 68, slug: '9866083-chapter-68' }],
-  ['vortex', 'a-space-marine-got-a-status-window', 19, 1, 19, true, { chap: 19, slug: 'chapter-19' }],
+  ['vortex', 'a-space-marine-got-a-status-window', 18, 1, 18, true, { chap: 18, slug: 'chapter-18' }], // 19 is coin-locked
   ['thunder', '0086250808-i-got-the-weakest-class-dragon-tamer', 124, 1, 308, true, { chap: 308, slug: 'i-got-the-weakest-class-dragon-tamer-chapter-308' }],
   ['asura', 'a-wimps-strategy-guide-to-conquer-the-tower-7de80a82', 55, 1, 55, true, { chap: 55, slug: '55' }], // 56 is early access
   ['arena', 'a-portrait-of-pride', 23, 0, 22, true, { chap: 22, slug: 'a-portrait-of-pride-chapter-22' }],
   ['kingofshojo', 'anyone-can-see-its-a-beast', 74, 1, 74, true, { chap: 74, slug: 'anyone-can-see-its-a-beast-chapter-74' }],
   ['rolia', 'goblin-corporation', 23, 1, 23, true, { chap: 23, slug: 'ch23-389521' }],
-  ['ezmanga', 'the-kind-intruder', 77, 0, 76, true, { chap: 76, slug: 'chapter-76' }],
-  ['valir', 'became-a-family-with-the-four-duke-brothers', 49, 1, 49, true, { chap: 49, slug: '49' }],
+  ['ezmanga', 'the-kind-intruder', 76, 0, 75, true, { chap: 75, slug: 'chapter-75' }], // 76 is paid
+  ['valir', 'became-a-family-with-the-four-duke-brothers', 48, 1, 48, true, { chap: 48, slug: '48' }], // 49 is coin-locked
   ['mangareadorg', 'a-i-doctor', 140, 1, 189, true, { chap: 189, slug: 'chapter-189' }],
 ];
 for (const [siteId, slug, n, min, max, complete, sample] of LISTS) {
