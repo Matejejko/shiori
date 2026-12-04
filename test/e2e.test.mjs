@@ -639,6 +639,54 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('reading box on a manga site Shiori has no adapter for (the page is asked), not on a book', async () => {
+    const site = 'https://e2e-anymanga.example';
+    const chapLink = (n) => `<a href="/manga/e2e-any/chapter-${n}">Chapter ${n}</a>`;
+    await ctx.route(`${site}/**`, (r) => {
+      const p = new URL(r.request().url()).pathname;
+      const html = (title, body) => r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>${title} | Any Scans</title><h1>${title}</h1>${body}` });
+      if (p === '/manga/e2e-any') return html('Any Series', [1, 2, 3].map(chapLink).join(''));
+      if (p === '/manga/e2e-paged') return html('Paged Series', [52, 51, 50].map((n) => `<a href="/manga/e2e-paged/chapter-${n}">Chapter ${n}</a>`).join('')); // newest first, more on demand
+      const m = /^\/manga\/e2e-any\/chapter-(\d+)$/.exec(p);
+      if (m) { const n = Number(m[1]); return html(`Any Series Chapter ${n}`, `<a href="/manga/e2e-any">All chapters</a>${n > 1 ? chapLink(n - 1) : ''}${chapLink(n + 1)}`); }
+      return r.fulfill({ status: 404, body: '' });
+    });
+    await ctx.route('https://e2e-book.example/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>The Book</title><a href="/book">Contents</a><a href="/book/chapter-1">1</a><a href="/book/chapter-3">3</a>' }));
+    const pg = await ctx.newPage();
+    const tabOf = (u) => sw.evaluate(async (x) => (await chrome.tabs.query({ url: x }))[0].id, u);
+    const inTab = (tabId, fn) => sw.evaluate(async ([tid, src]) => (await chrome.scripting.executeScript({ target: { tabId: tid }, func: new Function(`return (${src})(globalThis.__shioriIndicator)`) }))[0].result, [tabId, fn.toString()]);
+    const until = async (tabId, fn, what) => { for (let i = 0; i < 80; i++) { const v = await inTab(tabId, fn).catch(() => null); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what); };
+    // a series page: Start at its first chapter
+    await pg.goto(`${site}/manga/e2e-any`);
+    const tabId = await tabOf(`${site}/manga/e2e-any`);
+    assert.equal(await until(tabId, (st) => st && st.host && st.host.isConnected && st.root.querySelector('.go')?.getAttribute('href'), 'a Start button'), `${site}/manga/e2e-any/chapter-1`);
+    // a chapter page: the box, with the next chapter from the page's own links
+    await pg.goto(`${site}/manga/e2e-any/chapter-2`);
+    assert.equal(await until(tabId, (st) => st && st.host && st.host.isConnected && st.root.querySelector('.go')?.getAttribute('href'), 'a box with a next chapter'), `${site}/manga/e2e-any/chapter-3`);
+    // Pin from the box: the series path on that host, starting at this chapter, named from the page
+    if (!(await inTab(tabId, (st) => st.click('pin')))) { await inTab(tabId, (st) => st.click('expand')); await until(tabId, (st) => st.click('pin'), 'a Pin button'); }
+    await until(tabId, (st) => st.root.querySelector('[name=chap]')?.value === '2', 'the pin form, at chapter 2');
+    await inTab(tabId, (st) => st.click('submit'));
+    let e = null;
+    for (let i = 0; i < 50 && !e; i++) { e = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((x) => x.siteId === 'e2e-anymanga.example') || null); if (!e) await new Promise((r) => setTimeout(r, 100)); }
+    assert.deepEqual([e.slug, e.name, e.progress.chap], ['/manga/e2e-any', 'Any Series', 2]);
+    // the series page is recognised too (pinned now: it says where you are)
+    await pg.goto(`${site}/manga/e2e-any`);
+    assert.match(await until(tabId, (st) => st && st.host && st.host.isConnected && /Chapter 2|ch 2/.test(st.text()) && st.text(), 'the series page box'), /Any Series/);
+    await sw.evaluate((id) => self.shiori.handlers.remove({ id }), e.id);
+    // a list that starts later (paged, newest first): the box, but no guessed Start
+    await pg.goto(`${site}/manga/e2e-paged`);
+    await until(tabId, (st) => location.pathname === '/manga/e2e-paged' && st && st.host && st.host.isConnected, 'the box on the paged series');
+    await new Promise((r) => setTimeout(r, 2500)); // past the second look for a next chapter
+    assert.equal(await inTab(tabId, (st) => st.root.querySelector('.go')?.getAttribute('href') ?? null), null);
+    // a book with chapter-N addresses: no box
+    await pg.goto('https://e2e-book.example/book/chapter-2');
+    const book = await tabOf('https://e2e-book.example/book/chapter-2');
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(await inTab(book, (st) => !!(st && st.host && st.host.isConnected)), false, 'no box on a book');
+    await pg.close();
+  });
+
   await t.test('the reading log counted the chapters read in this session', async () => {
     await app.click('#openSettings'); await app.click('#menu button[data-tab=stats]');
     await app.waitForSelector('.wk-col');

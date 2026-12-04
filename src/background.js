@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp, pageAction } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
@@ -164,7 +164,25 @@ function pageLinks() {
   for (const s of document.querySelectorAll('script#initial-data, script#__NEXT_DATA__, script[type="application/json"]')) {
     for (const m of s.textContent.matchAll(/"((?:https?:\/\/|\/)[^"\s\\]{2,300})"/g)) { try { out.add(new URL(m[1], location.href).href); } catch { /* not a URL */ } }
   }
-  return [...out].slice(0, 5000);
+  const meta = (sel) => document.querySelector(sel)?.getAttribute('content') || '';
+  // the words a site uses about itself: on a site Shiori has no adapter for, they tell a manga page from a book
+  const text = [document.title, meta('meta[name="description"]'), meta('meta[property="og:site_name"]')].join(' ').slice(0, 2000);
+  return { links: [...out].slice(0, 5000), text };
+}
+const scanPage = async (tabId) => ((await api.scripting.executeScript({ target: { tabId }, func: pageLinks }))[0] || {}).result || { links: [], text: '' };
+
+/**
+ * What the box shows on this page (tracker pageInfo). On a site Shiori has no adapter for, the page
+ * itself is asked whether it is a manga series or chapter (tracker genericPage); its links come
+ * along for the next chapter. retry: it may still be loading its chapter list.
+ */
+async function boxInfo(tabId, url, lib) {
+  const info = pageInfo(lib, url);
+  if (info) return { info };
+  const tab = await api.tabs.get(tabId).catch(() => null);
+  if (!genericCandidate(url, tab?.title)) return { info: null };
+  const page = await scanPage(tabId);
+  return genericPage(url, page) ? { info: pageInfo(lib, url, { generic: true }), links: page.links } : { info: null, retry: true };
 }
 
 /**
@@ -182,13 +200,14 @@ async function showIndicator(tabId, url, again = true) {
       const cfg = await store.getConfig();
       return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
     });
-    const info = got && pageInfo(got.lib, url);
+    const { info, links, retry } = got ? await boxInfo(tabId, url, got.lib) : {};
     await boxTabsReady;
     if (!info) {
       if (boxTabs.delete(tabId)) { saveBoxTabs(); await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] }); }
+      if (retry && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
       return;
     }
-    await findNext(tabId, url, got.lib, info);
+    await findNext(tabId, url, got.lib, info, links);
     info.theme = got.cfg.theme;
     info.accent = accentOf(got.cfg);
     info.defaultAccent = DEFAULT_ACCENT;
@@ -239,11 +258,10 @@ async function showIndicator(tabId, url, again = true) {
  * The chapter the box's main button goes to, into info.nextChap / nextUrl, and the button itself
  * (info.go, see tracker pageAction). Known from the library, else from the page's own links.
  */
-async function findNext(tabId, url, lib, info) {
+async function findNext(tabId, url, lib, info, links = null) {
   const num = (v) => typeof v === 'number';
   const http = (u) => /^https?:\/\//i.test(u || '');
-  let links = null;
-  const scan = async () => links || (links = ((await api.scripting.executeScript({ target: { tabId }, func: pageLinks }))[0] || {}).result || []);
+  const scan = async () => links || (links = (await scanPage(tabId)).links);
   const use = (t) => { if (t) { info.nextUrl = t.url; info.nextChap = t.chap; } };
   if (num(info.here)) {
     // a chapter page: the chapter after this one, also when you read further before (re-reading ch 8
@@ -258,11 +276,14 @@ async function findNext(tabId, url, lib, info) {
     // not started: the first chapter — linked on the page, else the site's chapter address, else the
     // lowest chapter the page links to
     let t = readTarget(lib, url, await scan(), null);
-    if (!t) {
-      const e = locate(lib, url).entry || seriesOf(url);
-      try { const u = e && !e.generic ? chapterUrl(e, { chap: 1 }) : null; if (http(u)) t = { chap: 1, url: u }; } catch { /* no address pattern */ }
+    const e = locate(lib, url).entry || seriesOf(url);
+    const known = !!(e && getAdapter(e.siteId));
+    if (!t && known) {
+      try { const u = chapterUrl(e, { chap: 1 }); if (http(u)) t = { chap: 1, url: u }; } catch { /* no address pattern */ }
     }
-    use(t || readTarget(lib, url, await scan(), null, { anyGap: true }));
+    // a site Shiori has no adapter for may list only some chapters (manganato: 99 down to 50, more on
+    // demand): its lowest link is no first chapter, so no Start button rather than a wrong one
+    use(t || (known ? readTarget(lib, url, await scan(), null, { anyGap: true }) : null));
   }
   info.go = pageAction(info);
 }
@@ -275,9 +296,9 @@ async function goNext(tab) {
   if (!tab) [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab || !/^https?:/.test(tab.url || '')) return;
   const lib = await store.loadLibrary();
-  const info = pageInfo(lib, tab.url);
+  const { info, links } = await boxInfo(tab.id, tab.url, lib);
   if (!info) return;
-  await findNext(tab.id, tab.url, lib, info);
+  await findNext(tab.id, tab.url, lib, info, links);
   if (info.go && info.go.url) await api.tabs.update(tab.id, { url: info.go.url }); // same as the box's button
 }
 

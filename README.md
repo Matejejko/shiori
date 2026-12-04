@@ -195,6 +195,19 @@ On a series or chapter page of a site Shiori knows (or any page of a series you 
 bottom-right corner (or left: Settings) shows where you are. On "Follow the system" it takes the page's
 light or dark look.
 
+**Other manga sites** get the box too, with Pin, the next chapter and tracking once pinned. Shiori has no
+adapter for them, so it asks the page itself. The box shows only when all of these hold:
+- the address looks like a series (`/manga/title`, `/series/title`, …) or a chapter of one (`…/title/chapter-12`,
+  `…/chapter/12`, `…/title-chapter-12`),
+- the page links to that series' chapters (a chapter page: to its series page or another chapter),
+- and the site calls itself a manga site somewhere: title, description, site name or host name (manga,
+  manhwa, manhua, webtoon, comic, scans, toon). A book or documentation site with chapter-N pages gets no box.
+
+Checked on manganato.gg, kunmanga.online and nyxscans.com (2026-12). Sites whose chapter addresses don't
+name the series or the chapter (mangadot's `/chapter/3355938`) can't be followed from the address and get
+no box. Start points at chapter 1 only when the page links it: these sites often list only the newest
+chapters first (manganato: 99 down to 50), so their lowest link is no first chapter. No release checks there.
+
 The box is small and grows upwards: the series and chapter on top, the buttons underneath. Its text is
 12 px on phones (below 900 px wide) and grows with bigger screens: ~12.6 px on a laptop (1366 wide),
 ~17 px at 1920, ~18 px at 2048 (a 27" monitor at 125% scaling), at most 21 px; the small tab and the
@@ -288,7 +301,7 @@ valir): a series shows them as new when they are free to read, and *next* never 
 | valir | page data (Next.js), newest first | series over 100 chapters: the newest 100 (treated as partial) |
 | mangareadorg | chapter links in page, else Madara `POST …/ajax/chapters/` | |
 | kagane | — | Cloudflare everywhere; reader URLs carry opaque ids, so chapters can't be tracked from the URL |
-| hostnames (generic) | — | tracked by stored path/url; no release checks |
+| hostnames (generic) | — | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); no release checks |
 
 Release checks run for the folder chosen in Settings (default 1), each series at most every 6 h,
 1.5 s apart per host. Sites that answer with a bot challenge are reported per series in the library

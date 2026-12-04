@@ -424,6 +424,37 @@ test('unknown sites: .html chapter pages are chapters; a reader page number is n
   assert.equal(seriesOf('https://read.example/manga/title/chapter-6/').slug, '/manga/title');
 });
 
+test('any manga site: series and chapter pages are recognised from the page; books, home and listing pages are not', async () => {
+  const { genericPage, genericCandidate, pageInfo, readTarget, seriesOf, locate } = await import('../src/lib/tracker.js');
+  const pages = JSON.parse(readFileSync(join(FIXTURES, 'sites/generic-pages.json'), 'utf8')); // manganato, kunmanga, nyxscans (2026-12-04)
+  for (const [k, p] of Object.entries(pages)) assert.equal(genericPage(p.url, p), k !== 'nato-home', k);
+  // a book with chapter-N addresses that link to each other: no manga words, no box
+  const book = { text: 'The Rust Programming Language', links: ['https://doc.example/book/chapter-1', 'https://doc.example/book/chapter-3', 'https://doc.example/book'] };
+  assert.equal(genericPage('https://doc.example/book/chapter-2', book), false);
+  assert.equal(genericPage('https://doc.example/book/chapter-2', { ...book, text: 'Read manga free' }), true);
+  // a listing page: its chapter links belong to other series
+  assert.equal(genericPage('https://www.manganato.gg/manga-list/latest', pages['nato-home']), false);
+  // a series page needs two of its own chapters (one is a "latest" box anywhere)
+  const one = { text: 'Manga', links: ['https://m.example/manga/x/chapter-1'] };
+  assert.equal(genericPage('https://m.example/manga/x', one), false);
+  assert.equal(genericPage('https://m.example/manga/x', { ...one, links: [...one.links, 'https://m.example/manga/x/chapter-2'] }), true);
+  // known sites keep their adapters; the home page is never a series
+  assert.equal(genericPage('https://arenascan.com/manga/x/', { text: 'manga', links: ['https://arenascan.com/x-chapter-1/', 'https://arenascan.com/x-chapter-2/'] }), false);
+  assert.equal(genericCandidate('https://m.example/'), false);
+  assert.equal(genericCandidate('https://m.example/about'), false); // no chapter number, no manga words: the page is not even asked
+  assert.equal(genericCandidate('https://m.example/about', 'Some Scans'), true);
+  assert.equal(genericCandidate('https://m.example/x/chapter-3'), true);
+  // "chapter/N" addresses; a bare chapter id ("/chapter/3355938") is no series
+  assert.deepEqual(seriesOf('https://m.example/comics/abc/chapter/26'), { siteId: 'm.example', slug: '/comics/abc', chap: 26, generic: true });
+  assert.equal(seriesOf('https://m.example/chapter/3355938').slug, '/');
+  const lib = emptyLibrary();
+  assert.equal(pageInfo(lib, pages['nyx-chapter'].url), null); // not without asking the page
+  assert.deepEqual(pageInfo(lib, pages['nyx-chapter'].url, { generic: true }), { state: 'new', read: null, here: 96 });
+  assert.deepEqual(readTarget(lib, pages['nyx-chapter'].url, pages['nyx-chapter'].links, 96), { chap: 97, url: 'https://nyxscans.com/series/accidental-love/chapter-97' });
+  addEntry(lib, { siteId: 'm.example', slug: '/comics/abc', name: 'Abc', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'GenericAb1' });
+  assert.equal(locate(lib, 'https://m.example/comics/abc/chapter/26/').match.chap, 26);
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();

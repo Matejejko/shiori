@@ -4,7 +4,8 @@ import { matchUrl, sameSeries, entrySlug, matchChapterForSeries, slugKey, chapte
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
-const CHAP_IN_PATH = /(?:^|[/_-])(?:chapter|chap|ch|episode|ep)[-_ .]?(\d{1,5}(?:[.-]\d{1,2})?)(?=$|[/?#_.-])/i;
+// "chapter-10-5", "ch_10", "ep10", also "chapter/10" (a slash only after the whole word)
+const CHAP_IN_PATH = /(?:^|[/_-])(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)(\d{1,5}(?:[.-]\d{1,2})?)(?=$|[/?#_.-])/i;
 
 const bareHost = (h) => h.replace(/^www\./, '');
 
@@ -130,7 +131,7 @@ export function nextUp(lib, folder, exceptId) {
 
 // ---- reading before pinning -------------------------------------------------------------
 
-const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:chapter|chap|ch|episode|ep)[-_ .]?\d[^/]*(?:\/\d{1,4})?\/?$/i;
+const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/\d{1,4})?\/?$/i;
 export const SEEN_MAX = 100;
 export const SEEN_TTL = 30 * 86400e3; // forget reads you never pinned after 30 days
 
@@ -144,6 +145,44 @@ export function seriesOf(url) {
   // generic site: like MangaPin's local sites, the slug is the series path on that host
   const slug = u.pathname.replace(GENERIC_CHAPTER_TAIL, '').replace(/\/+$/, '') || '/';
   return { siteId: u.hostname, slug, chap: genericChapter(u.pathname), generic: true };
+}
+
+const MANGA_WORDS = /manga|manhwa|manhua|webtoon|comic|scans?\b|toon/i;
+
+/**
+ * Worth asking the page whether it is a manga series or chapter (genericPage): an address on a site
+ * Shiori has no adapter for, below the home page, that has a chapter number or is on a site that
+ * names itself a manga site (tab title or host name). Cheap: no page access.
+ */
+export function genericCandidate(url, title = '') {
+  const s = seriesOf(url);
+  if (!s || !s.generic || s.slug === '/') return false;
+  return typeof s.chap === 'number' || MANGA_WORDS.test(`${title} ${new URL(url).hostname}`);
+}
+
+/**
+ * Is this page, on a site Shiori has no adapter for, a manga series or chapter page? Its address has
+ * the usual shape (a series path, or the series path + "chapter-N"), and the page backs it up:
+ * - a chapter page links to its series page or to another chapter of the series (prev / next / list),
+ * - a series page links to at least two of its own chapters (not a home or listing page: their
+ *   chapter links belong to other series),
+ * - and the site calls itself a manga site somewhere (title, description, site name, host name), so a
+ *   book or documentation site with chapter-N addresses gets no box.
+ * @param {{links: string[], text: string}} page absolute link URLs and the page's title/description text
+ */
+export function genericPage(url, page) {
+  const s = seriesOf(url);
+  if (!s || !s.generic || s.slug === '/' || !page) return false;
+  if (!MANGA_WORDS.test(`${page.text || ''} ${new URL(url).hostname}`)) return false;
+  let series = 0;
+  const chaps = new Set();
+  for (const l of page.links || []) {
+    const o = seriesOf(l);
+    if (!o || o.siteId !== s.siteId || o.slug !== s.slug) continue;
+    if (typeof o.chap === 'number') chaps.add(o.chap); else series++;
+  }
+  if (typeof s.chap === 'number') { chaps.delete(s.chap); return series > 0 || chaps.size > 0; }
+  return chaps.size >= 2;
 }
 
 export const seenKey = (siteId, slug) => `${siteId}|${slugKey(siteId, slug)}`;
@@ -182,11 +221,12 @@ const freshNext = (e) => (e.next.ts || 0) >= (e.progress?.ts || 0) || e.next.cha
 
 /**
  * What the indicator on a manga page shows, or null where it shows nothing (pages that are not a
- * series or chapter of a known site, and unpinned series on sites Shiori doesn't know).
+ * series or chapter of a known site, and unpinned series on sites Shiori doesn't know, unless
+ * `generic`: the page itself was found to be one, see genericPage).
  *   pinned: { state:'pinned', read, latest, here, nextChap, nextUrl }  — read = chapter you're at
  *   not pinned: { state:'seen'|'new', read, here }                    — from the read-before-pin memory
  */
-export function pageInfo(lib, url) {
+export function pageInfo(lib, url, { generic = false } = {}) {
   const { entry, match } = locate(lib, url);
   const here = match && match.kind === 'chapter' && isNum(match.chap) ? match.chap : null;
   if (entry) {
@@ -202,7 +242,7 @@ export function pageInfo(lib, url) {
     return { state: 'pinned', read, latest: isNum(entry.latest?.chap) ? entry.latest.chap : null, here, nextChap: next ? next.chap : null, nextUrl, lastUrl };
   }
   const s = seriesOf(url);
-  if (!s || s.generic) return null;
+  if (!s || (s.generic && !generic)) return null; // generic: the page was found to be manga (genericPage)
   const seen = seenFor(lib.seen, s.siteId, s.slug);
   if (!seen) return { state: 'new', read: null, here: isNum(s.chap) ? s.chap : null };
   let lastUrl = null;
@@ -225,7 +265,7 @@ export function readTarget(lib, pageUrl, candidates, read, { anyGap = false } = 
     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
     let chap = null;
     if (entry) { const l = locate(lib, u); if (l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
-    else { const s = seriesOf(u); if (s && !s.generic && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
+    else { const s = seriesOf(u); if (s && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
     if (!isNum(chap) || (isNum(read) && chap <= read)) continue;
     if (!best || chap < best.chap) best = { chap, url: u.split('#')[0] };
   }
