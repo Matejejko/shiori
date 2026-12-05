@@ -223,7 +223,8 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   near it and closes when the mouse is well away (Settings: off = on click or tap only); a click or tap
   always opens it, and × keeps it closed until the mouse has been away. It opens by itself when it needs
   you (a chapter not saved, see above). A dot on it means there is something
-  in the box for you. Settings → *Style: Always full* shows the full box instead; these settings are kept
+  in the box for you. After **Pin** or **Save** the box shows the result, then gets small again after
+  4 seconds (later while the mouse is on it or you use it with the keyboard). Settings → *Style: Always full* shows the full box instead; these settings are kept
   per device, so your phone and PC can differ.
 - **The main button:** on a chapter page always **Next ch N**, the chapter after this one, also when you
   re-read (on ch 8 with 14 read: Next ch 9). On a series page **Start reading ch 1** (not started),

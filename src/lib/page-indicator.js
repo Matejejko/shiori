@@ -26,6 +26,7 @@ export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b
  */
 export function renderPageIndicator(info) {
   const st = globalThis.__shioriIndicator || (globalThis.__shioriIndicator = {});
+  const SHRINK_MS = 4000;
   const page = location.href.split('#')[0];
   // a slow render for the page before an in-page navigation must not land on this one
   if (info && typeof info.url === 'string' && info.url.split('#')[0] !== page) return;
@@ -33,7 +34,7 @@ export function renderPageIndicator(info) {
   if (st.form && ((st.form.key || st.form.page) !== (info.key || page) || !st.host || !st.host.isConnected)) st.form = null;
   if (st.form) { st.later = info; return; } // you are filling in the pin/edit form: a refresh must not wipe it
   st.later = null;
-  if (st.page !== page) { st.page = page; st.open = false; st.openBy = null; st.small = false; st.nudged = false; st.armed = true; } // a new page starts closed
+  if (st.page !== page) { st.page = page; st.open = false; st.openBy = null; st.small = false; st.nudged = false; st.armed = true; clearTimeout(st.shrinkT); } // a new page starts closed
   // a site's in-page navigation (to its main page, say) must not leave the box behind, even when
   // the background missed it (it sleeps after ~30 s idle): the box removes itself once the address
   // changes; the background shows a new one where it belongs
@@ -238,6 +239,7 @@ export function renderPageIndicator(info) {
         : { type: 'editFromPage', url: open.page, folder: folder.value !== folder0 ? Number(folder.value) : undefined, chap: changed ? c : undefined };
       if (await ask(ok, msg, kind === 'pin' ? 'Pinning…' : 'Saving…', kind === 'pin' ? 'Pin failed' : 'Save failed')) {
         st.form = null; st.sig = null; st.focusNext = 'edit'; say(ok, kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'); // the background redraws the box
+        clearTimeout(st.shrinkT); st.shrinkT = setTimeout(() => st.shrink && st.shrink(), SHRINK_MS); // then back to the small tab
       }
     });
     acts.append(cancel, ok);
@@ -327,10 +329,19 @@ export function renderPageIndicator(info) {
   // within NEAR px of the tab (Settings can turn this off), closes when it is FAR px away from the open
   // box for a moment. A click or tap toggles; a click outside closes a box opened that way.
   const NEAR = 48, FAR = 90;
+
   function openBox(by) { clearTimeout(st.moveT); st.moveT = 0; st.open = true; st.openBy = by; draw(); }
   function close() { clearTimeout(st.moveT); st.moveT = 0; st.open = false; st.openBy = null; st.armed = false; draw(); } // no re-open until the pointer has been away
   const away = (r) => Math.hypot(Math.max(r.left - st.px, 0, st.px - r.right), Math.max(r.top - st.py, 0, st.py - r.bottom));
   const hover = info.boxHover !== false;
+  // after Pin / Save the box shows the result, then gets small again (not in "always full"); while the
+  // mouse is on it or the keyboard is in it, it waits
+  st.shrink = () => {
+    const shown = st.root.querySelector('.box');
+    if (st.form || info.boxMode === 'full' || !shown) return;
+    if ((typeof st.px === 'number' && away(shown.getBoundingClientRect()) <= NEAR) || (st.root.activeElement && !st.mouse)) { st.shrinkT = setTimeout(() => st.shrink && st.shrink(), 1000); return; }
+    st.small = true; st.mouse = true; close();
+  };
   st.onMove = () => {
     if (st.form || !tabbed() || (held && !st.small) || typeof st.px !== 'number') return;
     const shown = st.root.querySelector('.tab, .box');

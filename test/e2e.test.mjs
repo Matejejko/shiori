@@ -666,9 +666,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // Pin from the box: the series path on that host, starting at this chapter, named from the page
     if (!(await inTab(tabId, (st) => st.click('pin')))) { await inTab(tabId, (st) => st.click('expand')); await until(tabId, (st) => st.click('pin'), 'a Pin button'); }
     await until(tabId, (st) => st.root.querySelector('[name=chap]')?.value === '2', 'the pin form, at chapter 2');
-    await inTab(tabId, (st) => st.click('submit'));
+    // Pin with the mouse: the box shows the result, waits while the mouse is on it, then gets small again
+    const [px, py] = await inTab(tabId, (st) => { const r = st.root.querySelector('[data-act=submit]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await pg.mouse.click(px, py);
     let e = null;
     for (let i = 0; i < 50 && !e; i++) { e = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((x) => x.siteId === 'e2e-anymanga.example') || null); if (!e) await new Promise((r) => setTimeout(r, 100)); }
+    await new Promise((r) => setTimeout(r, 4600));
+    assert.equal(await inTab(tabId, (st) => !!st.root.querySelector('.box') && !st.root.querySelector('.tab')), true, 'still open while the mouse is on it');
+    await pg.mouse.move(5, 5);
+    await until(tabId, (st) => !!st.root.querySelector('.tab') && !st.root.querySelector('.box'), 'small again once the mouse left');
     assert.deepEqual([e.slug, e.name, e.progress.chap, e.url], ['/manga/e2e-any', 'Any Series', 2, `${site}/manga/e2e-any`]); // the address as the site writes it
     // the series page is recognised too (pinned now: it says where you are)
     await pg.goto(`${site}/manga/e2e-any`);
