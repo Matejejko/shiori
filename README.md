@@ -227,7 +227,9 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   4 seconds (later while the mouse is on it or you use it with the keyboard). Settings → *Style: Always full* shows the full box instead; these settings are kept
   per device, so your phone and PC can differ.
 - **The main button:** on a chapter page always **Next ch N**, the chapter after this one, also when you
-  re-read (on ch 8 with 14 read: Next ch 9). On a series page **Start reading ch 1** (not started),
+  re-read (on ch 8 with 14 read: Next ch 9). Sites with several groups' uploads of one series (comix) know
+  only the same group's next chapter on a chapter page: where that group stops, Next comes from the series
+  page's list (every group), as long as you opened that series page in this browser session. On a series page **Start reading ch 1** (not started),
   **Continue ch 23** (the chapter after the one you reached), **Continue from ch 22** (no next chapter
   known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the
   newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place.

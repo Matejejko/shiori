@@ -693,6 +693,41 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('reading box on comix: the next chapter from another group when this one stops (from the series page list)', async () => {
+    const slug = 'zz9x-e2e-groups', base = `https://comix.to/title/${slug}`;
+    await ctx.route('https://comix.to/**', (r) => {
+      const p = new URL(r.request().url()).pathname;
+      const html = (body) => r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>Groups</title>${body}` });
+      if (p === `/title/${slug}`) return html([['111', 1], ['222', 2], ['333', 3]].map(([cid, n]) => `<a href="/title/${slug}/${cid}-chapter-${n}">Ch.${n}</a>`).join('')); // group A: 1, 2; group B: 3
+      if (p === `/title/${slug}/222-chapter-2`) return html('<script id="syncData" type="application/json">{"next_chapter_url":""}</script><button disabled>Next</button>'); // the end of group A's run, as comix shows it
+      return r.fallback();
+    });
+    const id = 'GroupsE2e1';
+    await sw.evaluate(async ([id, slug]) => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const now = Date.now();
+      lib.entries.set(id, { siteId: 'comix', slug, name: 'Groups', progress: { chap: 1, ts: now }, latest: { chap: 3, ts: now }, cLang: 'en', folder: 1, tags: [], ts: now, createTs: now - 1, id });
+      lib.meta.set(id, { r: now }); lib.order.push(id);
+      await self.shiori.store.saveLibrary(lib);
+    }), [id, slug]);
+    const pg = await ctx.newPage();
+    const inTab = (tabId, fn) => sw.evaluate(async ([tid, src]) => (await chrome.scripting.executeScript({ target: { tabId: tid }, func: new Function(`return (${src})(globalThis.__shioriIndicator)`) }))[0].result, [tabId, fn.toString()]);
+    const until = async (tabId, fn, what) => { for (let i = 0; i < 80; i++) { const v = await inTab(tabId, fn).catch(() => null); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what); };
+    // straight to the chapter: neither the page nor Shiori knows a next chapter
+    await pg.goto(`${base}/222-chapter-2`);
+    const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, `${base}/222-chapter-2`);
+    await until(tabId, (st) => st && st.host && st.host.isConnected, 'the box');
+    await new Promise((r) => setTimeout(r, 2500)); // past its second look
+    assert.equal(await inTab(tabId, (st) => st.root.querySelector('.go')?.getAttribute('href') ?? null), null);
+    // once the series page listed every group's chapters: Next goes to the other group's ch 3
+    await pg.goto(base);
+    await until(tabId, (st) => location.pathname === '/title/zz9x-e2e-groups' && st && st.host && st.host.isConnected, 'the series page box'); // (runs in the page: no test variables)
+    await pg.goto(`${base}/222-chapter-2`);
+    assert.equal(await until(tabId, (st) => location.pathname.endsWith('222-chapter-2') && st && st.host && st.host.isConnected && st.root.querySelector('.go')?.getAttribute('href'), 'Next from the series page list'), `${base}/333-chapter-3`);
+    await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), id);
+    await pg.close();
+  });
+
   await t.test('the reading log counted the chapters read in this session', async () => {
     await app.click('#openSettings'); await app.click('#menu button[data-tab=stats]');
     await app.waitForSelector('.wk-col');

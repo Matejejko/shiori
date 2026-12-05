@@ -254,9 +254,26 @@ async function showIndicator(tabId, url, again = true) {
     if (!info.go && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
+// The chapters a pinned series' page lists (every group's uploads), for this browser session. A chapter
+// page may know only its own group's next chapter (comix: none at the end of one group's run, even when
+// another group has it); the box takes it from this list then. The newest LISTED_MAX series are kept.
+const LISTED_MAX = 30;
+const listedAll = async () => (await api.storage.session.get('listed').catch(() => ({}))).listed || {};
+async function rememberListed(lib, url, links) {
+  const { entry } = locate(lib, url);
+  if (!entry) return;
+  const mine = links.filter((u) => { const l = locate(lib, u); return l.entry === entry && l.match?.kind === 'chapter' && typeof l.match.chap === 'number'; });
+  if (!mine.length) return;
+  const all = await listedAll();
+  delete all[entry.id]; all[entry.id] = mine.slice(0, 3000);
+  for (const id of Object.keys(all).slice(0, -LISTED_MAX)) delete all[id];
+  await api.storage.session.set({ listed: all }).catch(() => {});
+}
+
 /**
  * The chapter the box's main button goes to, into info.nextChap / nextUrl, and the button itself
- * (info.go, see tracker pageAction). Known from the library, else from the page's own links.
+ * (info.go, see tracker pageAction). Known from the library, else from the page's own links, else
+ * (another group's upload) from the series page's list.
  */
 async function findNext(tabId, url, lib, info, links = null) {
   const num = (v) => typeof v === 'number';
@@ -269,6 +286,7 @@ async function findNext(tabId, url, lib, info, links = null) {
     if (!(info.read === info.here && num(info.nextChap) && info.nextChap > info.here && http(info.nextUrl))) {
       info.nextUrl = null; info.nextChap = null;
       use(readTarget(lib, url, await scan(), info.here));
+      if (!info.nextUrl && info.state === 'pinned') use(readTarget(lib, url, (await listedAll())[locate(lib, url).entry?.id] || [], info.here));
     }
   } else if (num(info.read)) {
     if (!http(info.nextUrl)) use(readTarget(lib, url, await scan(), info.read));
@@ -285,6 +303,7 @@ async function findNext(tabId, url, lib, info, links = null) {
     // demand): its lowest link is no first chapter, so no Start button rather than a wrong one
     use(t || (known ? readTarget(lib, url, await scan(), null, { anyGap: true }) : null));
   }
+  if (!num(info.here) && info.state === 'pinned') await rememberListed(lib, url, await scan());
   info.go = pageAction(info);
 }
 
