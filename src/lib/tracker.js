@@ -250,6 +250,22 @@ export function pageInfo(lib, url, { generic = false } = {}) {
   return { state: 'seen', read: seen.chap, here: isNum(s.chap) ? s.chap : null, ...(lastUrl && /^https?:\/\//i.test(lastUrl) ? { lastUrl } : {}) };
 }
 
+/** The chapters of this page's series (pinned or not) among `candidates` (absolute URLs): [{chap, url}]. */
+export function seriesChapters(lib, pageUrl, candidates) {
+  const { entry } = locate(lib, pageUrl);
+  const page = entry ? null : seriesOf(pageUrl);
+  const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
+  const out = [];
+  for (const u of candidates) {
+    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
+    let chap = null;
+    if (entry) { const l = locate(lib, u); if (l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
+    else if (key) { const s = seriesOf(u); if (s && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
+    if (isNum(chap)) out.push({ chap, url: u.split('#')[0] });
+  }
+  return out;
+}
+
 /**
  * The chapter to read next, from the links on the series' own page (they know addresses Shiori may
  * not): the first chapter after the one you're at, or the first chapter if you haven't started.
@@ -257,17 +273,10 @@ export function pageInfo(lib, url, { generic = false } = {}) {
  * @returns {{chap:number, url:string} | null}
  */
 export function readTarget(lib, pageUrl, candidates, read, { anyGap = false } = {}) {
-  const { entry } = locate(lib, pageUrl);
-  const page = entry ? null : seriesOf(pageUrl);
-  const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
   let best = null;
-  for (const u of candidates) {
-    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
-    let chap = null;
-    if (entry) { const l = locate(lib, u); if (l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
-    else { const s = seriesOf(u); if (s && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
-    if (!isNum(chap) || (isNum(read) && chap <= read)) continue;
-    if (!best || chap < best.chap) best = { chap, url: u.split('#')[0] };
+  for (const c of seriesChapters(lib, pageUrl, candidates)) {
+    if (isNum(read) && c.chap <= read) continue;
+    if (!best || c.chap < best.chap) best = c;
   }
   // pages often link only the first and newest chapters (comix readers: 1 and 123): a link is only
   // "next" when it is at most one chapter on; a real gap gets no button rather than a wrong one
@@ -280,13 +289,18 @@ export function readTarget(lib, pageUrl, candidates, read, { anyGap = false } = 
  * - a chapter page: always the chapter after this one ("next"), also when you read further before;
  * - a series page: "start" (not started), "continue" (the chapter after the one you reached), "done"
  *   (you read the newest chapter Shiori knows), else "resume" (back to the last chapter you read).
- * @returns {{kind:'next'|'start'|'continue'|'resume'|'done', chap:number, url?:string} | null}
+ *   On a chapter page with no next chapter address but newer chapters (another group's): "list", the series page.
+ * @returns {{kind:'next'|'list'|'start'|'continue'|'resume'|'done', chap:number, url?:string} | null}
  */
 export function pageAction(info) {
   if (!info) return null;
   const http = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
   const next = isNum(info.nextChap) && http(info.nextUrl) ? { chap: info.nextChap, url: info.nextUrl } : null;
-  if (isNum(info.here)) return next && next.chap > info.here ? { kind: 'next', ...next } : null;
+  if (isNum(info.here)) {
+    if (next && next.chap > info.here) return { kind: 'next', ...next };
+    // newer chapters exist, but not from this chapter's group, and their address is unknown: the series page lists them
+    return http(info.listUrl) ? { kind: 'list', chap: info.here, url: info.listUrl } : null;
+  }
   if (!isNum(info.read)) return next ? { kind: 'start', ...next } : null;
   if (next && next.chap > info.read) return { kind: 'continue', ...next };
   if (isNum(info.latest) && info.read >= info.latest) return { kind: 'done', chap: info.read };
