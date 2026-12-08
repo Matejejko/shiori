@@ -3,6 +3,7 @@
 import { withField } from './mangapin.js';
 import { getAdapter, listRequest, extractChapters, urlsIn } from './adapters.js';
 import { locate } from './tracker.js';
+import { privateUrl } from './cover.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
 
@@ -57,9 +58,11 @@ function genericSeriesPage(e) {
   // MangaPin's own reader (my.mangapin.com/read/…) draws everything by script: no chapter links to find
   if (getAdapter(e.siteId) || /^(www\.)?my\.mangapin\.com$/i.test(String(e.siteId))) return null;
   const s = String(e.slug ?? '');
-  if (/^https?:\/\//i.test(s)) return s;
-  if (s.startsWith('/') && s !== '/' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(e.siteId))) return `https://${e.siteId}${s}`;
-  return typeof e.url === 'string' && /^https?:\/\//i.test(e.url) ? e.url : null;
+  const url = /^https?:\/\//i.test(s) ? s
+    : s.startsWith('/') && s !== '/' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(e.siteId)) ? `https://${e.siteId}${s}`
+      : typeof e.url === 'string' && /^https?:\/\//i.test(e.url) ? e.url : null;
+  // the address comes from a sync or an imported file: never this machine or the home network (as covers)
+  return url && !privateUrl(url) ? url : null;
 }
 
 /** Whether release checks can look this series up: a known site with a chapter list, or any site's series page. */

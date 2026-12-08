@@ -482,6 +482,25 @@ test('release checks on any site: its series page as the site writes it, this se
   assert.equal(canCheck(mk('some.site', 'no-path', 1)), false); // nothing to fetch
 });
 
+test('release checks on any site never ask this machine or the home network (the address comes from a file or a sync)', async () => {
+  const { fetchChapters, canCheck } = await import('../src/lib/releases.js');
+  const { privateUrl } = await import('../src/lib/cover.js');
+  const crafted = [
+    { siteId: 'router.lan', slug: 'http://192.168.0.1/cgi-bin/reboot' },
+    { siteId: 'nas.local', slug: '/admin/delete' },
+    { siteId: 'fritz.box', slug: '/x' },
+    { siteId: 'some.site', slug: 'no-path', url: 'http://10.0.0.5/x' },
+  ];
+  for (const e of crafted) {
+    assert.equal(canCheck({ ...e, folder: 1 }), false, e.siteId);
+    let asked = null;
+    await assert.rejects(fetchChapters({ ...e, id: 'Xxxxxxxxx1' }, async (r) => { asked = r.url; return ''; }), /not supported/);
+    assert.equal(asked, null, e.siteId);
+  }
+  assert.equal(privateUrl('https://fritz.box/'), true);
+  assert.equal(canCheck({ siteId: 'nyxscans.com', slug: '/series/x' }), true); // a real site still is
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();

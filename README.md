@@ -211,7 +211,8 @@ chapters first (manganato: 99 down to 50), so their lowest link is no first chap
 Release checks work there too: Shiori fetches the series page and reads this series' chapter links from
 it. That gives the newest chapter; the next one only when the page links it (a page drawn by script, or
 one listing only some chapters, may not). A page that shows no chapter list at all says *check failed*.
-MangaPin's own reader (`my.mangapin.com`) is never checked: its pages have no chapter links.
+MangaPin's own reader (`my.mangapin.com`) is never checked: its pages have no chapter links. Nor is an address
+on this machine or your home network (a series' address comes from a file or a sync, like covers below).
 
 The box is small and grows upwards: the series and chapter on top, the buttons underneath. Its text is
 12 px on phones (below 900 px wide) and grows with bigger screens: ~12.6 px on a laptop (1366 wide),
