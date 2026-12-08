@@ -301,6 +301,9 @@ async function findNext(tabId, url, lib, info, links = null) {
     }
   } else if (num(info.read)) {
     if (!http(info.nextUrl)) use(readTarget(lib, url, await scan(), info.read));
+    // the newest chapter this page lists (or lists seen earlier): read that far = newest read, also unpinned
+    const listed = seriesChapters(lib, url, [...(await scan()), ...((await listedAll())[listedKey(url)] || [])]).map((c) => c.chap);
+    if (listed.length) info.listedNewest = Math.max(...listed);
   } else if (!http(info.nextUrl)) {
     // not started: the first chapter — linked on the page, else the site's chapter address, else the
     // lowest chapter the page links to

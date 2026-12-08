@@ -796,6 +796,10 @@ test('reading box main button: next after this chapter (also re-reading), start,
   assert.deepEqual(pageAction({ here: null, read: 22, latest: 68, nextChap: null, nextUrl: null, lastUrl: u(22) }), { kind: 'resume', chap: 22, url: u(22) });
   // a newer chapter on the page than the newest Shiori knew: continue, not done
   assert.equal(pageAction({ here: null, read: 2, latest: 2, nextChap: 3, nextUrl: u(3) }).kind, 'continue');
+  // not pinned (no release checks, no latest): read up to the newest chapter the page lists = newest read
+  assert.deepEqual(pageAction({ here: null, read: 102, listedNewest: 102, nextChap: null, nextUrl: null, lastUrl: u(102) }), { kind: 'done', chap: 102 });
+  assert.equal(pageAction({ here: null, read: 95, listedNewest: 102, nextChap: null, nextUrl: null, lastUrl: u(95) }).kind, 'resume');
+  assert.equal(pageAction({ here: null, read: 102, latest: 104, listedNewest: 102, lastUrl: u(102) }).kind, 'resume'); // a check knows a newer one
 });
 
 // ---- 0.4.0 audit ----

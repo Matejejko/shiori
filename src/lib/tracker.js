@@ -303,6 +303,9 @@ export function pageAction(info) {
   }
   if (!isNum(info.read)) return next ? { kind: 'start', ...next } : null;
   if (next && next.chap > info.read) return { kind: 'continue', ...next };
-  if (isNum(info.latest) && info.read >= info.latest) return { kind: 'done', chap: info.read };
+  // the newest chapter Shiori knows: from release checks (pinned) or the newest the series' page lists
+  // (an unpinned series has no release checks: read to the end, it is still "newest read")
+  const newest = Math.max(isNum(info.latest) ? info.latest : -Infinity, isNum(info.listedNewest) ? info.listedNewest : -Infinity);
+  if (newest > -Infinity && info.read >= newest) return { kind: 'done', chap: info.read };
   return http(info.lastUrl) ? { kind: 'resume', chap: info.read, url: info.lastUrl } : null;
 }
