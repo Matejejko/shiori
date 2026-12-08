@@ -272,9 +272,14 @@ export function seriesChapters(lib, pageUrl, candidates) {
  * @param {string[]} candidates absolute URLs found on the page
  * @returns {{chap:number, url:string} | null}
  */
-export function readTarget(lib, pageUrl, candidates, read, { anyGap = false } = {}) {
+export function readTarget(lib, pageUrl, candidates, read, opts) {
+  return nextOf(seriesChapters(lib, pageUrl, candidates), read, opts);
+}
+
+/** The same, from a series' chapters already found ([{chap, url}], see seriesChapters). */
+export function nextOf(chapters, read, { anyGap = false } = {}) {
   let best = null;
-  for (const c of seriesChapters(lib, pageUrl, candidates)) {
+  for (const c of chapters) {
     if (isNum(read) && c.chap <= read) continue;
     if (!best || c.chap < best.chap) best = c;
   }

@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
@@ -261,19 +261,20 @@ async function showIndicator(tabId, url, again = true) {
     if ((!info.go || info.go.kind === 'list') && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
-// Chapter addresses the box saw on a series' pages (every group's uploads, every list page you opened),
-// pinned or not, for this browser session. A chapter page may know only its own group's next chapter
-// (comix: none at the end of one group's run, even when another group has it); Next comes from here
-// then. The newest LISTED_MAX series are kept.
+// Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
+// opened), pinned or not, for this browser session. A chapter page may know only its own group's next
+// chapter (comix: none at the end of one group's run, even when another group has it); Next comes from
+// here then. The newest LISTED_MAX series are kept.
 const LISTED_MAX = 30;
 const listedAll = async () => (await api.storage.session.get('listed').catch(() => ({}))).listed || {};
 const listedKey = (url) => { const s = seriesOf(url); return s && s.slug !== '/' ? seriesKey(s) : null; }; // the same before and after pinning
-async function rememberListed(lib, url, links) {
-  const key = listedKey(url);
-  const mine = key ? seriesChapters(lib, url, links).map((c) => c.url) : [];
-  if (!mine.length) return;
+/** Add this page's chapters of the series to what is remembered (`had`); no write when nothing is new. */
+async function rememberListed(key, mine, had) {
+  const known = new Set(had.map((c) => c.url));
+  const add = [...new Map(mine.filter((c) => !known.has(c.url)).map((c) => [c.url, c])).values()];
+  if (!key || !add.length) return;
   const all = await listedAll();
-  const merged = [...new Set([...mine, ...(all[key] || [])])].slice(0, 3000);
+  const merged = [...add, ...(Array.isArray(all[key]) ? all[key] : [])].slice(0, 3000);
   delete all[key]; all[key] = merged;
   for (const k of Object.keys(all).slice(0, -LISTED_MAX)) delete all[k];
   await api.storage.session.set({ listed: all }).catch(() => {});
@@ -294,29 +295,33 @@ async function findNext(tabId, url, lib, info, page = null) {
   const num = (v) => typeof v === 'number';
   const http = (u) => /^https?:\/\//i.test(u || '');
   const scan = async () => (page || (page = await scanPage(tabId))).links;
+  // this series' chapters among the page's links, worked out once: each link is checked against the library
+  let found = null;
+  const mine = async () => found || (found = seriesChapters(lib, url, await scan()));
+  const key = listedKey(url);
+  const listed = key ? ((await listedAll())[key] || []).filter((c) => c && num(c.chap) && http(c.url)) : [];
   const use = (t) => { if (t) { info.nextUrl = t.url; info.nextChap = t.chap; } };
   if (num(info.here)) {
     // a chapter page: the chapter after this one, also when you read further before (re-reading ch 8
     // of 14 gives ch 9). The stored next chapter is the one after your progress: only if you are there
     if (!(info.read === info.here && num(info.nextChap) && info.nextChap > info.here && http(info.nextUrl))) {
       info.nextUrl = null; info.nextChap = null;
-      use(readTarget(lib, url, await scan(), info.here));
-      const seen = (await listedAll())[listedKey(url)] || [];
-      if (!info.nextUrl) use(readTarget(lib, url, seen, info.here));
+      use(nextOf(await mine(), info.here));
+      if (!info.nextUrl) use(nextOf(listed, info.here));
       // the page's own next chapter, also across a skipped number (63 -> 65: there is no 64)
       if (!info.nextUrl && page.next) use(readTarget(lib, url, [page.next], info.here, { anyGap: true }));
       // no address for it, but newer chapters exist (another group's): the box points to the series page
-      if (!info.nextUrl && (info.latest > info.here || seriesChapters(lib, url, [...(await scan()), ...seen]).some((c) => c.chap > info.here))) info.listUrl = seriesPageOf(lib, url);
+      if (!info.nextUrl && (info.latest > info.here || [...(await mine()), ...listed].some((c) => c.chap > info.here))) info.listUrl = seriesPageOf(lib, url);
     }
   } else if (num(info.read)) {
-    if (!http(info.nextUrl)) use(readTarget(lib, url, await scan(), info.read));
+    if (!http(info.nextUrl)) use(nextOf(await mine(), info.read));
     // the newest chapter this page lists (or lists seen earlier): read that far = newest read, also unpinned
-    const listed = seriesChapters(lib, url, [...(await scan()), ...((await listedAll())[listedKey(url)] || [])]).map((c) => c.chap);
-    if (listed.length) info.listedNewest = Math.max(...listed);
+    const chaps = [...(await mine()), ...listed].map((c) => c.chap);
+    if (chaps.length) info.listedNewest = Math.max(...chaps);
   } else if (!http(info.nextUrl)) {
     // not started: the first chapter — linked on the page, else the site's chapter address, else the
     // lowest chapter the page links to
-    let t = readTarget(lib, url, await scan(), null);
+    let t = nextOf(await mine(), null);
     const e = locate(lib, url).entry || seriesOf(url);
     const known = !!(e && getAdapter(e.siteId));
     if (!t && known) {
@@ -324,9 +329,9 @@ async function findNext(tabId, url, lib, info, page = null) {
     }
     // a site Shiori has no adapter for may list only some chapters (manganato: 99 down to 50, more on
     // demand): its lowest link is no first chapter, so no Start button rather than a wrong one
-    use(t || (known ? readTarget(lib, url, await scan(), null, { anyGap: true }) : null));
+    use(t || (known ? nextOf(await mine(), null, { anyGap: true }) : null));
   }
-  await rememberListed(lib, url, await scan());
+  await rememberListed(key, await mine(), listed);
   info.go = pageAction(info);
 }
 
