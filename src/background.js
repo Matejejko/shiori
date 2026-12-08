@@ -167,14 +167,21 @@ function pageLinks() {
   const meta = (sel) => document.querySelector(sel)?.getAttribute('content') || '';
   // the words a site uses about itself: on a site Shiori has no adapter for, they tell a manga page from a book
   const text = [document.title, meta('meta[name="description"]'), meta('meta[property="og:site_name"]')].join(' ').slice(0, 2000);
-  return { links: [...out].slice(0, 5000), text };
+  // the page's own "next chapter" (rel=next, or MAL-Sync's page data as comix ships it): trusted even
+  // where a chapter number is skipped (ch 63 -> 65), which plain links are not
+  let next = document.querySelector('link[rel="next"][href], a[rel="next"][href]')?.href || '';
+  for (const s of document.querySelectorAll('script[type="application/json"]')) {
+    const m = /"next_chapter_url"\s*:\s*"([^"]+)"/.exec(s.textContent);
+    if (m) { try { next = new URL(m[1].replace(/\\\//g, '/'), location.href).href; } catch { /* not a URL */ } }
+  }
+  return { links: [...out].slice(0, 5000), text, next };
 }
-const scanPage = async (tabId) => ((await api.scripting.executeScript({ target: { tabId }, func: pageLinks }))[0] || {}).result || { links: [], text: '' };
+const scanPage = async (tabId) => ((await api.scripting.executeScript({ target: { tabId }, func: pageLinks }))[0] || {}).result || { links: [], text: '', next: '' };
 
 /**
  * What the box shows on this page (tracker pageInfo). On a site Shiori has no adapter for, the page
- * itself is asked whether it is a manga series or chapter (tracker genericPage); its links come
- * along for the next chapter. retry: it may still be loading its chapter list.
+ * itself is asked whether it is a manga series or chapter (tracker genericPage); what it read of the
+ * page comes along for the next chapter. retry: it may still be loading its chapter list.
  */
 async function boxInfo(tabId, url, lib) {
   const info = pageInfo(lib, url);
@@ -182,7 +189,7 @@ async function boxInfo(tabId, url, lib) {
   const tab = await api.tabs.get(tabId).catch(() => null);
   if (!genericCandidate(url, tab?.title)) return { info: null };
   const page = await scanPage(tabId);
-  return genericPage(url, page) ? { info: pageInfo(lib, url, { generic: true }), links: page.links } : { info: null, retry: true };
+  return genericPage(url, page) ? { info: pageInfo(lib, url, { generic: true }), page } : { info: null, retry: true };
 }
 
 /**
@@ -200,14 +207,14 @@ async function showIndicator(tabId, url, again = true) {
       const cfg = await store.getConfig();
       return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
     });
-    const { info, links, retry } = got ? await boxInfo(tabId, url, got.lib) : {};
+    const { info, page, retry } = got ? await boxInfo(tabId, url, got.lib) : {};
     await boxTabsReady;
     if (!info) {
       if (boxTabs.delete(tabId)) { saveBoxTabs(); await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] }); }
       if (retry && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
       return;
     }
-    await findNext(tabId, url, got.lib, info, links);
+    await findNext(tabId, url, got.lib, info, page);
     info.theme = got.cfg.theme;
     info.accent = accentOf(got.cfg);
     info.defaultAccent = DEFAULT_ACCENT;
@@ -283,10 +290,10 @@ function seriesPageOf(lib, url) {
  * (info.go, see tracker pageAction). Known from the library, else from the page's own links, else
  * (another group's upload) from the series page's list.
  */
-async function findNext(tabId, url, lib, info, links = null) {
+async function findNext(tabId, url, lib, info, page = null) {
   const num = (v) => typeof v === 'number';
   const http = (u) => /^https?:\/\//i.test(u || '');
-  const scan = async () => links || (links = (await scanPage(tabId)).links);
+  const scan = async () => (page || (page = await scanPage(tabId))).links;
   const use = (t) => { if (t) { info.nextUrl = t.url; info.nextChap = t.chap; } };
   if (num(info.here)) {
     // a chapter page: the chapter after this one, also when you read further before (re-reading ch 8
@@ -296,6 +303,8 @@ async function findNext(tabId, url, lib, info, links = null) {
       use(readTarget(lib, url, await scan(), info.here));
       const seen = (await listedAll())[listedKey(url)] || [];
       if (!info.nextUrl) use(readTarget(lib, url, seen, info.here));
+      // the page's own next chapter, also across a skipped number (63 -> 65: there is no 64)
+      if (!info.nextUrl && page.next) use(readTarget(lib, url, [page.next], info.here, { anyGap: true }));
       // no address for it, but newer chapters exist (another group's): the box points to the series page
       if (!info.nextUrl && (info.latest > info.here || seriesChapters(lib, url, [...(await scan()), ...seen]).some((c) => c.chap > info.here))) info.listUrl = seriesPageOf(lib, url);
     }
@@ -329,9 +338,9 @@ async function goNext(tab) {
   if (!tab) [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab || !/^https?:/.test(tab.url || '')) return;
   const lib = await store.loadLibrary();
-  const { info, links } = await boxInfo(tab.id, tab.url, lib);
+  const { info, page } = await boxInfo(tab.id, tab.url, lib);
   if (!info) return;
-  await findNext(tab.id, tab.url, lib, info, links);
+  await findNext(tab.id, tab.url, lib, info, page);
   if (info.go && info.go.url) await api.tabs.update(tab.id, { url: info.go.url }); // same as the box's button
 }
 

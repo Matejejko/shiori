@@ -298,7 +298,7 @@ export function pageAction(info) {
   const next = isNum(info.nextChap) && http(info.nextUrl) ? { chap: info.nextChap, url: info.nextUrl } : null;
   if (isNum(info.here)) {
     if (next && next.chap > info.here) return { kind: 'next', ...next };
-    // newer chapters exist, but not from this chapter's group, and their address is unknown: the series page lists them
+    // newer chapters exist but no address for the next one (another group's upload, say): the series page lists them
     return http(info.listUrl) ? { kind: 'list', chap: info.here, url: info.listUrl } : null;
   }
   if (!isNum(info.read)) return next ? { kind: 'start', ...next } : null;

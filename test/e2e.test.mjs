@@ -693,7 +693,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
-  await t.test('reading box on comix: the next chapter from another group where this one stops (pinned or not)', async () => {
+  await t.test('reading box on comix: the next chapter from another group where this one stops (pinned or not), and across a skipped number', async () => {
     const slug = 'zz9x-e2e-groups', base = `https://comix.to/title/${slug}`;
     const link = (cid, n) => `<a href="/title/${slug}/${cid}-chapter-${n}">Ch.${n}</a>`;
     await ctx.route('https://comix.to/**', (r) => {
@@ -703,6 +703,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       if (u.pathname === `/title/${slug}`) return html(u.searchParams.get('page') === '2' ? link('222', 2) + link('111', 1) : link('444', 4) + link('333', 3));
       // the end of group A's run, as comix shows it: no next chapter, the newest one in the page data
       if (u.pathname === `/title/${slug}/222-chapter-2`) return html(`<script id="initial-data" type="application/json">{"latestChapterUrl":"${base}/444-chapter-4"}</script><script id="syncData" type="application/json">{"next_chapter_url":""}</script><button disabled>Next</button>`);
+      // a skipped number (there is no ch 6): the page's own next chapter is ch 7, in comix's page data
+      if (u.pathname === `/title/${slug}/555-chapter-5`) return html(`<script id="syncData" type="application/json">{"next_chapter_url":"https:\\/\\/comix.to\\/title\\/${slug}\\/777-chapter-7"}</script>`);
       return r.fallback();
     });
     const pg = await ctx.newPage();
@@ -714,7 +716,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, `${base}/222-chapter-2`);
     await go(tabId, `/title/${slug}/222-chapter-2`);
     await new Promise((r) => setTimeout(r, 2500)); // past its second look
-    assert.equal(await go(tabId, `/title/${slug}/222-chapter-2`), `${base} | More from other groups`);
+    assert.equal(await go(tabId, `/title/${slug}/222-chapter-2`), `${base} | More on the series page`);
     // the series page's list (every group) is remembered: Next goes to group B's ch 3
     await pg.goto(base);
     await go(tabId, `/title/${slug}`);
@@ -722,6 +724,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     let next = null;
     for (let i = 0; i < 40 && !/333/.test(next || ''); i++) { next = await go(tabId, `/title/${slug}/222-chapter-2`); await new Promise((r) => setTimeout(r, 100)); }
     assert.equal(next, `${base}/333-chapter-3 | Next ch 3`);
+    // a skipped chapter number: the page's own next chapter counts, not "more on the series page"
+    await pg.goto(`${base}/555-chapter-5`);
+    next = null;
+    for (let i = 0; i < 40 && !/777/.test(next || ''); i++) { next = await go(tabId, `/title/${slug}/555-chapter-5`).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(next, `${base}/777-chapter-7 | Next ch 7`);
+    await pg.goto(`${base}/222-chapter-2`);
     // pinned now: the same list still counts (kept by series, not by pin)
     const id = 'GroupsE2e1';
     await sw.evaluate(async ([id, slug]) => self.shiori.store.withLock(async () => {

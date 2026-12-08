@@ -165,7 +165,7 @@ export function renderPageIndicator(info) {
   // re-reading); series page → Start / Continue / Continue from your last chapter / "Newest read"
   const go = !held && info.go && has(info.go.chap) && (info.go.kind === 'done' || http(info.go.url)) ? info.go : null;
   const canContinue = !!(go && go.url);
-  const continueText = go ? { next: `Next ch ${ch(go.chap)}`, list: 'More from other groups', start: `Start reading ch ${ch(go.chap)}`, continue: `Continue ch ${ch(go.chap)}`, resume: `Continue from ch ${ch(go.chap)}`, done: 'Newest read ✓' }[go.kind] || '' : '';
+  const continueText = go ? { next: `Next ch ${ch(go.chap)}`, list: 'More on the series page', start: `Start reading ch ${ch(go.chap)}`, continue: `Continue ch ${ch(go.chap)}`, resume: `Continue from ch ${ch(go.chap)}`, done: 'Newest read ✓' }[go.kind] || '' : '';
 
   function summary() {
     const txt = el('div', 'txt');
