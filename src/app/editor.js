@@ -63,10 +63,11 @@ export function openEditor(id) {
   const saveForm = async () => {
     const cur = readForm();
     if (cur.name === '') cur.name = init.name; // an empty name is not a rename
-    const patch = formPatch(e, init, cur);
-    if (Object.keys(patch).length) await send('edit', { id, patch });
+    // checked before anything is sent: a bad number must not leave the other edits half saved
     const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
     if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
+    const patch = formPatch(e, init, cur);
+    if (Object.keys(patch).length) await send('edit', { id, patch });
     if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
   };
   const moveBtn = h('button', { type: 'button', text: 'Move', on: { click: async () => {

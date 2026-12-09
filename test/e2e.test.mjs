@@ -418,6 +418,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#edit .move-open');
     assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), true);
     await app.fill('#edit input[aria-label="Address of the series on the new site"]', 'https://manga.example.org/series/moved-here/');
+    // Move saves your other edits first; a bad chapter number stops it before anything is saved (the rename here)
+    const editId = await app.$eval('#grid .tile >> nth=0', (t) => t.dataset.id);
+    await app.fill('#edit label:has-text("Name") input', 'Half saved?');
+    await app.fill('#edit label:has-text("Progress (chapter)") input', '-3');
+    await app.click('#edit button:text-is("Move")');
+    await app.waitForFunction(() => /Progress must be a chapter number/.test(document.querySelector('#edit [role=status]')?.textContent || ''));
+    assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), editId)).name, title, 'the rename was not saved');
+    await app.fill('#edit label:has-text("Name") input', title);
+    await app.fill('#edit label:has-text("Progress (chapter)") input', progress);
     await app.click('#edit button:text-is("Move")');
     await app.waitForFunction(() => document.querySelector('#edit .chip.site')?.textContent === 'manga.example.org');
     assert.equal(await app.textContent('#edit .ed-title'), title);
@@ -729,6 +738,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     next = null;
     for (let i = 0; i < 40 && !/777/.test(next || ''); i++) { next = await go(tabId, `/title/${slug}/555-chapter-5`).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
     assert.equal(next, `${base}/777-chapter-7 | Next ch 7`);
+    await pg.goto(`${base}/222-chapter-2`);
+    // not pinned, read to the newest chapter the series page lists: Newest read, not "Continue from"
+    await sw.evaluate(async () => self.shiori.store.withLock(async () => { const lib = await self.shiori.store.loadLibrary(); lib.seen['comix|zz9x'] = { chap: 4, ts: Date.now() }; await self.shiori.store.saveLibrary(lib); }));
+    await pg.goto(base);
+    let txt = null;
+    for (let i = 0; i < 40 && !/Newest read/.test(txt || ''); i++) { txt = await inTab(tabId, () => location.pathname === '/title/zz9x-e2e-groups' && globalThis.__shioriIndicator?.text?.()).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
+    assert.match(txt, /Read up to ch 4.*Newest read ✓/);
     await pg.goto(`${base}/222-chapter-2`);
     // pinned now: the same list still counts (kept by series, not by pin)
     const id = 'GroupsE2e1';
