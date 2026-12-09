@@ -3,6 +3,10 @@
 import { h, send, fmtChap } from './dom.js';
 
 function noticeText(n) {
+  if (n.kind === 'moved') {
+    const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
+    return { title: `${n.name} moved?`, body: `${n.from} ${why}. ${n.to} works: it showed ${n.checked} of ${n.of} of your series there.`, fix: `Switch to ${n.to}` };
+  }
   if (n.kind === 'restored') return { title: 'A deleted series came back', body: `${n.name}: restored by a backup imported on another device.`, fix: 'Delete it again' };
   const was = n.from === null || n.from === undefined ? 'not started' : `ch ${fmtChap(n.from)}`;
   return { title: 'Older progress came back', body: `${n.name}: now chapter ${fmtChap(n.to)}, from a copy older than its pin (was ${was}).`, fix: `Set back to ch ${fmtChap(n.from ?? 0)}` };

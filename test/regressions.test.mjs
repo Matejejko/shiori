@@ -515,7 +515,7 @@ test('a site that moved: the chosen domain builds every address, the old one is 
     assert.equal(liveUrl('comix', 'https://comix.to/title/1j7n-not-interested-in-dating'), 'https://comix.st/title/1j7n-not-interested-in-dating');
     assert.equal(liveUrl('comix', 'https://example.org/x'), 'https://example.org/x'); // not one of its domains: untouched
     setSiteHosts({ comix: { host: 'not a host', ts: 1 }, nosuchsite: { host: 'a.b', ts: 1 } });
-    assert.equal(getAdapter('comix').host, 'comix.to'); // ignored: nothing changes
+    assert.equal(getAdapter('comix').host, 'comix.ws'); // ignored: nothing changes
   } finally { setSiteHosts({}); }
   // the newest choice wins on every device; malformed values are dropped
   const a = { comix: { host: 'comix.ws', ts: 1 } }, b = { comix: { host: 'comix.st', ts: 2 }, x: { host: 5, ts: 1 }, __proto__: null };
@@ -540,6 +540,44 @@ test('a series pinned on a site before Shiori knew it is adopted by the built-in
   assert.equal(locate(lib, 'https://arenascan.com/a-portrait-of-pride-chapter-4/').entry.id, 'Adopted001');
   assert.equal(lib.entries.get('Generic002').siteId, 'some.site'); // no built-in site for it
   assert.equal(adoptKnown(lib, 200), 0); // once
+});
+
+test('site moves: why a check failed, the site\'s other domains in its own pages, verified with your series', async () => {
+  const { failKind, hostsIn, candidates, showsSeries, verified, siteState, moveNotice, isFamily } = await import('../src/lib/sitehealth.js');
+  const res = (url, status = 200, redirected = false) => ({ url, status, redirected });
+  const series = 'https://comix.to/title/grxr9-an-extra-stole-the-male-leads';
+  assert.equal(failKind({ requested: series }), 'down'); // no answer at all
+  assert.equal(failKind({ requested: series, res: res('https://comix.to/user/domain-move', 200, true), text: '' }), 'moved'); // comix, 2026-12
+  assert.equal(failKind({ requested: series, res: res('https://elsewhere.example/', 200, true), text: '' }), 'moved');
+  assert.equal(failKind({ requested: series, res: res(series, 403), text: '<title>Just a moment...</title>' }), 'blocked');
+  assert.equal(failKind({ requested: series, res: res(series, 404), text: '' }), 'missing');
+  assert.equal(failKind({ requested: series, res: res(series, 200), text: '<html>' }), null);
+  // a redirect within the site to the series' current address is no move
+  assert.equal(failKind({ requested: 'https://x.example/comics/a-domain-story/', res: res('https://x.example/comics/0123456789-a-domain-story/', 200, true), text: '' }), null);
+  // comix's own pages: the "we moved" page and mycomix.info (saved 2026-12-09)
+  const move = readFileSync(join(FIXTURES, 'sites/comix-domain-move.html'), 'utf8');
+  assert.deepEqual(hostsIn('comix', move).sort(), ['comix.li', 'comix.st', 'comix.ws']);
+  assert.equal(isFamily('comix', 'discord.gg'), false);
+  assert.equal(isFamily('comix', 'comix.lan'), false); // never the home network
+  const found = candidates('comix', { pages: [move], listed: ['comix.st', 'bad host', '192.168.0.1'] });
+  assert.ok(!found.includes('comix.ws') && found.includes('comix.st') && found.includes('comix.li')); // not the one in use, no junk
+  // verified on a domain: its page names the series (2 of 3, or the only one)
+  const e = { name: 'An Extra Stole the Male Leads' };
+  assert.equal(showsSeries('<title>An Extra Stole the Male Leads - Comix</title>', e), true);
+  assert.equal(showsSeries('<title>Just a moment...</title> An Extra Stole the Male Leads', e), false);
+  assert.equal(showsSeries('<title>Parked domain</title>', e), false);
+  assert.equal(verified(2, 3), true); assert.equal(verified(1, 3), false); assert.equal(verified(1, 1), true); assert.equal(verified(0, 0), false);
+  // the state the Sites page shows, and the notice
+  const now = 10_000;
+  const gone = { ok: 1000, fail: { at: 2000, kind: 'moved', error: 'x' } };
+  assert.equal(siteState(gone).state, 'gone');
+  const moved = { ...gone, found: [{ host: 'comix.st', at: 3000, checked: 3, of: 3 }, { host: 'comix.li', at: 3000, checked: 1, of: 3 }] };
+  assert.deepEqual(siteState(moved), { state: 'moved', since: 2000, to: 'comix.st', found: moved.found[0] });
+  assert.deepEqual(moveNotice('comix', moved, now), { kind: 'moved', id: 'comix', name: 'Comix', from: 'comix.ws', to: 'comix.st', checked: 3, of: 3, why: 'moved' });
+  assert.equal(moveNotice('comix', { ...moved, dismissed: { host: 'comix.st', at: now - 1000 } }, now), null); // "not now" this week
+  assert.equal(siteState({ ok: 3000, fail: { at: 2000, kind: 'down' } }).state, 'ok'); // worked since
+  assert.equal(siteState({ fail: { at: 2000, kind: 'blocked' } }).state, 'blocked');
+  assert.equal(siteState({ visit: 5 }).state, 'ok');
 });
 
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {

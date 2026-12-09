@@ -13,6 +13,8 @@ import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/pa
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
+import { failKind, isFamily, candidates, onHost, showsSeries, verified, moveNotice, siteState, SITE_GONE } from './lib/sitehealth.js';
+import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -268,6 +270,8 @@ async function showIndicator(tabId, url, again = true) {
     }
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
     if (!boxTabs.has(tabId)) { boxTabs.add(tabId); saveBoxTabs(); }
+    const m = matchUrl(url);
+    if (m) noteVisit(m.siteId); // the site works in your browser (Settings → Sites)
     if ((!info.go || info.go.kind === 'list') && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
   } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
 }
@@ -441,25 +445,40 @@ let releasesRunning = null;
 const lastHit = new Map(); // host -> ts
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchText(req) {
+/**
+ * Fetch a site's page or API for a release check or a lookup. A failure says why (err.kind, see
+ * sitehealth.failKind). A site that sends Shiori on to another of its own domains just works there
+ * (and that domain is noted for it); one that sends it anywhere else, or to a "we moved" page, failed.
+ */
+const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
+async function fetchText(req, siteId = null) {
   const host = new URL(req.url).host;
   const wait = (lastHit.get(host) || 0) + HOST_GAP_MS - Date.now();
   if (wait > 0) await sleep(wait);
   lastHit.set(host, Date.now());
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 25000);
+  const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
   try {
-    const res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', signal: ctrl.signal });
+    let res;
+    try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', signal: ctrl.signal }); }
+    catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
     const text = await res.text();
-    if (isBlockedPage(text)) throw new Error(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`);
-    if (!res.ok) throw new Error(`HTTP ${res.status} from ${host}`);
+    const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
+    if (to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname)) movedTo.set(siteId, to.hostname);
+    else {
+      const kind = failKind({ requested: req.url, res, text });
+      if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
+      if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
+      if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
+    }
     return text;
   } finally { clearTimeout(t); }
 }
 
 async function checkOne(entry) {
-  const { chapters, complete } = await fetchChapters(entry, fetchText);
-  if (!chapters.length) throw new Error('no chapters found (site layout changed or page blocked?)');
+  const { chapters, complete } = await fetchChapters(entry, (r) => fetchText(r, entry.siteId));
+  if (!chapters.length) throw Object.assign(new Error('no chapters found (site layout changed or page blocked?)'), { kind: 'layout' });
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const cur = lib.entries.get(entry.id);
@@ -482,16 +501,29 @@ function runReleaseChecks({ ids = null, force = false }) {
       ? ids.map((id) => lib.entries.get(id)).filter((e) => e && canCheck(e))
       : dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined });
     const results = [];
+    const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
+    movedTo.clear();
     for (const e of due) {
       let r;
-      try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err) }; }
+      try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
+      const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null };
+      if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok++;
+      sites.set(e.siteId, st);
       relchk[e.id] = Date.now();
       const errs = (await api.storage.local.get('relerr')).relerr || {};
       if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
       await api.storage.local.set({ relchk, relerr: errs }); // persisted per entry: a killed worker resumes next tick
       broadcast({ type: 'releases', done: results.length, total: due.length });
     }
+    // how each site did (this device), and where a site that seems gone went
+    await updateHealth((all) => {
+      for (const [siteId, st] of sites) {
+        const h = all[siteId] || (all[siteId] = {});
+        if (st.ok) { h.ok = Date.now(); delete h.fail; } else if (st.fail) h.fail = st.fail;
+      }
+    });
+    for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
     // forget check times and errors of series that are gone
     const errs = (await api.storage.local.get('relerr')).relerr || {};
     const live = (await store.loadLibrary()).entries;
@@ -501,6 +533,94 @@ function runReleaseChecks({ ids = null, force = false }) {
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
   })().finally(() => { releasesRunning = null; });
   return releasesRunning;
+}
+
+// ---------------------------------------------------------------------------------------
+// sites that stop working or move (lib/sitehealth.js); this device's view, in storage.local
+
+const SITES_HOME = Object.fromEntries(Object.entries(SITES).map(([id, x]) => [id, x.host]));
+const SITES_ALT = Object.fromEntries(Object.entries(SITES).map(([id, x]) => [id, x.mirrors || []]));
+const healthAll = async () => (await api.storage.local.get('siteHealth')).siteHealth || {};
+let healthChain = Promise.resolve();
+/** Change the site health record (one change at a time). */
+function updateHealth(fn) {
+  const run = healthChain.then(async () => { const all = await healthAll(); fn(all); await api.storage.local.set({ siteHealth: all }); });
+  healthChain = run.catch(() => {});
+  return run;
+}
+const visited = new Map(); // siteId -> last time this worker noted the box working there
+function noteVisit(siteId) {
+  if (!getAdapter(siteId) || Date.now() - (visited.get(siteId) || 0) < 10 * 60e3) return;
+  visited.set(siteId, Date.now());
+  updateHealth((all) => { (all[siteId] ||= {}).visit = Date.now(); }).catch(() => {});
+}
+
+// Domains you can add without a new Shiori: sites.json in Shiori's own repository, read at most daily.
+// Only candidates: a domain from it is used only after it shows your series, and you say Switch.
+const SITE_LIST_URL = 'https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json';
+async function listedHosts(siteId) {
+  let { siteList } = await api.storage.local.get('siteList');
+  if (!siteList || Date.now() - siteList.at > 86400e3) {
+    let sites = {};
+    try { const d = JSON.parse(await fetchText({ url: SITE_LIST_URL })); if (d && typeof d.sites === 'object') sites = d.sites; } catch { /* not reachable: next time */ }
+    siteList = { at: Date.now(), sites };
+    await api.storage.local.set({ siteList });
+  }
+  const v = siteList.sites[siteId];
+  return Array.isArray(v) ? v.filter((h) => typeof h === 'string') : [];
+}
+
+/**
+ * A built-in site seems gone: gather the domains it may have gone to (its mirrors, its own domain list
+ * and "we moved" page, Shiori's sites.json), check each with up to 3 of your series there, and if one
+ * works while the site doesn't, say so (a notice with Switch). Not more than twice a day per site.
+ */
+async function lookAround(siteId, { manual = false } = {}) {
+  const a = getAdapter(siteId);
+  if (!a) return null;
+  const h0 = (await healthAll())[siteId] || {};
+  if (!manual && h0.looked && Date.now() - h0.looked < 12 * 3600e3) return null;
+  await updateHealth((all) => { (all[siteId] ||= {}).looked = Date.now(); });
+  const pages = [];
+  for (const u of [...(a.domainPages || []), ...(h0.fail?.to ? [h0.fail.to] : [])]) {
+    try { pages.push(await fetchText({ url: u })); } catch (err) { if (typeof err.text === 'string') pages.push(err.text); }
+  }
+  const hosts = candidates(siteId, { pages, listed: [...(movedTo.has(siteId) ? [movedTo.get(siteId)] : []), ...(await listedHosts(siteId))] }).slice(0, 6);
+  const lib = await store.loadLibrary();
+  const mine = [...lib.entries.values()].filter((e) => e.siteId === siteId && typeof e.name === 'string').slice(0, 3);
+  const found = [];
+  for (const host of hosts) {
+    let checked = 0;
+    for (const e of mine) {
+      const u = onHost(seriesUrl(e, { link: true }), host);
+      if (!u) continue;
+      try { if (showsSeries(await fetchText({ url: u }, siteId), e)) checked++; } catch { /* not there */ }
+    }
+    found.push({ host, at: Date.now(), checked, of: mine.length });
+  }
+  let notice = null;
+  await updateHealth((all) => { const h = all[siteId] ||= {}; h.found = found; notice = moveNotice(siteId, h); });
+  if (notice) await addNotices([notice]);
+  return found;
+}
+
+/** Use a built-in site on another of its domains (synced: every device follows). */
+async function switchSite(siteId, host) {
+  const a = getAdapter(siteId);
+  const h = (await healthAll())[siteId] || {};
+  const own = [SITES_HOME[siteId], ...(SITES_ALT[siteId] || [])];
+  const ok = (h.found || []).some((f) => f.host === host && verified(f.checked, f.of)) || own.includes(host);
+  if (!a || !ok) throw new Error('Shiori has not seen your series on that domain: use Check now first.');
+  await store.withLock(async () => {
+    const lib = await store.loadLibrary();
+    lib.sites = { ...(lib.sites || {}), [siteId]: { host, ts: Date.now() } };
+    await store.saveLibrary(lib);
+  });
+  await updateHealth((all) => { const x = all[siteId] ||= {}; delete x.fail; delete x.dismissed; });
+  if ((await store.getConfig()).releaseChecks) {
+    const ids = [...(await store.loadLibrary()).entries.values()].filter((e) => e.siteId === siteId).map((e) => e.id);
+    runReleaseChecks({ ids, force: true }).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -822,10 +942,44 @@ const handlers = {
     };
   },
   async notices() { return (await api.storage.local.get('notices')).notices || []; },
+  /** Settings → Sites: every site you have series on, with this device's view of it. */
+  async sites() {
+    const lib = await store.loadLibrary();
+    const health = await healthAll();
+    const { relerr = {} } = await api.storage.local.get('relerr');
+    const by = new Map();
+    for (const e of lib.entries.values()) {
+      const r = by.get(e.siteId) || { siteId: e.siteId, series: 0, failing: 0 };
+      r.series++; if (relerr[e.id]) r.failing++;
+      by.set(e.siteId, r);
+    }
+    return [...by.values()].sort((x, y) => y.series - x.series).map((r) => {
+      const a = getAdapter(r.siteId);
+      const h = health[r.siteId] || {};
+      return {
+        ...r, name: a ? a.name : r.siteId, builtIn: !!a, host: a ? a.host : r.siteId,
+        // the domains you can switch to: its own ones, and ones that showed your series
+        hosts: a ? [...new Set([SITES_HOME[r.siteId], ...(SITES_ALT[r.siteId] || []), ...(h.found || []).filter((f) => verified(f.checked, f.of)).map((f) => f.host)])] : [],
+        canCheck: [...lib.entries.values()].some((e) => e.siteId === r.siteId && canCheck(e)),
+        ...siteState(h), ok: h.ok, visit: h.visit, fail: h.fail, looked: h.looked, found: h.found,
+      };
+    });
+  },
+  async checkSite({ siteId }) {
+    const lib = await store.loadLibrary();
+    const ids = [...lib.entries.values()].filter((e) => e.siteId === siteId && canCheck(e)).map((e) => e.id);
+    if (ids.length) await runReleaseChecks({ ids, force: true });
+    if (getAdapter(siteId)) await lookAround(siteId, { manual: true });
+    return { checked: ids.length };
+  },
+  async switchSite({ siteId, host }) { await switchSite(String(siteId), String(host || '').toLowerCase()); return { ok: true }; },
   async notice({ nid, act }) {
     const { notices = [] } = await api.storage.local.get('notices');
     const n = notices.find((x) => x.nid === nid);
-    if (n && act === 'fix') {
+    if (n && n.kind === 'moved') { // a site that moved: Switch, or "not now" for that domain this week
+      if (act === 'fix') await switchSite(n.id, n.to);
+      else await updateHealth((all) => { (all[n.id] ||= {}).dismissed = { host: n.to, at: Date.now() }; });
+    } else if (n && act === 'fix') {
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
         if (n.kind === 'progress' && lib.entries.get(n.id)?.progress?.chap !== n.to) throw new Error('Progress changed since this notice: set it in the series window.');

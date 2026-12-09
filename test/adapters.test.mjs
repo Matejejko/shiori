@@ -56,7 +56,7 @@ test('MangaPin slug rules: absolute URL slugs and path slugs', () => {
   // live mirror: kept as is
   assert.equal(seriesUrl({ siteId: 'comix', slug: 'https://comix.ws/title/ab1-x' }), 'https://comix.ws/title/ab1-x');
   // unknown host for the site: host swapped
-  assert.equal(seriesUrl({ siteId: 'comix', slug: 'https://old-comix.example/title/ab1-x' }), 'https://comix.to/title/ab1-x');
+  assert.equal(seriesUrl({ siteId: 'comix', slug: 'https://old-comix.example/title/ab1-x' }), 'https://comix.ws/title/ab1-x');
   assert.equal(seriesUrl({ siteId: 'arena', slug: '/manga/foo/' }), 'https://arenascan.com/manga/foo/');
   assert.equal(entrySlug({ siteId: 'arena', slug: '/manga/foo/' }), 'foo');
   assert.equal(seriesUrl({ siteId: 'www.webtoon.xyz', slug: '/read/tower-of-god' }), 'https://www.webtoon.xyz/read/tower-of-god/');
@@ -71,7 +71,7 @@ test('MangaPin slug rules: absolute URL slugs and path slugs', () => {
 });
 
 test('chapter URLs: built from slug or number, null when the site needs an id we do not have', () => {
-  assert.equal(chapterUrl({ siteId: 'comix', slug: 'a1-x' }, { chap: 5, slug: '123-chapter-5' }), 'https://comix.to/title/a1-x/123-chapter-5');
+  assert.equal(chapterUrl({ siteId: 'comix', slug: 'a1-x' }, { chap: 5, slug: '123-chapter-5' }), 'https://comix.ws/title/a1-x/123-chapter-5');
   assert.equal(chapterUrl({ siteId: 'comix', slug: 'a1-x' }, { chap: 5 }), null);
   assert.equal(chapterUrl({ siteId: 'asura', slug: 'x-7de80a82' }, { chap: 10.5 }), 'https://asurascans.com/comics/x-7de80a82/chapter/10.5');
   assert.equal(chapterUrl({ siteId: 'arena', slug: 'x' }, { chap: 10.5 }), 'https://arenascan.com/x-chapter-10-5/');
@@ -139,7 +139,7 @@ for (const fx of exportFixtures()) {
 
 // ---- Chapter lists from real (saved) responses --------------------------------------------
 const ROUTES = {
-  'comix.to/title/1j7n-not-interested-in-dating': 'comix-series.html',
+  'comix.ws/title/1j7n-not-interested-in-dating': 'comix-series.html',
   'api.vortexscans.org/api/post?postSlug=a-space-marine-got-a-status-window': 'vortex-post-api.json',
   'api.vortexscans.org/api/chapters?postId=668&skip=0&take=999&order=desc': 'vortex-chapters-api.json',
   'en-thunderscans.com/comics/i-got-the-weakest-class-dragon-tamer/': 'thunder-series.html',
@@ -225,7 +225,7 @@ test('comix partial list: latest is updated, next only if it is the very next ch
   assert.equal(far.next, undefined); // chapter 41's id is unknown, so no misleading "next = 68"
   const near = applyChapters({ ...base, progress: { chap: 67, ts: 1 } }, chapters, 10, { complete });
   assert.deepEqual(near.next, { chap: 68, slug: '9866083-chapter-68', id: '9866083', ts: 10 });
-  assert.equal(chapterUrl(base, near.next), 'https://comix.to/title/1j7n-not-interested-in-dating/9866083-chapter-68');
+  assert.equal(chapterUrl(base, near.next), 'https://comix.ws/title/1j7n-not-interested-in-dating/9866083-chapter-68');
 });
 
 test('bot-challenge pages are recognised (and real pages are not)', () => {
@@ -248,8 +248,8 @@ test('covers for series without one: per-site source, the series\' own image, ht
   const { readFileSync } = await import('node:fs');
   const t = (f) => readFileSync(new URL(`./fixtures/sites/${f}`, import.meta.url), 'utf8');
   const comix = { siteId: 'comix', slug: '1j7n-not-interested-in-dating' };
-  assert.equal(coverSource(comix), 'https://comix.to/title/1j7n-not-interested-in-dating');
-  assert.equal(coverFromResponse(comix, t('comix-series.html'), coverSource(comix)), 'https://comix.to/images/covers/0f/83/0f834a448f4e0ed6b79cab90347b9b4e9dd6677a.jpg');
+  assert.equal(coverSource(comix), 'https://comix.ws/title/1j7n-not-interested-in-dating');
+  assert.equal(coverFromResponse(comix, t('comix-series.html'), coverSource(comix)), 'https://comix.ws/images/covers/0f/83/0f834a448f4e0ed6b79cab90347b9b4e9dd6677a.jpg');
   // asura's API also lists a linked novel and recommendations: only `series` is this one
   const asura = { siteId: 'asura', slug: 'solo-max-level-newbie-7de80a82' }; // asura's rotating 8-hex suffix
   assert.equal(coverSource(asura), 'https://api.asurascans.com/api/series/solo-max-level-newbie');

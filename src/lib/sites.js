@@ -17,6 +17,9 @@
 //   slugBase(slug)                   slug as the site's APIs / redirects want it
 //   linkSlug                         'base' -> user-facing links use slugBase (redirects to current)
 //   list                             how release checks fetch the chapter list (see adapters.js)
+//   family                           regex source: domains that are this site (its other and future domains,
+//                                    e.g. comix.li); default: the host's name with any ending (comix.*)
+//   domainPages[]                    the site's own page that lists its working domains (when it moves)
 
 const NUM_DASH = '\\d{1,5}(?:-\\d{1,3})?';
 const NUM_DOT = '\\d{1,5}(?:\\.\\d{1,3})?';
@@ -63,7 +66,9 @@ export const SITES = {
   comix: {
     // where a missing cover is found (adapters.coverSource / coverFromResponse); default: og:image of the series page
     cover: { url: (e, a) => `https://${a.host}/title/${encodeURIComponent(e.slug)}`, pick: comixPoster },
-    name: 'Comix', host: 'comix.to', mirrors: ['comix.ws'],
+    // comix.to closed (2026-12, redirects to /user/domain-move); mycomix.info lists the working domains
+    name: 'Comix', host: 'comix.ws', mirrors: ['comix.st', 'comix.li'], legacyHosts: ['comix.to'],
+    domainPages: ['https://mycomix.info/'],
     seriesRe: [`^/title/(?<slug>${SEG})/?$`],
     chapterRe: [`^/title/(?<slug>${SEG})/(?<cslug>(?<cid>\\d+)-chapter-(?<chap>${NUM_DOT}))/?$`],
     seriesUrl: '/title/{slug}',

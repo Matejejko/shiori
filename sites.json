@@ -1,0 +1,6 @@
+{
+  "about": "Domains of Shiori's built-in sites, for when a site moves. Shiori reads this file at most once a day. A domain here is only offered after your own series open there, and only used when you press Switch. Add a site's new domain under its id (see src/lib/sites.js) and push to main.",
+  "sites": {
+    "comix": ["comix.ws", "comix.st", "comix.li"]
+  }
+}

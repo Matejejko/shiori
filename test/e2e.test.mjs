@@ -725,7 +725,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, `${base}/222-chapter-2`);
     await go(tabId, `/title/${slug}/222-chapter-2`);
     await new Promise((r) => setTimeout(r, 2500)); // past its second look
-    assert.equal(await go(tabId, `/title/${slug}/222-chapter-2`), `${base} | More on the series page`);
+    assert.equal(await go(tabId, `/title/${slug}/222-chapter-2`), `https://comix.ws/title/${slug} | More on the series page`); // the series page, on the domain comix is used on now
     // the series page's list (every group) is remembered: Next goes to group B's ch 3
     await pg.goto(base);
     await go(tabId, `/title/${slug}`);
