@@ -26,6 +26,7 @@
       <button type="button" data-tab="settings">Sync settings</button>
       <button type="button" data-tab="io">Import / Export</button>
       <button type="button" data-tab="prefs">Settings</button>
+      <button type="button" data-tab="sites">Sites</button>
     </div>
   </header>
 
@@ -35,6 +36,7 @@
       <button type="button" data-tab="settings" class="tab">Sync</button>
       <button type="button" data-tab="io" class="tab">Import / Export</button>
       <button type="button" data-tab="prefs" class="tab">Settings</button>
+      <button type="button" data-tab="sites" class="tab">Sites</button>
     </nav>
     <section id="tab-library" class="pane">
       <div class="toolbar">
@@ -58,6 +60,11 @@
         </div>
       </div>
       <div id="grid" class="grid"></div>
+    </section>
+
+    <section id="tab-sites" class="pane" hidden>
+      <p class="muted small">The sites you have series on, as this device sees them. When a built-in site stops working, Shiori looks for its new domain (its own domain list, its "we moved" page, Shiori's sites.json) and opens a few of your series there; if they show, you get a notice to switch. The domain you pick is synced.</p>
+      <div id="sites" class="sites"></div>
     </section>
 
     <section id="tab-stats" class="pane" hidden>

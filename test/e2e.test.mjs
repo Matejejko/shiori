@@ -702,6 +702,27 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('Settings → Sites: every site with your series, its state, and the domain a built-in one is used on', async () => {
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=sites]');
+    await app.waitForSelector('#sites .site');
+    const cards = await app.$$eval('#sites .site h2', (n) => n.map((x) => x.textContent));
+    assert.ok(cards.includes('Comix'), cards.join(','));
+    const comix = app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) });
+    assert.match(await comix.textContent(), /On comix\.ws\..*Last check that worked/);
+    // switch to another of its domains (synced), then back
+    await comix.locator('select').selectOption('comix.st');
+    await comix.locator('button:text-is("Switch")').click();
+    await app.waitForFunction(() => /On comix\.st\./.test([...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.textContent || ''));
+    assert.deepEqual(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).sites.comix.host), 'comix.st');
+    if (process.env.SHIORI_SHOTS) await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sites.png', fullPage: true });
+    await app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) }).locator('select').selectOption('comix.ws');
+    await app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) }).locator('button:text-is("Switch")').click();
+    await app.waitForFunction(() => /On comix\.ws\./.test([...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.textContent || ''));
+    // a domain that never showed your series is refused
+    await assert.rejects(sw.evaluate(() => self.shiori.handlers.switchSite({ siteId: 'comix', host: 'comix-clone.example' })), /not seen your series/);
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('reading box on comix: the next chapter from another group where this one stops (pinned or not), and across a skipped number', async () => {
     const slug = 'zz9x-e2e-groups', base = `https://comix.to/title/${slug}`;
     const link = (cid, n) => `<a href="/title/${slug}/${cid}-chapter-${n}">Ch.${n}</a>`;

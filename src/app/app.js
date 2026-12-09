@@ -7,11 +7,12 @@ import { renderFilters, renderGrid } from './grid.js';
 import { renderLabels, renderPrefs, renderSettings, renderStatus } from './settings-view.js';
 import { $, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
+import { renderSites } from './sites-view.js';
 
 // ---------------------------------------------------------------------------------------
 // tabs
 
-const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs'];
+const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites'];
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
 function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
@@ -30,6 +31,7 @@ function showTab(name, folder) {
   if (name === 'settings') renderSettings();
   if (name === 'prefs') { renderPrefs(); renderLabels(); }
   if (name === 'stats') renderStats();
+  if (name === 'sites') renderSites();
 }
 $('folderTabs').addEventListener('click', (ev) => { const b = ev.target.closest('.tab'); if (b) showTab('library', b.dataset.folder); });
 for (const b of $('settingsNav').querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -62,6 +64,7 @@ export async function load() {
   renderNotices();
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
+  if (!$('tab-sites').hidden) renderSites();
 }
 
 function renderSyncPill() {

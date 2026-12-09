@@ -307,3 +307,9 @@ fieldset.seg legend { padding: 0; margin-bottom: var(--s1); width: 100%; }
 .swatches input:focus-visible + .swatch { outline: 3px solid var(--ai-text); outline-offset: 2px; }
 .section-h { margin: var(--s3) 0 0; font-size: 18px; }
 .move-panel .grow { flex-basis: 16em; } /* a phone: the address gets the full width, the buttons wrap */
+
+/* ---- Sites ---------------------------------------------------------------------- */
+.sites { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; gap: var(--s4); }
+.site .between { justify-content: space-between; align-items: baseline; }
+.site p { margin: 0; }
+.warn-text { color: var(--warn); }
