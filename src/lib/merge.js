@@ -263,6 +263,23 @@ export function mergeDays(a, b) {
   return sorted;
 }
 
+/**
+ * The domain each built-in site is used on ({ siteId: {host, ts} }): set when you switch a site that
+ * moved (Settings → Sites). Per site the newest choice wins, ties by value: every device agrees.
+ */
+export function mergeSites(a, b) {
+  const out = {};
+  for (const src of [a, b]) {
+    if (!isObj(src)) continue;
+    for (const [k, v] of Object.entries(src)) {
+      if (k === '__proto__' || !isObj(v) || typeof v.host !== 'string' || typeof v.ts !== 'number') continue;
+      const o = Object.hasOwn(out, k) ? out[k] : null;
+      if (!o || (cmp(v.ts, o.ts) || cmp(canonical(v), canonical(o))) > 0) out[k] = { host: v.host, ts: v.ts };
+    }
+  }
+  return Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
+}
+
 export function mergeLabels(a = emptyLabels(), b = emptyLabels()) {
   const out = emptyLabels();
   for (const kind of ['folder']) {
@@ -313,7 +330,7 @@ export function mergeLibraries(base, other) {
     if (entries.has(id) && !placed.has(id)) { placed.add(id); order.push(id); }
   }
   return {
-    order, entries, meta, tombs, folds, labels: mergeLabels(base.labels, other.labels), days: mergeDays(base.days, other.days), seen: mergeSeen(base.seen, other.seen),
+    order, entries, meta, tombs, folds, labels: mergeLabels(base.labels, other.labels), days: mergeDays(base.days, other.days), seen: mergeSeen(base.seen, other.seen), sites: mergeSites(base.sites, other.sites),
     layoutTs: Math.max(num(base.layoutTs), num(other.layoutTs), 0),
   };
 }
@@ -373,5 +390,6 @@ export function libraryFingerprint(lib) {
     l: lib.labels,
     d: mergeDays(lib.days, {}),
     s: mergeSeen(lib.seen, {}),
+    h: mergeSites(lib.sites, {}),
   });
 }

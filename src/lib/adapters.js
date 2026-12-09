@@ -14,7 +14,7 @@ const isAbs = (s) => /^https?:\/\//i.test(s);
 const cache = new Map();
 function compiled(id) {
   if (cache.has(id)) return cache.get(id);
-  const s = SITES[id];
+  const s = getAdapter(id);
   const c = {
     seriesRe: (s.seriesRe || []).map((r) => new RegExp(r, 'i')),
     chapterRe: (s.chapterRe || []).map((r) => new RegExp(r, 'i')),
@@ -24,8 +24,35 @@ function compiled(id) {
   return c;
 }
 
+// The domain a built-in site is used on, where you switched it (library.sites, synced; the background
+// keeps this current). Its own domain then counts as an old one: addresses there are rebuilt on the new.
+export const HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+let moved = {};
+export function setSiteHosts(sites) {
+  const next = {};
+  for (const [id, v] of Object.entries(sites && typeof sites === 'object' ? sites : {})) {
+    const h = v && typeof v.host === 'string' ? v.host.toLowerCase() : '';
+    if (Object.prototype.hasOwnProperty.call(SITES, id) && HOST_RE.test(h) && bare(h) !== bare(SITES[id].host)) next[id] = h;
+  }
+  if (JSON.stringify(next) !== JSON.stringify(moved)) { moved = next; cache.clear(); }
+}
+
 export function getAdapter(siteId) {
-  return typeof siteId === 'string' && Object.prototype.hasOwnProperty.call(SITES, siteId) ? { id: siteId, ...SITES[siteId] } : null;
+  if (typeof siteId !== 'string' || !Object.prototype.hasOwnProperty.call(SITES, siteId)) return null;
+  const s = SITES[siteId], h = moved[siteId];
+  if (!h) return { id: siteId, ...s };
+  return { id: siteId, ...s, host: h, mirrors: (s.mirrors || []).filter((m) => bare(m) !== bare(h)), legacyHosts: [s.host, ...(s.legacyHosts || [])].filter((m) => bare(m) !== bare(h)) };
+}
+
+/** A stored address of a built-in site on the domain in use (an old domain's address rebuilt there). */
+export function liveUrl(siteId, url) {
+  const a = getAdapter(siteId);
+  if (!a || typeof url !== 'string') return url;
+  let u;
+  try { u = new URL(url); } catch { return url; }
+  if (!(a.legacyHosts || []).map(bare).includes(bare(u.hostname))) return url;
+  u.hostname = a.host;
+  return u.href;
 }
 export function siteName(siteId) { const a = getAdapter(siteId); return a ? a.name : siteId; }
 
@@ -238,7 +265,7 @@ export function extractChapters(entry, text, req, ctx = {}) {
 /** The page or API that shows this series' cover (site-specific, else the series page). */
 export function coverSource(entry) {
   const a = getAdapter(entry.siteId);
-  return a?.cover ? a.cover.url(entry, a) : entry.url || seriesUrl(entry, { link: true }) || null;
+  return a?.cover ? a.cover.url(entry, a) : liveUrl(entry.siteId, entry.url) || seriesUrl(entry, { link: true }) || null;
 }
 
 /** The cover image URL in that page/API response, absolute and http(s), or null. */

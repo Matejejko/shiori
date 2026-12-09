@@ -58,7 +58,7 @@ export function openEditor(id) {
   });
   const init = { ...readForm(), progress: f.progress.value };
   const msg = h('span', { class: 'small', attrs: { role: 'status' } });
-  const seriesLink = safeHttpUrl(e.url || urls.series);
+  const seriesLink = safeHttpUrl(urls.series || e.url); // urls.series: on the domain the site is used on now
   // the form's edits, sent as Save does (also before a Move, so they are not lost)
   const saveForm = async () => {
     const cur = readForm();

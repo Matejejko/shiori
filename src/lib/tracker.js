@@ -1,6 +1,6 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { matchUrl, sameSeries, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl } from './adapters.js';
+import { matchUrl, sameSeries, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
@@ -123,7 +123,7 @@ export function nextUp(lib, folder, exceptId) {
     const next = e.next && isNum(e.next.chap) && e.next.chap > e.progress.chap && freshNext(e) ? e.next : null;
     let url = null;
     try { url = next ? chapterUrl(e, next) : null; } catch { /* no link for it */ }
-    url = url || e.url || seriesUrl(e, { link: true });
+    url = url || liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true });
     if (typeof url === 'string' && /^https?:\/\//i.test(url)) return { name: String(e.name || e.slug), chap: next ? next.chap : null, url };
   }
   return null;

@@ -501,6 +501,47 @@ test('release checks on any site never ask this machine or the home network (the
   assert.equal(canCheck({ siteId: 'nyxscans.com', slug: '/series/x' }), true); // a real site still is
 });
 
+test('a site that moved: the chosen domain builds every address, the old one is still recognised and rebuilt', async () => {
+  const { setSiteHosts, seriesUrl, chapterUrl, matchUrl, liveUrl, getAdapter } = await import('../src/lib/adapters.js');
+  const { mergeSites } = await import('../src/lib/merge.js');
+  const { libFromDoc, docOf } = await import('../src/lib/sync.js');
+  try {
+    setSiteHosts({ comix: { host: 'comix.st', ts: 5 } });
+    const e = { siteId: 'comix', slug: '1j7n-not-interested-in-dating' };
+    assert.equal(seriesUrl(e), 'https://comix.st/title/1j7n-not-interested-in-dating');
+    assert.equal(chapterUrl(e, { chap: 5, slug: '123-chapter-5' }), 'https://comix.st/title/1j7n-not-interested-in-dating/123-chapter-5');
+    assert.equal(matchUrl('https://comix.to/title/1j7n-not-interested-in-dating/123-chapter-5').siteId, 'comix'); // old links in your history still count
+    assert.equal(matchUrl('https://comix.st/title/1j7n-not-interested-in-dating').slug, '1j7n-not-interested-in-dating');
+    assert.equal(liveUrl('comix', 'https://comix.to/title/1j7n-not-interested-in-dating'), 'https://comix.st/title/1j7n-not-interested-in-dating');
+    assert.equal(liveUrl('comix', 'https://example.org/x'), 'https://example.org/x'); // not one of its domains: untouched
+    setSiteHosts({ comix: { host: 'not a host', ts: 1 }, nosuchsite: { host: 'a.b', ts: 1 } });
+    assert.equal(getAdapter('comix').host, 'comix.to'); // ignored: nothing changes
+  } finally { setSiteHosts({}); }
+  // the newest choice wins on every device; malformed values are dropped
+  const a = { comix: { host: 'comix.ws', ts: 1 } }, b = { comix: { host: 'comix.st', ts: 2 }, x: { host: 5, ts: 1 }, __proto__: null };
+  assert.deepEqual(mergeSites(a, b), { comix: { host: 'comix.st', ts: 2 } });
+  assert.deepEqual(mergeSites(b, a), mergeSites(a, b));
+  // library.json 4 carries it; a 3 has none
+  const lib = emptyLibrary(); lib.sites = { comix: { host: 'comix.st', ts: 2 } };
+  assert.deepEqual(libFromDoc(JSON.parse(JSON.stringify(docOf(lib)))).sites, lib.sites);
+  assert.deepEqual(libFromDoc({ format: 'shiori-library', version: 3, entries: [] }).sites, {});
+});
+
+test('a series pinned on a site before Shiori knew it is adopted by the built-in site (an edit that syncs)', async () => {
+  const { adoptKnown } = await import('../src/lib/library.js');
+  const { locate } = await import('../src/lib/tracker.js');
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arenascan.com', slug: '/manga/a-portrait-of-pride/', name: 'P', cLang: 'en', folder: 1, tags: [], progress: { chap: 3, ts: 1 }, ts: 1, createTs: 1, id: 'Adopted001' });
+  addEntry(lib, { siteId: 'some.site', slug: '/manga/x', name: 'X', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'Generic002' });
+  assert.equal(adoptKnown(lib, 100), 1);
+  const e = lib.entries.get('Adopted001');
+  assert.deepEqual([e.siteId, e.slug, e.progress.chap], ['arena', 'a-portrait-of-pride', 3]);
+  assert.ok(lib.meta.get('Adopted001').f?.siteId === 100 || lib.meta.get('Adopted001').r === 100); // edit time: it syncs
+  assert.equal(locate(lib, 'https://arenascan.com/a-portrait-of-pride-chapter-4/').entry.id, 'Adopted001');
+  assert.equal(lib.entries.get('Generic002').siteId, 'some.site'); // no built-in site for it
+  assert.equal(adoptKnown(lib, 200), 0); // once
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();

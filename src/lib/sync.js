@@ -1,7 +1,7 @@
 // Sync: /Shiori/library.json via GET -> merge -> conditional PUT, retry on 412.
 // Covers are content-addressed files /Shiori/covers/<bytes>-<md5>.webp, uploaded once.
 
-import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels } from './merge.js';
+import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels, mergeSites } from './merge.js';
 import { coverKeyToFile, coverFileToKey, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
 import { md5 } from './md5.js';
 import { b64ToBytes, bytesToB64 } from './base64.js';
@@ -12,7 +12,8 @@ const FORMAT = 'shiori-library';
 // Bump when library.json changes shape. A device that meets a newer version stops syncing instead
 // of rewriting the file in a shape it doesn't understand; an older one (before 0.3) is not read.
 // 3: tags are names, labels are folder names only, per-series bookkeeping is {r, f, pm, pf, rs}.
-export const LIB_VERSION = 3;
+// 4: `sites`, the domain each built-in site is used on (a site that moved).
+export const LIB_VERSION = 4;
 const OLDEST_READ = 3;
 const pathsFor = (dir = REMOTE_DIR) => ({ DIR: dir, DOC: `${dir}/library.json`, COVERS: `${dir}/covers`, BACKUPS: `${dir}/backups` });
 // Server-side snapshots of library.json (the undo for a final delete or a wrong replace import):
@@ -38,6 +39,7 @@ export function docOf(lib, now = Date.now()) {
     days: lib.days || {},
     seen: lib.seen || {},
     folds: [...(lib.folds || [])].sort(),
+    sites: lib.sites || {},
     layoutTs: lib.layoutTs || 0,
   };
 }
@@ -74,6 +76,7 @@ export function libFromDoc(d, what = 'library') {
     days: d.days && typeof d.days === 'object' && !Array.isArray(d.days) ? d.days : {},
     seen: d.seen && typeof d.seen === 'object' && !Array.isArray(d.seen) ? d.seen : {},
     folds: new Set(Array.isArray(d.folds) ? d.folds.filter((x) => typeof x === 'string') : []),
+    sites: mergeSites(d.sites, {}), // only well-formed {host, ts}
     layoutTs: typeof d.layoutTs === 'number' ? d.layoutTs : 0,
   };
 }

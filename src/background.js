@@ -5,13 +5,13 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTags, folderChoices } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { seriesKey } from './lib/merge.js';
 
@@ -20,6 +20,13 @@ const api = globalThis.browser ?? globalThis.chrome;
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
 const store = new Store(api.storage.local);
+// the domain each built-in site is used on (synced, Settings → Sites): every address Shiori builds or
+// recognises follows it, so page and tracking work waits for it after the worker wakes
+const sitesReady = store.loadLibrary().then((l) => setSiteHosts(l.sites), () => {});
+// series pinned on a site before it was built in (stored by host name) move to the built-in site:
+// on start, and after a sync or import brings such series in
+const adopt = () => store.withLock(async () => { const lib = await store.loadLibrary(); if (adoptKnown(lib)) await store.saveLibrary(lib); }).catch(() => {});
+sitesReady.then(adopt);
 
 const SYNC_DEBOUNCE_MS = 5000;
 const SYNC_PERIOD_MIN = 15;
@@ -67,7 +74,8 @@ function refreshBoxes() {
     for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false), () => { boxTabs.delete(tabId); saveBoxTabs(); });
   }, 500);
 }
-store.onChange = (what) => {
+store.onChange = (what, lib) => {
+  if (lib) setSiteHosts(lib.sites);
   updateBadge();
   if (what === 'library') scheduleSync();
   broadcast({ type: 'changed', what });
@@ -133,6 +141,7 @@ function runSync(reason) {
       const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
       await store.setSyncState({ running: false });
       await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
+      await adopt();
       return { ok: true, stats };
     } catch (err) {
       const msg = String(err && err.message || err);
@@ -203,6 +212,7 @@ const boxTabsReady = api.storage.session.get('boxTabs').then(({ boxTabs: ids = [
 const saveBoxTabs = () => api.storage.session.set({ boxTabs: [...boxTabs] }).catch(() => {});
 async function showIndicator(tabId, url, again = true) {
   try {
+    await sitesReady;
     const got = await store.withLock(async () => {
       const cfg = await store.getConfig();
       return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
@@ -283,7 +293,7 @@ async function rememberListed(key, mine, had) {
 function seriesPageOf(lib, url) {
   const e = locate(lib, url).entry || seriesOf(url);
   if (!e) return null;
-  try { return (typeof e.url === 'string' && /^https?:\/\//i.test(e.url) ? e.url : null) || seriesUrl(e, { link: true }) || (e.generic && e.slug !== '/' ? new URL(url).origin + e.slug : null); } catch { return null; }
+  try { return (typeof e.url === 'string' && /^https?:\/\//i.test(e.url) ? liveUrl(e.siteId, e.url) : null) || seriesUrl(e, { link: true }) || (e.generic && e.slug !== '/' ? new URL(url).origin + e.slug : null); } catch { return null; }
 }
 
 /**
@@ -342,6 +352,7 @@ api.commands?.onCommand.addListener((name, tab) => { if (name === 'next-chapter'
 async function goNext(tab) {
   if (!tab) [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab || !/^https?:/.test(tab.url || '')) return;
+  await sitesReady;
   const lib = await store.loadLibrary();
   const { info, page } = await boxInfo(tab.id, tab.url, lib);
   if (!info) return;
@@ -374,6 +385,7 @@ const undoAll = async () => (await api.storage.session.get('undo').catch(() => (
 async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId] = v; else delete all[tabId]; await api.storage.session.set({ undo: all }).catch(() => {}); }
 
 async function trackTab(tabId, url, { confirmed = false } = {}) {
+  await sitesReady;
   let saved = null, keep = null;
   const u = (await undoAll())[tabId];
   const far = await store.withLock(async () => {
@@ -461,6 +473,7 @@ async function checkOne(entry) {
 function runReleaseChecks({ ids = null, force = false }) {
   if (releasesRunning) return ids ? releasesRunning.then(() => runReleaseChecks({ ids, force })) : releasesRunning;
   releasesRunning = (async () => {
+    await sitesReady;
     const cfg = await store.getConfig();
     if (!cfg.releaseChecks && !force) return { skipped: true };
     const { relchk = {} } = await api.storage.local.get('relchk');
@@ -804,7 +817,7 @@ const handlers = {
       urls: Object.fromEntries(lib.order.map((id) => {
         const e = lib.entries.get(id);
         const next = e.next && (!e.progress || e.next.chap > e.progress.chap) ? e.next : null;
-        return [id, { series: e.url || seriesUrl(e, { link: true }), next: next ? chapterUrl(e, next) : null }];
+        return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: next ? chapterUrl(e, next) : null }];
       })),
     };
   },
@@ -853,6 +866,7 @@ const handlers = {
         // restores are in the dry run you just confirmed; old progress from the file is not
         await addNotices(surprises(before, plan.lib, { restored: false })).catch(() => {});
       }
+      if (apply) setTimeout(adopt, 0); // after this lock
       return { summary: plan.summary, applied: !!apply };
     });
   },
@@ -1000,7 +1014,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!ext) return false;
   const h = msg && handlers[msg.type];
   if (!h) return false;
-  Promise.resolve().then(() => h(msg)).then(
+  sitesReady.then(() => h(msg)).then(
     (r) => sendResponse({ ok: true, result: r }),
     (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }),
   );

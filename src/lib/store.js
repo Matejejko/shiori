@@ -3,7 +3,7 @@
 // Layout (all values JSON-safe; entries are stored as *strings* because
 // chrome.storage.local returns objects with alphabetically sorted keys):
 //   e:<id>      raw JSON string of the entry, verbatim
-//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?}}, tombs:{id:ts}, labels, days, seen, folds, layoutTs }
+//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?}}, tombs:{id:ts}, labels, days, seen, folds, sites, layoutTs }
 //   c:<key>     base64 WebP for cover key "local:<bytes>:<md5>.webp"
 //   cidx        array of cover keys present locally
 //   cfg         settings (never contains the token)
@@ -90,6 +90,7 @@ export class Store {
       folds: new Set(Array.isArray(idx.folds) ? idx.folds : []),
       // read-before-pin memory: synced since it moved into the library; older versions kept it under 'seen'
       seen: idx.seen || (await this.area.get('seen')).seen || {},
+      sites: idx.sites && typeof idx.sites === 'object' ? idx.sites : {}, // the domain each built-in site is used on (merge.mergeSites)
       layoutTs: idx.layoutTs || 0,
     };
   }
@@ -117,6 +118,7 @@ export class Store {
       days: lib.days || {},
       folds: [...(lib.folds || [])].sort(),
       seen: lib.seen || {},
+      sites: lib.sites || {},
       layoutTs: lib.layoutTs || 0,
     };
     if (!silent) {
@@ -131,7 +133,7 @@ export class Store {
     const used = new Set([...lib.entries.values()].map((e) => e && e.img));
     const unused = (await this.coverKeys()).filter((k) => !used.has(k));
     if (unused.length) await this.removeCovers(unused);
-    if (this.onChange) this.onChange(silent ? 'library-synced' : 'library');
+    if (this.onChange) this.onChange(silent ? 'library-synced' : 'library', lib);
     return n + removed.length;
   }
 

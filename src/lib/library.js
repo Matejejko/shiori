@@ -4,9 +4,10 @@ import { referencedImgKeys, verifyCover, withField, ID_RE } from './mangapin.js'
 import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey } from './merge.js';
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
+import { getAdapter, matchUrl, liveUrl } from './adapters.js';
 
 export function emptyLibrary() {
-  return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), layoutTs: 0 };
+  return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, layoutTs: 0 };
 }
 
 const BACKUP_FORMAT = 'shiori-backup';
@@ -193,6 +194,25 @@ export function editEntry(lib, id, patch, now = Date.now()) {
   for (const k of edited) f[k] = ts;
   lib.meta.set(id, metaOf(out, { ...m, f }));
   return out;
+}
+
+/**
+ * Series pinned on a site before Shiori knew it (stored by host name: "www.manganato.gg" +
+ * "/manga/x") belong to that built-in site now: its siteId and slug, so tracking, the box and
+ * release checks find them. A normal edit, so it syncs. Returns how many changed.
+ */
+export function adoptKnown(lib, now = Date.now()) {
+  let n = 0;
+  for (const [id, e] of lib.entries) {
+    if (typeof e.siteId !== 'string' || getAdapter(e.siteId)) continue;
+    const s = String(e.slug ?? '');
+    const url = /^https?:\/\//i.test(s) ? s : s.startsWith('/') ? `https://${e.siteId}${s}` : typeof e.url === 'string' ? e.url : null;
+    const m = url ? matchUrl(url) : null;
+    if (!m || !m.slug || m.kind !== 'series') continue;
+    editEntry(lib, id, { siteId: m.siteId, slug: m.slug, url: liveUrl(m.siteId, url) }, now);
+    n++;
+  }
+  return n;
 }
 
 /**
