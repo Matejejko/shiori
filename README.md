@@ -238,8 +238,10 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   only the same group's next chapter on a chapter page: where that group stops, Next comes from the chapter
   addresses the box saw on that series' list pages (every group, every list page you opened, pinned or not)
   in this browser session. Comix's full list is behind its own scrambled API, so a chapter Shiori never saw
-  listed can't be linked: then, if newer chapters exist, the button says **More on the series page** and
-  opens it. The page's own next chapter (its `rel=next` link, comix's `next_chapter_url`) counts also across a
+  listed can't be linked. On comix the box then goes through the reader's own chapter list (which the
+  site fills with every group's chapters around this one): **Next chapter (other group)** opens that list
+  and picks the first chapter after yours. Elsewhere, if newer chapters exist, the button says **More on
+  the series page** and opens it. The page's own next chapter (its `rel=next` link, comix's `next_chapter_url`) counts also across a
   skipped chapter number (ch 63 → 65 where there is no 64); plain links only when they are one chapter on. On a series page **Start reading ch 1** (not started),
   **Continue ch 23** (the chapter after the one you reached), **Continue from ch 22** (no next chapter
   known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the

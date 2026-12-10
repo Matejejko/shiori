@@ -21,6 +21,8 @@
 //                                    e.g. comix.li); default: the host's name with any ending (comix.*).
 //                                    When set, pages on any such domain are recognised as this site too
 //   domainPages[]                    the site's own page that lists its working domains (when it moves)
+//   readerList                       {open, item, num} selectors of the reader's own chapter list: the box's
+//                                    Next goes through it when no address of the next chapter is known
 //   fromPage                         regex source with the chapter number as group 1: chapter addresses that
 //                                    don't say what they are (an id only) are learnt from the page's title
 //                                    and its chapter links (adapters.chaptersOnPage); chapterRe has `cid`
@@ -75,6 +77,8 @@ export const SITES = {
     // comix.to closed (2026-12, redirects to /user/domain-move); mycomix.info lists the working domains
     name: 'Comix', host: 'comix.ws', mirrors: ['comix.st', 'comix.li'], legacyHosts: ['comix.to'],
     domainPages: ['https://mycomix.info/'],
+    // its reader's chapter list (every group's uploads around this chapter): Next through it where this group stops
+    readerList: { open: 'button[aria-label="Chapter list"]', item: '.rpage-chaplist__item', num: '.rpage-chaplist__num' },
     seriesRe: [`^/title/(?<slug>${SEG})/?$`],
     chapterRe: [`^/title/(?<slug>${SEG})/(?<cslug>(?<cid>\\d+)-chapter-(?<chap>${NUM_DOT}))/?$`],
     seriesUrl: '/title/{slug}',

@@ -330,6 +330,7 @@ async function findNext(tabId, url, lib, info, page = null) {
       if (!info.nextUrl && page.next) use(readTarget(lib, url, [page.next], info.here, { anyGap: true }));
       // no address for it, but newer chapters exist (another group's): the box points to the series page
       if (!info.nextUrl && (info.latest > info.here || [...(await mine()), ...listed].some((c) => c.chap > info.here))) info.listUrl = seriesPageOf(lib, url);
+      if (info.listUrl) info.readerList = getAdapter(matchUrl(url)?.siteId)?.readerList; // its reader can go there itself (comix)
     }
   } else if (num(info.read)) {
     if (!http(info.nextUrl)) use(nextOf(await mine(), info.read));

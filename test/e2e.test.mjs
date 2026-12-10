@@ -733,6 +733,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       if (u.pathname === `/title/${slug}`) return html(u.searchParams.get('page') === '2' ? link('222', 2) + link('111', 1) : link('444', 4) + link('333', 3));
       // the end of group A's run, as comix shows it: no next chapter, the newest one in the page data
       if (u.pathname === `/title/${slug}/222-chapter-2`) return html(`<script id="initial-data" type="application/json">{"latestChapterUrl":"${base}/444-chapter-4"}</script><script id="syncData" type="application/json">{"next_chapter_url":""}</script><button disabled>Next</button>`);
+      // the end of one group's run with no address for ch 9 anywhere, but comix's reader lists it (its panel
+      // builds the list by script and opens a chapter on click, no links)
+      if (u.pathname === `/title/${slug}/888-chapter-8`) return html(`<script id="initial-data" type="application/json">{"latestChapterUrl":"${base}/1010-chapter-10"}</script>
+        <button aria-label="Chapter list" onclick="document.body.insertAdjacentHTML('beforeend', '<ul><li><button class=rpage-chaplist__item onclick=&quot;location.href=\\'/title/${slug}/1010-chapter-10\\'&quot;><span class=rpage-chaplist__num>Ch.10</span></button></li><li><button class=rpage-chaplist__item onclick=&quot;location.href=\\'/title/${slug}/999-chapter-9\\'&quot;><span class=rpage-chaplist__num>Ch.9</span></button></li><li><button class=rpage-chaplist__item><span class=rpage-chaplist__num>Ch.8</span></button></li></ul>')">list</button>`);
+      if (u.pathname === `/title/${slug}/999-chapter-9`) return html('<p>chapter 9</p>');
       // a skipped number (there is no ch 6): the page's own next chapter is ch 7, in comix's page data
       if (u.pathname === `/title/${slug}/555-chapter-5`) return html(`<script id="syncData" type="application/json">{"next_chapter_url":"https:\\/\\/comix.to\\/title\\/${slug}\\/777-chapter-7"}</script>`);
       return r.fallback();
@@ -754,6 +759,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     let next = null;
     for (let i = 0; i < 40 && !/333/.test(next || ''); i++) { next = await go(tabId, `/title/${slug}/222-chapter-2`); await new Promise((r) => setTimeout(r, 100)); }
     assert.equal(next, `${base}/333-chapter-3 | Next ch 3`);
+    // no address for the next chapter, but the reader lists it: Next goes through the reader to ch 9 (not 10)
+    await pg.goto(`${base}/888-chapter-8`);
+    assert.equal(await go(tabId, `/title/${slug}/888-chapter-8`), `https://comix.ws/title/${slug} | Next chapter (other group)`);
+    await inTab(tabId, (st) => st.click('next'));
+    await pg.waitForURL(`${base}/999-chapter-9`);
     // a skipped chapter number: the page's own next chapter counts, not "more on the series page"
     await pg.goto(`${base}/555-chapter-5`);
     next = null;
@@ -761,11 +771,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(next, `${base}/777-chapter-7 | Next ch 7`);
     await pg.goto(`${base}/222-chapter-2`);
     // not pinned, read to the newest chapter the series page lists: Newest read, not "Continue from"
-    await sw.evaluate(async () => self.shiori.store.withLock(async () => { const lib = await self.shiori.store.loadLibrary(); lib.seen['comix|zz9x'] = { chap: 4, ts: Date.now() }; await self.shiori.store.saveLibrary(lib); }));
+    await sw.evaluate(async () => self.shiori.store.withLock(async () => { const lib = await self.shiori.store.loadLibrary(); lib.seen['comix|zz9x'] = { chap: 10, ts: Date.now() }; await self.shiori.store.saveLibrary(lib); }));
     await pg.goto(base);
     let txt = null;
     for (let i = 0; i < 40 && !/Newest read/.test(txt || ''); i++) { txt = await inTab(tabId, () => location.pathname === '/title/zz9x-e2e-groups' && globalThis.__shioriIndicator?.text?.()).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
-    assert.match(txt, /Read up to ch 4.*Newest read ✓/);
+    assert.match(txt, /Read up to ch 10.*Newest read ✓/); // ch 10: the newest this series' pages showed (the reader test above)
     await pg.goto(`${base}/222-chapter-2`);
     // pinned now: the same list still counts (kept by series, not by pin)
     const id = 'GroupsE2e1';

@@ -139,7 +139,27 @@ export function renderPageIndicator(info) {
 `;
 
   const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', (e) => { st.mouse = e.detail > 0; onClick(e); }); return b; };
-  const link = (text, cls, act, url) => { const a = el('a', cls, text); a.href = url; a.dataset.act = act; return a; };
+  const link = (text, cls, act, url) => {
+    const a = el('a', cls, text); a.href = url; a.dataset.act = act;
+    if (act === 'continue' || act === 'next') a.addEventListener('click', (e) => { if (panel) { e.preventDefault(); viaReader(); } });
+    return a;
+  };
+  // the site's own chapter list (its reader asks the site for the chapters around this one, every group):
+  // open it and pick the first chapter after this one; the site goes there. Else the series page.
+  async function viaReader() {
+    if (!visible()) return;
+    const items = () => [...document.querySelectorAll(panel.item)];
+    const opener = document.querySelector(panel.open);
+    if (opener && !items().length) opener.click();
+    for (let i = 0; i < 40 && !items().length; i++) await new Promise((r) => setTimeout(r, 100));
+    let best = null;
+    for (const it of items()) {
+      const m = /(\d+(?:\.\d+)?)/.exec(it.querySelector(panel.num)?.textContent || '');
+      const n = m ? Number(m[1]) : NaN;
+      if (n > info.here && (!best || n < best.n)) best = { n, it };
+    }
+    if (best) best.it.click(); else location.href = go.url;
+  }
   // act only while the box can be seen (a page could make it invisible over bait)
   const visible = () => {
     if (!st.host.isConnected || (st.host.checkVisibility && !st.host.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
@@ -165,7 +185,9 @@ export function renderPageIndicator(info) {
   // re-reading); series page → Start / Continue / Continue from your last chapter / "Newest read"
   const go = !held && info.go && has(info.go.chap) && (info.go.kind === 'done' || http(info.go.url)) ? info.go : null;
   const canContinue = !!(go && go.url);
-  const continueText = go ? { next: `Next ch ${ch(go.chap)}`, list: 'More on the series page', start: `Start reading ch ${ch(go.chap)}`, continue: `Continue ch ${ch(go.chap)}`, resume: `Continue from ch ${ch(go.chap)}`, done: 'Newest read ✓' }[go.kind] || '' : '';
+  // a reader that lists every group's chapters (comix): "next" through it, where the page has no address for it
+  const panel = go && go.kind === 'list' && info.readerList && typeof info.readerList.open === 'string' && document.querySelector(info.readerList.open) ? info.readerList : null;
+  const continueText = go ? { next: `Next ch ${ch(go.chap)}`, list: panel ? 'Next chapter (other group)' : 'More on the series page', start: `Start reading ch ${ch(go.chap)}`, continue: `Continue ch ${ch(go.chap)}`, resume: `Continue from ch ${ch(go.chap)}`, done: 'Newest read ✓' }[go.kind] || '' : '';
 
   function summary() {
     const txt = el('div', 'txt');
