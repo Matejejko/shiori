@@ -469,7 +469,9 @@ async function fetchText(req, siteId = null) {
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
   try {
     let res;
-    try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', signal: ctrl.signal }); }
+    // no-store: pages Shiori only reads as text (a site's domain list, a series page) never land in the
+    // browser's disk cache, where a virus scanner may flag a page it never showed you
+    try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
     const text = await res.text();
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
