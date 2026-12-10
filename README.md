@@ -74,6 +74,9 @@ DNS-rebinding protection drop their private answers, even on your LAN.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
+- `library.json` is format 4 since 0.5.0: it adds `sites`, the domain each built-in site is used on
+  (Settings → Sites). Format 3 files still read; a Shiori before 0.5.0 refuses format 4 and stops syncing
+  until it is updated.
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage
   without `v: 2`) is refused with a message, never misread. To move a device from 0.2: remove and
   reinstall Shiori there, then let it sync (or import a 0.3 backup).
@@ -187,6 +190,9 @@ library page and the popup, in your accent colour, and stays until you press × 
 - **Older progress came back**: a series you deleted and pinned again got its old chapter from a leftover
   copy (an old export, a device that was offline): **Set back to ch N**.
 
+- **A site moved?** a built-in site stopped working and another domain of it shows your series:
+  **Switch to …** (see Sites that move). × means not now: no notice for that domain for a week.
+
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
 
 ## Reading indicator on manga pages
@@ -297,6 +303,31 @@ your progress (as a chapter number — sites sometimes number differently, corre
 folder, tags, score, dates, name and cover; the old id is deleted, so the dead site's chapter list can't
 sync back. Reading done on the old site on a device that hadn't synced the move yet is not carried over.
 
+## Sites that move
+
+Scanlation sites change domains often (comix.to closed in 2026-12 for comix.ws, comix.st and comix.li).
+Your series store the site and series, not the domain, so a move needs no change to them:
+
+- **Noticing it.** A new-chapter check that fails says why: not answering, sent elsewhere (another site
+  or a "we moved" page), a bot check, not found, a site error, or no chapter list (the page changed).
+  When every check of a built-in site fails as *not answering* or *sent elsewhere*, Shiori looks for its
+  other domains (at most twice a day per site).
+- **Where it looks.** The site's other known domains, its own page that lists its working domains
+  (comix: mycomix.info), its "we moved" page, a redirect to another domain of its name, and `sites.json`
+  in this repository (read at most daily: add a site's new domain there and every Shiori finds it,
+  no new version needed).
+- **Checking.** Shiori opens up to 3 of your series of that site on each domain. A domain counts only
+  when the pages show your series (by name, no bot check): a clone or parked domain doesn't.
+- **Switching.** Then a notice asks: **Switch to comix.st**. The choice syncs (`library.json` → `sites`),
+  every address is built on the new domain, old links still count, and series addresses stored on
+  the old domain are rewritten. Nothing switches without you.
+
+**Settings → Sites** lists every site you have series on, as this device sees it: working, checks
+blocked by a bot check (reading in your browser still works), not working since when (and why), or
+moved to a domain that showed your series; the last check that worked; the last time the box showed
+there. **Check now** checks that site's series and looks for its other domains; for a built-in site
+you can pick the domain it is used on (its own domains, or ones that showed your series).
+
 ## Sites
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
@@ -304,7 +335,7 @@ valir): a series shows them as new when they are free to read, and *next* never 
 
 | siteId | chapter list (no JavaScript) | notes |
 |---|---|---|
-| comix | **first and latest chapter only** (embedded page data) | full list API needs a token minted by obfuscated JS; chapter URLs need a per-chapter id → "next" is only set when it is the directly following chapter |
+| comix | **first and latest chapter only** (embedded page data); on comix.ws / .st / .li (comix.to closed) | full list API needs a token minted by obfuscated JS; chapter URLs need a per-chapter id → "next" is only set when it is the directly following chapter |
 | vortex | JSON API (2 requests) | `vortexmanga.com` → `vortexscans.org` |
 | thunder | chapter links in page | rotating numeric slug prefix is ignored when matching; links use the unprefixed series URL (redirects) |
 | asura | JSON API `api.asurascans.com` | HTML is behind Cloudflare; rotating `-xxxxxxxx` hash ignored when matching; `asuracomic.net` URLs are rebuilt on `asurascans.com` |
@@ -314,6 +345,10 @@ valir): a series shows them as new when they are free to read, and *next* never 
 | valir | page data (Next.js), newest first | series over 100 chapters: the newest 100 (treated as partial) |
 | mangareadorg | chapter links in page, else Madara `POST …/ajax/chapters/` | |
 | kagane | — | Cloudflare everywhere; reader URLs carry opaque ids, so chapters can't be tracked from the URL |
+| manganato | its JSON API `/api/manga/{slug}/chapters` | one site on manganato.gg, natomanga.com, mangakakalot.gg, nelomanga.net, saiyanmanga.com (any domain of that name pattern counts) |
+| weebcentral | `/series/{id}/full-chapter-list` | chapter addresses are ids only: which series and chapter is learnt from the chapter page (title, series link) and the list; bot check from datacenters, fine in your browser |
+| mangadex | public API `api.mangadex.org`, English | chapter addresses are ids (learnt like Weeb Central); not testable from here (bot check): built to its documented API |
+| mangafire | — | chapter numbers from the page title (addresses carry an id); its list comes from a signed, scrambled API, so no new-chapter checks |
 | hostnames (generic) | chapter links in the series page | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); never complete (no guessed next); not `my.mangapin.com` |
 
 Release checks run for the folder chosen in Settings (default 1), each series at most every 6 h,
