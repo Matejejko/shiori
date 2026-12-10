@@ -11,7 +11,7 @@ import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, isBlockedPage, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, candidates, onHost, showsSeries, verified, moveNotice, siteState, SITE_GONE } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
@@ -24,7 +24,10 @@ api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.
 const store = new Store(api.storage.local);
 // the domain each built-in site is used on (synced, Settings → Sites): every address Shiori builds or
 // recognises follows it, so page and tracking work waits for it after the worker wakes
-const sitesReady = store.loadLibrary().then((l) => setSiteHosts(l.sites), () => {});
+const sitesReady = Promise.all([
+  store.loadLibrary().then((l) => setSiteHosts(l.sites), () => {}),
+  api.storage.local.get('chapterIds').then((o) => setLearntChapters(o.chapterIds), () => {}), // see learnFromPage
+]);
 // series pinned on a site before it was built in (stored by host name) move to the built-in site:
 // on start, and after a sync or import brings such series in
 const adopt = () => store.withLock(async () => { const lib = await store.loadLibrary(); if (adoptKnown(lib)) await store.saveLibrary(lib); }).catch(() => {});
@@ -215,6 +218,7 @@ const saveBoxTabs = () => api.storage.session.set({ boxTabs: [...boxTabs] }).cat
 async function showIndicator(tabId, url, again = true) {
   try {
     await sitesReady;
+    await learnFromPage(tabId, url);
     const got = await store.withLock(async () => {
       const cfg = await store.getConfig();
       return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
@@ -223,7 +227,7 @@ async function showIndicator(tabId, url, again = true) {
     await boxTabsReady;
     if (!info) {
       if (boxTabs.delete(tabId)) { saveBoxTabs(); await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [{ url, hide: true }] }); }
-      if (retry && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
+      if ((retry || unresolved(url)) && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
       return;
     }
     await findNext(tabId, url, got.lib, info, page);
@@ -390,6 +394,7 @@ async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId
 
 async function trackTab(tabId, url, { confirmed = false } = {}) {
   await sitesReady;
+  await learnFromPage(tabId, url);
   let saved = null, keep = null;
   const u = (await undoAll())[tabId];
   const far = await store.withLock(async () => {
@@ -478,6 +483,7 @@ async function fetchText(req, siteId = null) {
 
 async function checkOne(entry) {
   const { chapters, complete } = await fetchChapters(entry, (r) => fetchText(r, entry.siteId));
+  if (getAdapter(entry.siteId)?.fromPage && learnChapters(entry.siteId, chapters.map((c) => ({ id: c.id, slug: entry.slug, chap: c.chap })))) await saveLearnt();
   if (!chapters.length) throw Object.assign(new Error('no chapters found (site layout changed or page blocked?)'), { kind: 'layout' });
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
@@ -534,6 +540,24 @@ function runReleaseChecks({ ids = null, force = false }) {
   })().finally(() => { releasesRunning = null; });
   return releasesRunning;
 }
+
+// ---------------------------------------------------------------------------------------
+// chapter addresses that don't say what they are (Weeb Central, MangaDex: an id only; MangaFire: no
+// number): learnt from their pages (title, chapter links) and chapter lists (adapters.learnChapters)
+
+const saveLearnt = () => api.storage.local.set({ chapterIds: learntChapters() }).catch(() => {});
+/** Read what the open page says about its chapters, before it is tracked or gets the box. */
+async function learnFromPage(tabId, url) {
+  const m = matchUrl(url);
+  if (!m || !getAdapter(m.siteId)?.fromPage) return;
+  const [r] = await api.scripting.executeScript({ target: { tabId }, func: () => ({
+    title: document.title,
+    links: [...document.querySelectorAll('a[href]')].slice(0, 3000).map((x) => [x.href, x.textContent.replace(/\s+/g, ' ').trim().slice(0, 80)]),
+  }) }).catch(() => []);
+  if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, r.result))) await saveLearnt();
+}
+/** A chapter page whose chapter is not known yet (its page may still be loading its title). */
+const unresolved = (url) => { const m = matchUrl(url); return !!(m && m.kind === 'chapter' && getAdapter(m.siteId)?.fromPage && (!m.slug || typeof m.chap !== 'number')); };
 
 // ---------------------------------------------------------------------------------------
 // sites that stop working or move (lib/sitehealth.js); this device's view, in storage.local
@@ -734,6 +758,13 @@ export function cleanName(s, hostname = '', chapterPage = false) {
   return n.trim().slice(0, 300);
 }
 
+/** The series' name from the page: its heading, link preview or title, whichever is not just the site's own name (MangaFire's preview title is "MangaFire"). */
+function pageName(scraped, siteId, url, chapterPage) {
+  const host = new URL(url).hostname;
+  const own = [getAdapter(siteId)?.name, host.replace(/^www\./, '').split('.')[0]].filter(Boolean).map((x) => x.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  return [scraped.h1, scraped.ogTitle, scraped.title].map((t) => cleanName(t, host, chapterPage)).find((n) => n && !own.includes(n.toLowerCase().replace(/[^a-z0-9]/g, ''))) || '';
+}
+
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
 const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
   : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
@@ -803,7 +834,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
       siteId, slug,
       url: keepUrl(siteId, slug, match, tab.url),
       // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
-      name: (nameOverride ? String(nameOverride).replace(/\s+/g, ' ').trim().slice(0, 300) : cleanName(scraped.h1 || scraped.ogTitle || scraped.title, new URL(tab.url).hostname, !!page)) || slug,
+      name: (nameOverride ? String(nameOverride).replace(/\s+/g, ' ').trim().slice(0, 300) : pageName(scraped, siteId, tab.url, !!page)) || slug,
       img: cover ? cover.key : undefined,
       progress: readSoFar ? (readSoFar.slug ? { chap: readSoFar.chap, slug: readSoFar.slug, ts: now } : { chap: readSoFar.chap, ts: now }) : undefined,
       cLang: 'en', folder: Number(folder) || 1, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */ ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,

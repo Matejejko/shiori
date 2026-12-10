@@ -59,6 +59,8 @@ export function siteName(siteId) { const a = getAdapter(siteId); return a ? a.na
 export function adapterForHost(hostname) {
   const h = bare(hostname);
   for (const id of Object.keys(SITES)) if (compiled(id).hosts.includes(h)) return getAdapter(id);
+  // a domain the site gave itself that Shiori doesn't list yet (its own family pattern)
+  for (const id of Object.keys(SITES)) if (SITES[id].family && new RegExp(SITES[id].family, 'i').test(h)) return getAdapter(id);
   return null;
 }
 
@@ -89,9 +91,10 @@ export function matchUrl(url) {
   try { path = decodeURI(path); } catch { /* keep raw */ }
   for (const re of c.chapterRe) {
     const m = re.exec(path);
-    if (!m || !m.groups || !m.groups.slug) continue;
+    if (!m || !m.groups || !(m.groups.slug || m.groups.cid)) continue;
     const g = m.groups;
-    const out = { siteId: a.id, slug: g.slug, kind: 'chapter', chap: g.chap !== undefined ? parseChapNumber(g.chap) : null };
+    const k = g.cid ? idChapters.get(`${a.id}|${g.cid}`) : null; // an address that doesn't say it all (see learnChapters)
+    const out = { siteId: a.id, slug: g.slug || (k && k.slug) || null, kind: 'chapter', chap: g.chap !== undefined ? parseChapNumber(g.chap) : k ? k.chap : null };
     if (g.cslug) out.chapSlug = g.cslug;
     if (g.cid) out.cid = g.cid;
     return out;
@@ -101,6 +104,55 @@ export function matchUrl(url) {
     if (m && m.groups && m.groups.slug) return { siteId: a.id, slug: m.groups.slug, kind: 'series' };
   }
   return { siteId: a.id, slug: null, kind: null };
+}
+
+// Chapters whose address doesn't say what they are (Weeb Central, MangaDex: /chapters/<id>, no series and
+// no number; MangaFire: no number): learnt from their own pages and from chapter lists, kept by the
+// background. `${siteId}|${id}` -> {slug, chap}; the newest 5000.
+const idChapters = new Map();
+export function learnChapters(siteId, list) {
+  let n = 0;
+  for (const c of list || []) {
+    if (!c || typeof c.id !== 'string' || typeof c.chap !== 'number' || !Number.isFinite(c.chap)) continue;
+    const k = `${siteId}|${c.id}`, old = idChapters.get(k);
+    const v = { slug: typeof c.slug === 'string' && c.slug ? c.slug : old?.slug, chap: c.chap };
+    if (old && old.slug === v.slug && old.chap === v.chap) continue;
+    idChapters.delete(k); idChapters.set(k, v); n++;
+  }
+  while (idChapters.size > 5000) idChapters.delete(idChapters.keys().next().value);
+  return n; // how many were new
+}
+export const learntChapters = () => Object.fromEntries(idChapters);
+export function setLearntChapters(o) {
+  idChapters.clear();
+  for (const [k, v] of Object.entries(o && typeof o === 'object' ? o : {})) if (v && typeof v.chap === 'number') idChapters.set(k, { slug: typeof v.slug === 'string' ? v.slug : undefined, chap: v.chap });
+}
+
+/**
+ * What a page of such a site says about its chapters: a chapter page its own number (in its title) and
+ * series (its address, else its link to the series page); any page the chapter links it shows with
+ * their number ("Chapter 12"). Only for the series this page belongs to.
+ * @param {{title:string, links:Array<[string,string]>}} page  links: [href, text]
+ * @returns {Array<{id:string, slug:string, chap:number}>}
+ */
+export function chaptersOnPage(url, page) {
+  const here = matchUrl(url);
+  const a = here && getAdapter(here.siteId);
+  if (!a || !a.fromPage || !page) return [];
+  const re = new RegExp(a.fromPage, 'i');
+  const num = (t) => { const m = re.exec(String(t || '')); const n = m ? Number(m[1]) : NaN; return Number.isFinite(n) ? n : null; };
+  const links = (Array.isArray(page.links) ? page.links : []).filter((l) => Array.isArray(l) && typeof l[0] === 'string').map(([h, t]) => [matchUrl(h), t]);
+  let slug = here.slug;
+  if (!slug) slug = links.find(([m]) => m && m.siteId === a.id && m.kind === 'series' && m.slug)?.[0].slug || null;
+  if (!slug) return [];
+  const out = [];
+  if (here.kind === 'chapter' && here.cid) { const chap = num(page.title); if (chap !== null) out.push({ id: here.cid, slug, chap }); }
+  for (const [m, text] of links) {
+    if (!m || m.siteId !== a.id || m.kind !== 'chapter' || !m.cid || (m.slug && m.slug !== slug)) continue;
+    const chap = num(text);
+    if (chap !== null) out.push({ id: m.cid, slug, chap });
+  }
+  return out;
 }
 
 /**

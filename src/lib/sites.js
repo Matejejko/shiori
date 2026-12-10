@@ -18,8 +18,12 @@
 //   linkSlug                         'base' -> user-facing links use slugBase (redirects to current)
 //   list                             how release checks fetch the chapter list (see adapters.js)
 //   family                           regex source: domains that are this site (its other and future domains,
-//                                    e.g. comix.li); default: the host's name with any ending (comix.*)
+//                                    e.g. comix.li); default: the host's name with any ending (comix.*).
+//                                    When set, pages on any such domain are recognised as this site too
 //   domainPages[]                    the site's own page that lists its working domains (when it moves)
+//   fromPage                         regex source with the chapter number as group 1: chapter addresses that
+//                                    don't say what they are (an id only) are learnt from the page's title
+//                                    and its chapter links (adapters.chaptersOnPage); chapterRe has `cid`
 
 const NUM_DASH = '\\d{1,5}(?:-\\d{1,3})?';
 const NUM_DOT = '\\d{1,5}(?:\\.\\d{1,3})?';
@@ -39,6 +43,8 @@ const reEscape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const themesiaChapterForSlug = (slug) =>
   `^/(?<cslug>(?:\\d{9,12}-)?${reEscape(stripThemesiaId(slug))}-(?:chapter-)?(?<chap>\\d{1,5}(?:-\\d)?))/?$`;
 
+// "Chapter 12", "Ch. 12.5", "Episode 3" in a page title or a link
+const CHAP_TEXT = '(?:Chapter|Chap\\.?|Ch\\.?|Episode|Ep\\.?)\\s*(\\d{1,5}(?:\\.\\d{1,3})?)';
 const json = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
 // Comix: the series page embeds its data (incl. the poster) as JSON; the "detail" query is this
@@ -273,6 +279,80 @@ export const SITES = {
         return { chapters, ctx: { found: chapters.length > 0 }, complete: true };
       },
     },
+  },
+  manganato: {
+    // one site under several domains (2026-12: manganato.gg, natomanga.com, mangakakalot.gg, nelomanga.net),
+    // the same addresses on each; it moves often (manganato.com, chapmanganato.to before)
+    // (its chapter pages link their neighbours on yet another one: saiyanmanga.com)
+    name: 'MangaNato', host: 'www.manganato.gg', mirrors: ['www.natomanga.com', 'www.mangakakalot.gg', 'www.nelomanga.net', 'www.saiyanmanga.com'],
+    family: '^(www\\.)?(manganato|natomanga|mangakakalot|nelomanga|saiyanmanga|chapmanganato|readmanganato)\\.[a-z]{2,}$',
+    seriesRe: [`^/manga/(?<slug>${SEG})/?$`],
+    chapterRe: [`^/manga/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>${NUM_DASH}))/?$`],
+    seriesUrl: '/manga/{slug}',
+    chapterUrl: ['/manga/{slug}/{cslug}', '/manga/{slug}/chapter-{chap}'],
+    chapSep: '-',
+    list: {
+      // its own API, every chapter in one answer (the page shows only some, the rest by script)
+      requests: (e, a) => [{ url: `https://${a.host}/api/manga/${encodeURIComponent(e.slug)}/chapters?limit=2000&offset=0` }],
+      parse: (e, text) => {
+        const d = json(text)?.data;
+        const list = Array.isArray(d?.chapters) ? d.chapters : [];
+        return { chapters: list.filter((c) => typeof c.chapter_num === 'number').map((c) => ({ chap: c.chapter_num, slug: String(c.chapter_slug || '') || undefined })), complete: !d?.pagination?.has_more };
+      },
+    },
+  },
+  weebcentral: {
+    name: 'Weeb Central', host: 'weebcentral.com',
+    seriesRe: [`^/series/(?<slug>[0-9A-Z]{26})(?:/[^/?#]*)?/?$`],
+    chapterRe: [`^/chapters/(?<cslug>(?<cid>[0-9A-Z]{26}))/?$`], // an id only: which series and chapter, from its page (fromPage)
+    seriesUrl: '/series/{slug}',
+    chapterUrl: ['/chapters/{cid}'],
+    fromPage: CHAP_TEXT,
+    list: {
+      requests: (e, a) => [{ url: `https://${a.host}/series/${encodeURIComponent(e.slug)}/full-chapter-list` }],
+      parse: (e, text) => {
+        // each chapter link, and the "Chapter N" in what follows it up to the next one
+        const t = String(text), links = [...t.matchAll(/href="[^"]*\/chapters\/([0-9A-Z]{26})"/g)];
+        const chapters = [];
+        links.forEach((m, i) => {
+          const n = new RegExp(CHAP_TEXT, 'i').exec(t.slice(m.index, links[i + 1]?.index ?? m.index + 4000).replace(/<[^>]+>/g, ' '));
+          if (n) chapters.push({ chap: Number(n[1]), id: m[1], slug: m[1] });
+        });
+        return { chapters, complete: true };
+      },
+    },
+  },
+  mangadex: {
+    name: 'MangaDex', host: 'mangadex.org',
+    seriesRe: [`^/title/(?<slug>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/[^/?#]*)?/?$`],
+    chapterRe: [`^/chapter/(?<cslug>(?<cid>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))(?:/\\d+)?/?$`],
+    seriesUrl: '/title/{slug}',
+    chapterUrl: ['/chapter/{cid}'],
+    fromPage: CHAP_TEXT,
+    list: {
+      // its public API (api.mangadex.org); English chapters only
+      // shortcut: English only, add a language setting if you read others
+      requests: (e) => [{ url: `https://api.mangadex.org/manga/${encodeURIComponent(e.slug)}/feed?translatedLanguage[]=en&order[chapter]=desc&limit=500&includeExternalUrl=0&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic` }],
+      parse: (e, text) => {
+        const d = json(text);
+        const list = Array.isArray(d?.data) ? d.data : [];
+        const chapters = list.filter((c) => typeof c?.attributes?.chapter === 'string' && c.attributes.chapter.trim()) // a oneshot has none (not "0")
+          .map((c) => ({ chap: Number(c.attributes.chapter), id: String(c.id || ''), slug: String(c.id || '') }))
+          .filter((c) => Number.isFinite(c.chap) && c.id);
+        return { chapters, complete: !(d && d.total > list.length) };
+      },
+    },
+  },
+  mangafire: {
+    // the comix engine: /title/<id>-<name>, but chapter addresses carry an id, not the number (from the page)
+    name: 'MangaFire', host: 'mangafire.to',
+    seriesRe: [`^/title/(?<slug>${SEG})/?$`],
+    chapterRe: [`^/title/(?<slug>${SEG})/chapter/(?<cslug>(?<cid>[a-z0-9]+))/?$`],
+    seriesUrl: '/title/{slug}',
+    chapterUrl: ['/title/{slug}/chapter/{cid}'],
+    slugKey: (s) => s.split('-')[0],
+    fromPage: CHAP_TEXT,
+    list: null, // its chapter list comes from a signed, scrambled API: no new-chapter checks
   },
   kagane: {
     name: 'Kagane', host: 'kagane.moe', mirrors: ['kagane.to', 'kagane.cx', 'kagane.si', 'kagane.net', 'kagane.org'],

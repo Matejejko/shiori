@@ -1,0 +1,6 @@
+{"result":"ok","response":"collection","data":[
+{"id":"a1b2c3d4-0000-4000-8000-000000000012","type":"chapter","attributes":{"volume":"2","chapter":"12","title":"","translatedLanguage":"en","pages":20}},
+{"id":"a1b2c3d4-0000-4000-8000-000000000115","type":"chapter","attributes":{"volume":"2","chapter":"11.5","title":"Extra","translatedLanguage":"en","pages":8}},
+{"id":"a1b2c3d4-0000-4000-8000-000000000011","type":"chapter","attributes":{"volume":"2","chapter":"11","title":"","translatedLanguage":"en","pages":19}},
+{"id":"a1b2c3d4-0000-4000-8000-0000000000aa","type":"chapter","attributes":{"volume":null,"chapter":null,"title":"Oneshot","translatedLanguage":"en","pages":30}}
+],"limit":500,"offset":0,"total":4}

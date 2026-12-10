@@ -427,13 +427,14 @@ test('unknown sites: .html chapter pages are chapters; a reader page number is n
 test('any manga site: series and chapter pages are recognised from the page; books, home and listing pages are not', async () => {
   const { genericPage, genericCandidate, pageInfo, readTarget, seriesOf, locate } = await import('../src/lib/tracker.js');
   const pages = JSON.parse(readFileSync(join(FIXTURES, 'sites/generic-pages.json'), 'utf8')); // manganato, kunmanga, nyxscans (2026-12-04)
-  for (const [k, p] of Object.entries(pages)) assert.equal(genericPage(p.url, p), k !== 'nato-home', k);
+  for (const [k, p] of Object.entries(pages)) assert.equal(genericPage(p.url, p), !k.startsWith('nato'), k); // manganato is built in since 0.5.0
+  assert.equal(seriesOf(pages['nato-chapter'].url).siteId, 'manganato');
   // a book with chapter-N addresses that link to each other: no manga words, no box
   const book = { text: 'The Rust Programming Language', links: ['https://doc.example/book/chapter-1', 'https://doc.example/book/chapter-3', 'https://doc.example/book'] };
   assert.equal(genericPage('https://doc.example/book/chapter-2', book), false);
   assert.equal(genericPage('https://doc.example/book/chapter-2', { ...book, text: 'Read manga free' }), true);
   // a listing page: its chapter links belong to other series
-  assert.equal(genericPage('https://www.manganato.gg/manga-list/latest', pages['nato-home']), false);
+  assert.equal(genericPage('https://www.kunmanga.online/manga-list/latest', { text: 'Manga', links: pages['kun-series'].links }), false);
   // a series page needs two of its own chapters (one is a "latest" box anywhere)
   const one = { text: 'Manga', links: ['https://m.example/manga/x/chapter-1'] };
   assert.equal(genericPage('https://m.example/manga/x', one), false);
@@ -462,17 +463,15 @@ test('release checks on any site: its series page as the site writes it, this se
   const html = (k) => pages[k].links.map((u) => `<a href="${u}">x</a>`).join('');
   const mk = (siteId, slug, read) => ({ siteId, slug, name: 'S', cLang: 'en', folder: 1, tags: [], progress: { chap: read, ts: 1 }, ts: 1, createTs: 1, id: 'Generic001' });
   const run = async (e, k) => { let asked; const r = await fetchChapters(e, async (req) => { asked = req.url; return html(k); }); return { asked, r, e2: applyChapters(e, r.chapters, 5, { complete: r.complete }) }; };
-  // manganato's page links 99 and 50 (the rest comes by script): the newest is right, the next stays unknown
-  let { asked, r, e2 } = await run(mk('www.manganato.gg', '/manga/a-game-that-saves-humankind', 97), 'nato-series');
-  assert.equal(asked, 'https://www.manganato.gg/manga/a-game-that-saves-humankind'); // no "/" added: kunmanga and nyx redirect that to plain http
-  assert.deepEqual([r.complete, e2.latest.chap, e2.next], [false, 99, undefined]);
-  ({ r, e2 } = await run(mk('nyxscans.com', '/series/accidental-love', 77), 'nyx-series'));
+  let { asked, r, e2 } = await run(mk('nyxscans.com', '/series/accidental-love', 77), 'nyx-series');
+  assert.equal(asked, 'https://nyxscans.com/series/accidental-love'); // no "/" added: kunmanga and nyx redirect that to plain http
+  assert.equal(r.complete, false); // a page may list only some chapters: never a guessed next
   assert.deepEqual([e2.latest.chap, e2.next], [98, { chap: 77.1, slug: '/series/accidental-love/chapter-77.1', ts: 5 }]);
   assert.equal(chapterUrl(e2, e2.next), 'https://nyxscans.com/series/accidental-love/chapter-77.1'); // Continue links there
   ({ r } = await run(mk('www.kunmanga.online', '/manga/first-class-seat-to-the-abyss', 10), 'kun-series'));
   assert.deepEqual(r.chapters.map((c) => c.chap).sort((a, b) => a - b), [1, 11, 12]);
   // the page's other series (sidebars, latest updates) are not this one's chapters
-  ({ r } = await run(mk('www.manganato.gg', '/manga/not-on-this-page', 1), 'nato-home'));
+  ({ r } = await run(mk('www.kunmanga.online', '/manga/not-on-this-page', 1), 'kun-series'));
   assert.deepEqual(r.chapters, []);
   // due like any series in the release folder; MangaPin's own reader (an app page) is never asked
   const lib = emptyLibrary();
@@ -578,6 +577,50 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.equal(siteState({ ok: 3000, fail: { at: 2000, kind: 'down' } }).state, 'ok'); // worked since
   assert.equal(siteState({ fail: { at: 2000, kind: 'blocked' } }).state, 'blocked');
   assert.equal(siteState({ visit: 5 }).state, 'ok');
+});
+
+test('new sites: MangaNato (any of its domains), Weeb Central, MangaDex, MangaFire', async () => {
+  const { matchUrl, extractChapters, chapterUrl, seriesUrl, chaptersOnPage, learnChapters, setLearntChapters } = await import('../src/lib/adapters.js');
+  const { locate } = await import('../src/lib/tracker.js');
+  const fx = (f) => readFileSync(join(FIXTURES, 'sites', f), 'utf8');
+  // MangaNato: one site on several domains, chapters from its API (saved 2026-12-10), half chapters "chapter-148-5"
+  for (const h of ['www.manganato.gg', 'www.natomanga.com', 'www.mangakakalot.gg', 'www.nelomanga.net', 'www.saiyanmanga.com', 'manganato.example']) assert.equal(matchUrl(`https://${h}/manga/a-game-that-saves-humankind/chapter-148-5`).chap, 148.5, h); // .example: a future one, by its name
+  const nato = { siteId: 'manganato', slug: 'a-game-that-saves-humankind' };
+  const r = extractChapters(nato, fx('manganato-chapters-api.json'), {});
+  assert.deepEqual(r.chapters.map((c) => c.chap), [155, 154, 153, 152, 148.5]);
+  assert.equal(r.complete, true);
+  assert.equal(chapterUrl(nato, r.chapters[4]), 'https://www.manganato.gg/manga/a-game-that-saves-humankind/chapter-148-5');
+  // Weeb Central: a chapter address is an id only; its page (title, series link) says which series and chapter
+  const wc = JSON.parse(fx('weebcentral-chapter-page.json'));
+  try {
+    setLearntChapters({});
+    assert.equal(matchUrl(wc.url).slug, null);
+    const got = chaptersOnPage(wc.url, wc);
+    assert.deepEqual(got, [{ id: '01M9DW52MT1RYFCB5Z68S59FQE', slug: '01KB7YRNH4N0TQG3M75SB3ZP0T', chap: 51.1 }]);
+    learnChapters('weebcentral', got);
+    assert.deepEqual([matchUrl(wc.url).slug, matchUrl(wc.url).chap], ['01KB7YRNH4N0TQG3M75SB3ZP0T', 51.1]);
+    const lib = emptyLibrary();
+    addEntry(lib, { siteId: 'weebcentral', slug: '01KB7YRNH4N0TQG3M75SB3ZP0T', name: 'Haimiya', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'Weebcent01' });
+    assert.equal(locate(lib, wc.url).match.chap, 51.1); // tracked like any chapter now
+    // its full chapter list (saved slice): numbers and ids, and the next chapter's address
+    const wl = extractChapters({ siteId: 'weebcentral', slug: '01KB7YRNH4N0TQG3M75SB3ZP0T' }, fx('weebcentral-full-chapter-list-slice.html'), {});
+    assert.deepEqual(wl.chapters.map((c) => [c.chap, c.id]), [[51.1, '01M9DW52MT1RYFCB5Z68S59FQE'], [50, '01M8VQB58483M61VDNT2P0GY0B'], [49, '01M7QQCCT8ADEE2T9C5VQ3CTQG']]);
+    assert.equal(chapterUrl({ siteId: 'weebcentral', slug: 'x' }, { chap: 50, id: '01M8VQB58483M61VDNT2P0GY0B' }), 'https://weebcentral.com/chapters/01M8VQB58483M61VDNT2P0GY0B');
+    assert.equal(seriesUrl({ siteId: 'weebcentral', slug: '01KB7YRNH4N0TQG3M75SB3ZP0T' }), 'https://weebcentral.com/series/01KB7YRNH4N0TQG3M75SB3ZP0T');
+    // a series page teaches its chapter links too; another series' chapters on it are not this one's
+    const page = { title: 'Haimiya', links: [['https://weebcentral.com/chapters/01M8VQB58483M61VDNT2P0GY0B', 'Chapter 50'], ['https://weebcentral.com/series/01KB7YRNH4N0TQG3M75SB3ZP0T', '']] };
+    assert.deepEqual(chaptersOnPage('https://weebcentral.com/series/01KB7YRNH4N0TQG3M75SB3ZP0T/haimiya', page), [{ id: '01M8VQB58483M61VDNT2P0GY0B', slug: '01KB7YRNH4N0TQG3M75SB3ZP0T', chap: 50 }]);
+    // MangaFire: the series is in the address, the number only in the page title
+    const mf = 'https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer/chapter/od1j1qx';
+    assert.deepEqual(chaptersOnPage(mf, { title: 'All-Class Awakening: God Slayer - Chapter 174', links: [] }), [{ id: 'od1j1qx', slug: 'ro8ro-all-class-awakening-god-slayer', chap: 174 }]);
+    assert.deepEqual(chaptersOnPage(mf, { title: 'MangaFire', links: [] }), []); // not drawn yet: nothing learnt, nothing guessed
+  } finally { setLearntChapters({}); }
+  // MangaDex: its public API (a sample in its documented shape: this server can't reach it), English
+  const md = { siteId: 'mangadex', slug: 'b0b0b0b0-1111-4222-8333-444455556666' };
+  const dx = extractChapters(md, fx('mangadex-feed-documented.json'), {});
+  assert.deepEqual(dx.chapters.map((c) => c.chap), [12, 11.5, 11]); // a oneshot without a number is left out
+  assert.equal(chapterUrl(md, dx.chapters[0]), 'https://mangadex.org/chapter/a1b2c3d4-0000-4000-8000-000000000012');
+  assert.equal(matchUrl('https://mangadex.org/chapter/a1b2c3d4-0000-4000-8000-000000000012/3').cid, 'a1b2c3d4-0000-4000-8000-000000000012');
 });
 
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
