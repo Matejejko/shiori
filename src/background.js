@@ -10,10 +10,10 @@ import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
-import { applyChapters, fetchChapters, dueEntries, isBlockedPage, canCheck } from './lib/releases.js';
+import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
-import { failKind, isFamily, candidates, onHost, showsSeries, verified, moveNotice, siteState, SITE_GONE } from './lib/sitehealth.js';
+import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
 
@@ -459,6 +459,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
 async function fetchText(req, siteId = null) {
   const host = new URL(req.url).host;
+  // whatever built the address (a synced site domain, an imported series): never this machine or the home network
+  if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
   const wait = (lastHit.get(host) || 0) + HOST_GAP_MS - Date.now();
   if (wait > 0) await sleep(wait);
   lastHit.set(host, Date.now());
@@ -563,8 +565,7 @@ const unresolved = (url) => { const m = matchUrl(url); return !!(m && m.kind ===
 // ---------------------------------------------------------------------------------------
 // sites that stop working or move (lib/sitehealth.js); this device's view, in storage.local
 
-const SITES_HOME = Object.fromEntries(Object.entries(SITES).map(([id, x]) => [id, x.host]));
-const SITES_ALT = Object.fromEntries(Object.entries(SITES).map(([id, x]) => [id, x.mirrors || []]));
+const ownHosts = (siteId) => (SITES[siteId] ? [SITES[siteId].host, ...(SITES[siteId].mirrors || [])] : []); // its built-in domains
 const healthAll = async () => (await api.storage.local.get('siteHealth')).siteHealth || {};
 let healthChain = Promise.resolve();
 /** Change the site health record (one change at a time). */
@@ -606,23 +607,13 @@ async function lookAround(siteId, { manual = false } = {}) {
   const h0 = (await healthAll())[siteId] || {};
   if (!manual && h0.looked && Date.now() - h0.looked < 12 * 3600e3) return null;
   await updateHealth((all) => { (all[siteId] ||= {}).looked = Date.now(); });
-  const pages = [];
-  for (const u of [...(a.domainPages || []), ...(h0.fail?.to ? [h0.fail.to] : [])]) {
-    try { pages.push(await fetchText({ url: u })); } catch (err) { if (typeof err.text === 'string') pages.push(err.text); }
-  }
-  const hosts = candidates(siteId, { pages, listed: [...(movedTo.has(siteId) ? [movedTo.get(siteId)] : []), ...(await listedHosts(siteId))] }).slice(0, 6);
   const lib = await store.loadLibrary();
-  const mine = [...lib.entries.values()].filter((e) => e.siteId === siteId && typeof e.name === 'string').slice(0, 3);
-  const found = [];
-  for (const host of hosts) {
-    let checked = 0;
-    for (const e of mine) {
-      const u = onHost(seriesUrl(e, { link: true }), host);
-      if (!u) continue;
-      try { if (showsSeries(await fetchText({ url: u }, siteId), e)) checked++; } catch { /* not there */ }
-    }
-    found.push({ host, at: Date.now(), checked, of: mine.length });
-  }
+  const found = await findDomains(siteId, {
+    entries: [...lib.entries.values()],
+    pages: [...(a.domainPages || []), ...(h0.fail?.to ? [h0.fail.to] : [])],
+    listed: [...(movedTo.has(siteId) ? [movedTo.get(siteId)] : []), ...(await listedHosts(siteId))],
+    fetchText,
+  });
   let notice = null;
   await updateHealth((all) => { const h = all[siteId] ||= {}; h.found = found; notice = moveNotice(siteId, h); });
   if (notice) await addNotices([notice]);
@@ -633,7 +624,7 @@ async function lookAround(siteId, { manual = false } = {}) {
 async function switchSite(siteId, host) {
   const a = getAdapter(siteId);
   const h = (await healthAll())[siteId] || {};
-  const own = [SITES_HOME[siteId], ...(SITES_ALT[siteId] || [])];
+  const own = ownHosts(siteId);
   const ok = (h.found || []).some((f) => f.host === host && verified(f.checked, f.of)) || own.includes(host);
   if (!a || !ok) throw new Error('Shiori has not seen your series on that domain: use Check now first.');
   await store.withLock(async () => {
@@ -991,7 +982,7 @@ const handlers = {
       return {
         ...r, name: a ? a.name : r.siteId, builtIn: !!a, host: a ? a.host : r.siteId,
         // the domains you can switch to: its own ones, and ones that showed your series
-        hosts: a ? [...new Set([SITES_HOME[r.siteId], ...(SITES_ALT[r.siteId] || []), ...(h.found || []).filter((f) => verified(f.checked, f.of)).map((f) => f.host)])] : [],
+        hosts: a ? [...new Set([...ownHosts(r.siteId), ...(h.found || []).filter((f) => verified(f.checked, f.of)).map((f) => f.host)])] : [],
         canCheck: [...lib.entries.values()].some((e) => e.siteId === r.siteId && canCheck(e)),
         ...siteState(h), ok: h.ok, visit: h.visit, fail: h.fail, looked: h.looked, found: h.found,
       };

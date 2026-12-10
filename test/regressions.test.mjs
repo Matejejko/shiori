@@ -515,6 +515,13 @@ test('a site that moved: the chosen domain builds every address, the old one is 
     assert.equal(liveUrl('comix', 'https://example.org/x'), 'https://example.org/x'); // not one of its domains: untouched
     setSiteHosts({ comix: { host: 'not a host', ts: 1 }, nosuchsite: { host: 'a.b', ts: 1 } });
     assert.equal(getAdapter('comix').host, 'comix.ws'); // ignored: nothing changes
+    // a crafted library.json or import can't send a site to another domain, nor to the home network
+    for (const host of ['comix-login.evil.example', 'nas.local', '192.168.0.1', 'comix.lan']) {
+      setSiteHosts({ comix: { host, ts: 9e12 } });
+      assert.equal(getAdapter('comix').host, 'comix.ws', host);
+    }
+    setSiteHosts({ manganato: { host: 'www.saiyanmanga.com', ts: 1 }, comix: { host: 'comix.li', ts: 1 } }); // its own ones: yes
+    assert.deepEqual([getAdapter('manganato').host, getAdapter('comix').host], ['www.saiyanmanga.com', 'comix.li']);
   } finally { setSiteHosts({}); }
   // the newest choice wins on every device; malformed values are dropped
   const a = { comix: { host: 'comix.ws', ts: 1 } }, b = { comix: { host: 'comix.st', ts: 2 }, x: { host: 5, ts: 1 }, __proto__: null };
@@ -621,6 +628,29 @@ test('new sites: MangaNato (any of its domains), Weeb Central, MangaDex, MangaFi
   assert.deepEqual(dx.chapters.map((c) => c.chap), [12, 11.5, 11]); // a oneshot without a number is left out
   assert.equal(chapterUrl(md, dx.chapters[0]), 'https://mangadex.org/chapter/a1b2c3d4-0000-4000-8000-000000000012');
   assert.equal(matchUrl('https://mangadex.org/chapter/a1b2c3d4-0000-4000-8000-000000000012/3').cid, 'a1b2c3d4-0000-4000-8000-000000000012');
+});
+
+test('site moves: the search itself, on comix\'s real move page, with a fake web', async () => {
+  const { findDomains, moveNotice } = await import('../src/lib/sitehealth.js');
+  const move = readFileSync(join(FIXTURES, 'sites/comix-domain-move.html'), 'utf8');
+  const asked = [];
+  const web = {
+    'https://mycomix.info/': move, // the site's own domain list (the same links as its move page)
+    'https://comix.st/title/grxr9-an-extra-stole-the-male-leads': '<title>An Extra Stole the Male Leads - Comix</title>',
+    'https://comix.st/title/1j7n-not-interested-in-dating': '<title>Not Interested in Dating - Comix</title>',
+    'https://comix.li/title/grxr9-an-extra-stole-the-male-leads': '<title>Just a moment...</title>', // a bot check: not counted
+  };
+  const fetchText = async ({ url }) => { asked.push(url); if (url in web) return web[url]; throw Object.assign(new Error('no'), { kind: 'missing' }); };
+  const mk = (id, slug, name) => ({ id, siteId: 'comix', slug, name });
+  const entries = [mk('A', 'grxr9-an-extra-stole-the-male-leads', 'An Extra Stole the Male Leads'), mk('B', '1j7n-not-interested-in-dating', 'Not Interested in Dating'), { id: 'C', siteId: 'arena', slug: 'x', name: 'Other site' }];
+  const found = await findDomains('comix', { entries, pages: ['https://mycomix.info/'], listed: ['nas.local'], fetchText, now: () => 5 });
+  assert.deepEqual(found, [
+    { host: 'comix.st', at: 5, checked: 2, of: 2 },
+    { host: 'comix.li', at: 5, checked: 0, of: 2 },
+  ]); // comix.ws is the one in use; nas.local is never asked
+  assert.ok(!asked.some((u) => u.includes('nas.local') || u.includes('/title/x')), asked.join(' ')); // nor the other site's series
+  const n = moveNotice('comix', { ok: 1, fail: { at: 2, kind: 'moved' }, found });
+  assert.deepEqual([n.to, n.checked, n.of], ['comix.st', 2, 2]);
 });
 
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
