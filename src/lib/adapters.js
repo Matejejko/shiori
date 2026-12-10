@@ -7,6 +7,7 @@
 // For raw-hostname siteIds (generic sites) MangaPin stores the full path as slug.
 
 import { SITES } from './sites.js';
+import { privateUrl } from './cover.js';
 
 const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 const isAbs = (s) => /^https?:\/\//i.test(s);
@@ -28,11 +29,25 @@ function compiled(id) {
 // keeps this current). Its own domain then counts as an old one: addresses there are rebuilt on the new.
 export const HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 let moved = {};
+/**
+ * A domain that is this built-in site: one of its own, or its name pattern (`family`, else its host's name
+ * with any ending: comix.*), never this machine or the home network. Synced choices and found domains must be.
+ */
+export function isSiteDomain(siteId, host) {
+  const s = Object.prototype.hasOwnProperty.call(SITES, siteId) ? SITES[siteId] : null;
+  const h = String(host || '').toLowerCase();
+  if (!s || !HOST_RE.test(h) || privateUrl(`https://${h}/`)) return false;
+  if ([s.host, ...(s.mirrors || []), ...(s.legacyHosts || [])].map(bare).includes(bare(h))) return true;
+  const family = s.family || `^(www\\.)?${bare(s.host).split('.').slice(0, -1).join('\\.')}\\.[a-z]{2,}$`;
+  return new RegExp(family, 'i').test(h);
+}
+
 export function setSiteHosts(sites) {
   const next = {};
   for (const [id, v] of Object.entries(sites && typeof sites === 'object' ? sites : {})) {
     const h = v && typeof v.host === 'string' ? v.host.toLowerCase() : '';
-    if (Object.prototype.hasOwnProperty.call(SITES, id) && HOST_RE.test(h) && bare(h) !== bare(SITES[id].host)) next[id] = h;
+    // a synced or imported choice is only ever one of the site's own domains (a crafted file can't send you elsewhere)
+    if (isSiteDomain(id, h) && bare(h) !== bare(SITES[id].host)) next[id] = h;
   }
   if (JSON.stringify(next) !== JSON.stringify(moved)) { moved = next; cache.clear(); }
 }

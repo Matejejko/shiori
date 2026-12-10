@@ -10,8 +10,9 @@
 //   dismissed?: {host, at}        "Not now" on the notice for that domain
 // } }
 
-import { getAdapter, HOST_RE } from './adapters.js';
+import { getAdapter, HOST_RE, isSiteDomain, seriesUrl } from './adapters.js';
 import { privateUrl } from './cover.js';
+import { isBlockedPage } from './releases.js';
 
 const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 
@@ -29,27 +30,16 @@ export function failKind({ requested, res, text } = {}) {
     // a "we moved" page: a whole part of the address says so (comix: /user/domain-move), not a series name
     if (/(^|\/)(domain[-_]?(move|moved|change)|moved|new[-_]?domains?|domains)(\/|\.|$)/i.test(to.pathname)) return 'moved';
   }
-  if (text !== undefined && isBlocked(text)) return 'blocked';
+  if (text !== undefined && isBlockedPage(text)) return 'blocked';
   if (res.status === 404 || res.status === 410) return 'missing';
   if (res.status >= 500) return 'error';
   return null; // it answered: anything wrong is the page itself (layout)
 }
-const isBlocked = (text) => /<title>\s*(Just a moment\.\.\.|Attention Required!|Access denied)/i.test(String(text).slice(0, 8000))
-  || /cf_chl_opt|cf-chl-widget|cf-error-details/i.test(String(text).slice(0, 8000));
 
 /** Failure kinds that say the site itself is gone or elsewhere (not one series, not a bot check). */
 export const SITE_GONE = new Set(['down', 'moved']);
 
-/** Domains that are this site: its own family pattern, else its host's name with any ending (comix.*). */
-function familyRe(a) {
-  if (a.family) return new RegExp(a.family, 'i');
-  const name = bare(a.host).split('.').slice(0, -1).join('\\.');
-  return new RegExp(`^(www\\.)?${name}\\.[a-z]{2,}$`, 'i');
-}
-export function isFamily(siteId, host) {
-  const a = getAdapter(siteId);
-  return !!a && HOST_RE.test(host) && familyRe(a).test(host) && !privateUrl(`https://${host}/`);
-}
+export const isFamily = isSiteDomain; // a domain that is this site (adapters.isSiteDomain)
 
 /** Other domains of a site named in a page (its official domain list, its "we moved" page). */
 export function hostsIn(siteId, html) {
@@ -81,7 +71,7 @@ export function onHost(url, host) {
 
 /** Does this page show that series? It answered, is no bot check, and names it. */
 export function showsSeries(text, entry) {
-  if (typeof text !== 'string' || isBlocked(text)) return false;
+  if (typeof text !== 'string' || isBlockedPage(text)) return false;
   const t = text.toLowerCase();
   const name = String(entry.name || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 24);
   return name.length >= 3 && t.includes(name);
@@ -111,4 +101,29 @@ export function moveNotice(siteId, h = {}, now = Date.now()) {
   if (h.dismissed && h.dismissed.host === s.to && now - h.dismissed.at < 7 * 86400e3) return null;
   const a = getAdapter(siteId);
   return { kind: 'moved', id: siteId, name: a ? a.name : siteId, from: a ? a.host : '', to: s.to, checked: s.found.checked, of: s.found.of, why: h.fail.kind };
+}
+
+/**
+ * Where a built-in site that seems gone may be now: the domains named in its own pages (`pages`: its
+ * domain list, its "we moved" page), its mirrors and `listed` ones, each opened with up to 3 of your
+ * series there. `fetchText(req, siteId)` fetches (throws on failure; a failure may carry the page as err.text).
+ * @returns {Promise<Array<{host, at, checked, of}>>}
+ */
+export async function findDomains(siteId, { entries, pages = [], listed = [], fetchText, now = Date.now }) {
+  const texts = [];
+  for (const url of pages) {
+    try { texts.push(await fetchText({ url })); } catch (err) { if (typeof err.text === 'string') texts.push(err.text); }
+  }
+  const mine = entries.filter((e) => e.siteId === siteId && typeof e.name === 'string').slice(0, 3);
+  const found = [];
+  for (const host of candidates(siteId, { pages: texts, listed }).slice(0, 6)) {
+    let checked = 0;
+    for (const e of mine) {
+      const url = onHost(seriesUrl(e, { link: true }), host);
+      if (!url) continue;
+      try { if (showsSeries(await fetchText({ url }, siteId), e)) checked++; } catch { /* not there */ }
+    }
+    found.push({ host, at: now(), checked, of: mine.length });
+  }
+  return found;
 }
