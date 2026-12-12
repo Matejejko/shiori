@@ -702,22 +702,42 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
-  await t.test('Settings → Sites: every site with your series, its state, and the domain a built-in one is used on', async () => {
+  await t.test('Settings → Sites: every site with your series, its state, its icon and link, and the domain a built-in one is used on', async () => {
+    // comix's home page names its icon: the background fetches it once and keeps it
+    const icon = Buffer.from(await app.evaluate(async () => {
+      const c = new OffscreenCanvas(96, 96); const g = c.getContext('2d'); g.fillStyle = '#7c3aed'; g.fillRect(0, 0, 96, 96);
+      const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let str = ''; for (const x of b) str += String.fromCharCode(x);
+      return btoa(str);
+    }), 'base64');
+    let iconHits = 0;
+    await ctx.route('https://comix.ws/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><link rel="icon" sizes="96x96" href="/e2e-icon.png"><title>Comix</title>' }));
+    await ctx.route('https://comix.ws/e2e-icon.png', (r) => { iconHits++; r.fulfill({ status: 200, contentType: 'image/png', body: icon }); });
+    await ctx.route('https://comix.st/', (r) => r.abort()); // after the switch: no icon there, the kept one stays
+    await sw.evaluate(() => chrome.storage.local.remove('siteIcons'));
     await app.click('#openSettings'); await app.click('#menu button[data-tab=sites]');
     await app.waitForSelector('#sites .site');
     const cards = await app.$$eval('#sites .site h2', (n) => n.map((x) => x.textContent));
     assert.ok(cards.includes('Comix'), cards.join(','));
     const comix = app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) });
-    assert.match(await comix.textContent(), /On comix\.ws\..*Last check that worked/);
-    // switch to another of its domains (synced), then back
+    assert.match(await comix.textContent(), /comix\.ws ↗.*Last check that worked/);
+    assert.deepEqual(await comix.locator('a.site-link').evaluate((a) => [a.href, a.target, a.rel]), ['https://comix.ws/', '_blank', 'noopener noreferrer']);
+    await comix.locator('.site-logo img').waitFor({ timeout: 15000 }); // swapped in once fetched, no reload
+    assert.equal(iconHits, 1);
+    assert.ok(await sw.evaluate(async () => (await chrome.storage.local.get('siteIcons')).siteIcons.comix.img), 'the icon is kept');
+    // every card is the same size, actions at the bottom
+    const heights = await app.$$eval('#sites .site', (n) => n.map((x) => x.getBoundingClientRect().height));
+    assert.ok(heights.length > 1 && heights.every((x) => Math.abs(x - heights[0]) < 1), heights.join(','));
+    // switch to another of its domains (synced), then back; the icon stays (it is asked for again on the new domain)
+    const linkIs = (host) => app.waitForFunction((x) => [...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.querySelector('.site-link')?.textContent === `${x} ↗`, host);
     await comix.locator('select').selectOption('comix.st');
     await comix.locator('button:text-is("Switch")').click();
-    await app.waitForFunction(() => /On comix\.st\./.test([...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.textContent || ''));
+    await linkIs('comix.st');
     assert.deepEqual(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).sites.comix.host), 'comix.st');
     if (process.env.SHIORI_SHOTS) await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sites.png', fullPage: true });
-    await app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) }).locator('select').selectOption('comix.ws');
-    await app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) }).locator('button:text-is("Switch")').click();
-    await app.waitForFunction(() => /On comix\.ws\./.test([...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.textContent || ''));
+    await comix.locator('select').selectOption('comix.ws');
+    await comix.locator('button:text-is("Switch")').click();
+    await linkIs('comix.ws');
     // a domain that never showed your series is refused
     await assert.rejects(sw.evaluate(() => self.shiori.handlers.switchSite({ siteId: 'comix', host: 'comix-clone.example' })), /not seen your series/);
     await app.click('#folderTabs button[data-folder=""]');

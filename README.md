@@ -329,6 +329,9 @@ blocked by a bot check (reading in your browser still works), not working since 
 moved to a domain that showed your series; the last check that worked; the last time the box showed
 there. **Check now** checks that site's series and looks for its other domains; for a built-in site
 you can pick the domain it is used on (its own domains, or ones that showed your series).
+Each card links to the site's home page (on the domain in use) and shows the site's own icon: the
+background fetches it once from the site (no cookies), keeps it in this browser for a month, and
+doesn't ask while new-chapter checks are off. A site that gives none (bot check) shows its first letter.
 
 ## Sites
 

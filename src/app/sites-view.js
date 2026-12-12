@@ -1,6 +1,6 @@
 // Settings → Sites: every site you have series on, whether it works (this device's view), and for a
 // built-in site the domain it is used on, with Switch when it moved (see lib/sitehealth.js).
-import { h, clear, send, ago } from '../ui/dom.js';
+import { h, clear, send, ago, api, coverUrl } from '../ui/dom.js';
 import { $ } from './shared.js';
 
 const KIND = {
@@ -9,16 +9,35 @@ const KIND = {
   error: 'answers with an error', layout: 'shows no chapter list Shiori can read (its page changed?)',
 };
 
+// tone: the card's colour; pill: its status in a word or two
 function status(s) {
   const since = s.since ? ` since ${ago(s.since)}` : '';
-  if (s.state === 'ok') return { cls: 'ok-text', text: 'Working' };
-  if (s.state === 'moved') return { cls: 'warn-text', text: `Not working${since}: ${s.to} shows your series there. Switch to it below.` };
-  if (s.state === 'gone') return { cls: 'err-text', text: `Not working${since}: it ${KIND[s.fail?.kind] || 'fails'}.${s.builtIn ? ' No other domain of it found yet.' : ''}` };
-  if (s.state === 'blocked') return { cls: 'muted', text: 'Checks for new chapters are blocked by a bot check. Reading there in your browser still works.' };
-  if (s.state === 'layout') return { cls: 'warn-text', text: `Checks fail${since}: it ${KIND[s.fail?.kind] || KIND.layout}.` };
-  if (!s.canCheck && !s.builtIn) return { cls: 'muted', text: 'Shiori can\'t check this site for new chapters.' };
-  return { cls: 'muted', text: 'Not checked yet on this device.' };
+  if (s.state === 'ok') return { tone: 'ok', pill: 'Working', text: null };
+  if (s.state === 'moved') return { tone: 'warn', pill: 'Moved', text: `Not working${since}: ${s.to} shows your series there. Switch to it below.` };
+  if (s.state === 'gone') return { tone: 'err', pill: 'Not working', text: `Not working${since}: it ${KIND[s.fail?.kind] || 'fails'}.${s.builtIn ? ' No other domain of it found yet.' : ''}` };
+  if (s.state === 'blocked') return { tone: 'idle', pill: 'Bot check', text: 'Checks for new chapters are blocked by a bot check. Reading there in your browser still works.' };
+  if (s.state === 'layout') return { tone: 'warn', pill: 'Checks fail', text: `Checks fail${since}: it ${KIND[s.fail?.kind] || KIND.layout}.` };
+  if (!s.canCheck && !s.builtIn) return { tone: 'idle', pill: 'No checks', text: 'Shiori can\'t check this site for new chapters.' };
+  return { tone: 'idle', pill: 'Not checked', text: 'Not checked yet on this device.' };
 }
+
+/** The site's own icon (background: fetched once, kept a month), else its first letter. */
+function logo(s) {
+  const el = h('span', { class: 'site-logo', dataset: { site: s.siteId }, attrs: { 'aria-hidden': 'true' } });
+  let hue = 0;
+  for (const c of s.name) hue = (hue * 31 + c.charCodeAt(0)) % 360;
+  el.style.setProperty('--hue', hue);
+  setLogo(el, s.icon, s.name);
+  return el;
+}
+function setLogo(el, img, name) {
+  if (img) clear(el).append(h('img', { src: coverUrl(`icon:${el.dataset.site}:${img.length}:${img.slice(-16)}`, img), attrs: { alt: '' } }));
+  else el.textContent = (name.replace(/^www\./, '').match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
+  el.classList.toggle('letter', !img);
+}
+api.runtime.onMessage.addListener((m) => {
+  if (m && m.type === 'siteIcon') for (const el of document.querySelectorAll('.site-logo')) if (el.dataset.site === m.siteId) setLogo(el, m.img, '');
+});
 
 export async function renderSites() {
   const box = $('sites');
@@ -43,14 +62,21 @@ export async function renderSites() {
       sel.addEventListener('change', () => { sw.hidden = sel.value === s.host; });
       pick = h('div', { class: 'row tight' }, h('label', { class: 'small' }, 'Domain ', sel), sw);
     }
-    return h('div', { class: 'card stack site' },
-      h('div', { class: 'row between' },
-        h('h2', { text: s.name }),
-        h('span', { class: 'small muted', text: `${s.series} series${s.failing ? ` · ${s.failing} failing` : ''}` })),
-      h('p', { class: `small ${st.cls}`, text: st.text }),
-      h('p', { class: 'small muted', text: `${s.builtIn ? `On ${s.host}. ` : ''}Last check that worked: ${ago(s.ok)}. Box last showed there: ${ago(s.visit)}.` }),
+    return h('div', { class: `card site tone-${st.tone}` },
+      h('div', { class: 'site-head' },
+        logo(s),
+        h('div', { class: 'grow' },
+          h('h2', { text: s.name }),
+          s.link ? h('a', { class: 'small site-link', href: s.link, target: '_blank', rel: 'noopener noreferrer', text: `${s.host} ↗`, title: `Open ${s.host} in a new tab` })
+            : h('span', { class: 'small muted', text: s.host })),
+        h('span', { class: `site-pill tone-${st.tone}`, text: st.pill })),
+      h('div', { class: 'row tight' },
+        h('span', { class: 'chip', text: `${s.series} series` }),
+        s.failing ? h('span', { class: 'chip err-text', text: `${s.failing} failing` }) : null),
+      st.text ? h('p', { class: 'small', text: st.text }) : null,
+      h('p', { class: 'small muted', text: `Last check that worked: ${ago(s.ok)}. Box last showed there: ${ago(s.visit)}.` }),
       s.fail && s.state !== 'ok' ? h('p', { class: 'small muted', text: s.fail.error }) : null,
-      h('div', { class: 'row tight' }, check, pick),
+      h('div', { class: 'row tight site-foot' }, check, pick),
       msg);
   }));
 }

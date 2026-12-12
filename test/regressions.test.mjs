@@ -1024,3 +1024,11 @@ test('crafted files: entries with a non-text name/site/slug or absurd nesting ar
   assert.deepEqual(mp.entries.map((e) => e.id), ['Aaaaaaaaa1']);
   assert.equal(mp.droppedEntries, 2);
 });
+
+test('site icons: the page\'s own icon links, largest first, never SVG or a script address; /favicon.ico last', async () => {
+  const { iconLinks } = await import('../src/lib/sitehealth.js');
+  const html = '<link rel="icon" href="/f.png" sizes="32x32"><link rel=apple-touch-icon href=/a.png>'
+    + '<link rel="icon" type="image/svg+xml" href="/x.svg"><link rel=stylesheet href=/s.css><link rel="shortcut icon" href="javascript:alert(1)">';
+  assert.deepEqual(iconLinks(html, 'https://comix.ws/'), ['https://comix.ws/a.png', 'https://comix.ws/f.png', 'https://comix.ws/favicon.ico']);
+  assert.deepEqual(iconLinks('', 'https://x.org/'), ['https://x.org/favicon.ico']);
+});
