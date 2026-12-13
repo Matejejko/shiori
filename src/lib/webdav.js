@@ -37,7 +37,7 @@ export class WebDav {
     try { u = new URL(url); } catch { throw new DavError('Server URL is not a valid URL', 0, 'config'); }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new DavError('Server URL must be http(s)', 0, 'config');
     // Basic auth sends the token in clear text over http: only allowed for this machine
-    if (u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) throw new DavError('Server URL must use https:// (the app token would travel unencrypted)', 0, 'config');
+    if (u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) throw new DavError('Server URL must use https:// (the app password would travel unencrypted)', 0, 'config');
     this.root = u.href.endsWith('/') ? u.href : u.href + '/';
     this.auth = 'Basic ' + utf8b64(`${user}:${token}`);
     this.fetch = f || globalThis.fetch.bind(globalThis);
@@ -65,13 +65,13 @@ export class WebDav {
       } catch (err) {
         throw netError(method, path, err);
       }
-      // 425 Too Early: OpenCloud is still processing another device's upload of this file (seconds at most)
+      // 425 Too Early: the server (OpenCloud) is still processing another device's upload of this file (seconds at most)
       if (res.status !== 425 || i >= 4) break;
       await new Promise((r) => setTimeout(r, 250 * 2 ** i));
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
     if (res.status === 401 || res.status === 403) {
-      throw new DavError(`${method} ${path}: ${res.status} — check username and app token`, res.status, 'auth');
+      throw new DavError(`${method} ${path}: ${res.status} — check username and app password`, res.status, 'auth');
     }
     if (okStatuses && !okStatuses.includes(res.status)) {
       const kind = res.status === 412 ? 'conflict' : 'http';
@@ -192,6 +192,6 @@ export async function findDavRoot({ url, user, token, fetch }) {
       first ||= e;
     }
   }
-  if (first.status === 405) throw new DavError('That address is not a WebDAV folder (HTTP 405). For OpenCloud it is https://<server>/remote.php/webdav/', 405);
+  if (first.status === 405) throw new DavError('That address is not a WebDAV folder (HTTP 405). Try just https://<server>, or the WebDAV address from your cloud (Help shows where to find it).', 405);
   throw first;
 }

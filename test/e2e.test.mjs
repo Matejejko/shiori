@@ -376,7 +376,28 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await rd.close();
   });
 
-  await t.test('settings + sync writes Shiori/library.json to OpenCloud', { skip: !env && 'no OpenCloud configured (test/opencloud/start.sh)' }, async () => {
+  await t.test('Sync settings → Help: how sync works, setup per cloud, and what works and what does not', async () => {
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+    await app.click('#syncHelpOpen');
+    await app.waitForFunction(() => document.querySelector('dialog#syncHelp').open);
+    const text = await app.textContent('#syncHelp');
+    for (const part of [/How it works/, /library\.json/, /backups/, /Nextcloud/, /Google Drive, Dropbox, OneDrive/, /If it doesn't work/]) assert.match(text, part);
+    assert.ok(await app.$eval('#syncHelp .help-body', (b) => b.scrollHeight > b.clientHeight || b.getBoundingClientRect().bottom <= innerHeight), 'the help scrolls inside the window');
+    await app.click('#syncHelp button[aria-label="Close help"]');
+    await app.waitForFunction(() => !document.querySelector('dialog#syncHelp').open);
+    if (process.env.SHIORI_SHOTS) {
+      await app.click('#syncHelpOpen');
+      await new Promise((r) => setTimeout(r, 400)); // past the opening animation
+      await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-help.png' });
+      await app.$eval('#syncHelp .help-body', (b) => { b.scrollTop = b.scrollHeight * 0.42; });
+      await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-help-table.png' });
+      await app.keyboard.press('Escape');
+      await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-settings.png', fullPage: true });
+    }
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test(`settings + sync writes Shiori/library.json to ${env ? env.name : 'the server'}`, { skip: !env && 'no WebDAV server configured (test/opencloud/start.sh)' }, async () => {
     const dav = new WebDav(env);
     await dav.delete('Shiori').catch(() => {});
     await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
@@ -448,8 +469,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.fill('#edit .ed-body input[type=number][step=any]:not([min])', '7'); // an unsaved edit (score)
     await app.setInputFiles('#edit input[type=file]', { name: 'cover.png', mimeType: 'image/png', buffer: png });
     // the cover changes in the open window: still editing, the unsaved score still there
+    const t0 = Date.now();
+    await app.waitForFunction(() => document.querySelector('#edit .ed-foot .small')?.textContent === 'Cover changed.'); // a sync may be running
+    if (Date.now() - t0 > 2000) console.log(`# cover change took ${Date.now() - t0} ms`);
     await app.waitForSelector('dialog#edit[open] .ed-cover img.cover');
-    assert.equal(await app.textContent('#edit .ed-foot .small'), 'Cover changed.');
     assert.equal(await app.evaluate(() => document.querySelector('#edit').classList.contains('editing')), true);
     assert.equal(await app.inputValue('#edit .ed-body input[type=number][step=any]:not([min])'), '7');
     assert.equal(await app.textContent('#edit .ed-title'), id);

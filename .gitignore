@@ -10,3 +10,8 @@ test/opencloud/.fetch.*
 node_modules/
 test-results/
 *.zip
+# throwaway Nextcloud state (install, data, app password)
+test/nextcloud/server/
+test/nextcloud/data/
+test/nextcloud/run/
+test/nextcloud/env

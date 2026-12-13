@@ -337,3 +337,31 @@ fieldset.seg legend { padding: 0; margin-bottom: var(--s1); width: 100%; }
 .sites .site:hover { box-shadow: var(--shadow-float); } /* no lift: buttons must not move under the pointer */
 @media (prefers-reduced-motion: no-preference) { .sites .site { transition: box-shadow .15s; } }
 .warn-text { color: var(--warn); }
+
+/* Settings → Sync → Help */
+dialog#syncHelp {
+  width: min(720px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--line); border-radius: var(--r-float);
+  background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); overflow: hidden;
+}
+dialog#syncHelp[open] { display: flex; flex-direction: column; }
+@media (prefers-reduced-motion: no-preference) { dialog#syncHelp[open] { animation: rise .14s ease-out; } }
+.help-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--line); background: var(--paper); }
+.help-head h2 { font-size: 18px; }
+.row.between { justify-content: space-between; flex-wrap: wrap; gap: var(--s2); }
+.help-head form { margin: 0; }
+.help-body { overflow: auto; padding: var(--s2) var(--s5) var(--s5); line-height: 1.55; font-size: 14px; }
+.help-body section { padding-top: var(--s4); }
+.help-body h3 { margin: 0 0 var(--s2); font-size: 15px; }
+.help-body p { margin: 0 0 var(--s2); }
+.help-body ul, .help-body ol { margin: 0 0 var(--s2); padding-left: 20px; }
+.help-body li { margin-bottom: var(--s1); }
+.help-body details { margin: var(--s2) 0; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.help-body details summary { cursor: pointer; font-weight: 600; color: var(--ai-text); }
+.help-body details p { margin: var(--s2) 0 0; }
+.help-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.help-table th, .help-table td { text-align: left; vertical-align: top; padding: 6px var(--s2); border-bottom: 1px solid var(--line); }
+.help-table th { color: var(--ink-2); font-weight: 600; }
+.help-table td:first-child { width: 40%; }
+.help-dl { margin: 0 0 var(--s2); }
+.help-dl dt { font-weight: 600; margin-top: var(--s2); }
+.help-dl dd { margin: 0; color: var(--ink-2); }

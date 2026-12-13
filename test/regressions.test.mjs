@@ -343,8 +343,8 @@ test('a bare server address finds the WebDAV folder; a non-WebDAV address explai
   assert.equal(await findDavRoot({ url: 'https://dav.test', ...o }), 'https://dav.test/remote.php/webdav/');
   assert.equal(await findDavRoot({ url: s.root, ...o }), s.root);
   const f405 = async () => new Response('', { status: 405 });
-  await assert.rejects(findDavRoot({ url: 'https://x.test/', user: 'u', token: 't', fetch: f405 }), /not a WebDAV folder.*remote\.php\/webdav/);
-  await assert.rejects(findDavRoot({ url: 'https://dav.test/', user: s.user, token: 'wrong', fetch: s.fetch }), /check username and app token/);
+  await assert.rejects(findDavRoot({ url: 'https://x.test/', user: 'u', token: 't', fetch: f405 }), /not a WebDAV folder.*WebDAV address from your cloud/);
+  await assert.rejects(findDavRoot({ url: 'https://dav.test/', user: s.user, token: 'wrong', fetch: s.fetch }), /check username and app password/);
 });
 
 test('reading a series unpinned on one device: pinning it on the other starts at that chapter', async () => {
@@ -1031,4 +1031,36 @@ test('site icons: the page\'s own icon links, largest first, never SVG or a scri
     + '<link rel="icon" type="image/svg+xml" href="/x.svg"><link rel=stylesheet href=/s.css><link rel="shortcut icon" href="javascript:alert(1)">';
   assert.deepEqual(iconLinks(html, 'https://comix.ws/'), ['https://comix.ws/a.png', 'https://comix.ws/f.png', 'https://comix.ws/favicon.ico']);
   assert.deepEqual(iconLinks('', 'https://x.org/'), ['https://x.org/favicon.ico']);
+});
+
+test('a server that reuses an ETag for a newer library.json (Nextcloud, same second) still gets read', async () => {
+  let clock = Date.UTC(2026, 0, 1, 12);
+  const now = () => clock;
+  const s = fakeDav({ clock: now });
+  const mk = () => new WebDav({ url: s.root, user: s.user, token: s.token, fetch: s.fetch });
+  const A = new Store(new MemoryArea()), B = new Store(new MemoryArea());
+  await importInto(A, fixture, 'replace', clock);
+  await syncOnce({ store: A, dav: mk(), now });
+  await syncOnce({ store: B, dav: mk(), now });
+  const doc = [...s.files.keys()].find((p) => p.endsWith('/library.json'));
+  const edit = async (chap) => { // A changes progress; the server then shows B's old ETag again
+    const old = s.files.get(doc).etag;
+    clock += 1000;
+    const lib = await A.loadLibrary();
+    setProgress(lib, lib.order[0], chap, { now: clock });
+    await A.saveLibrary(lib);
+    await syncOnce({ store: A, dav: mk(), now });
+    s.files.get(doc).etag = old;
+    return lib.order[0];
+  };
+  // a different size: read at once
+  const id = await edit(1234);
+  await syncOnce({ store: B, dav: mk(), now });
+  assert.equal((await B.loadLibrary()).entries.get(id).progress.chap, 1234);
+  // the same size: read within the hour
+  await edit(1235);
+  await syncOnce({ store: B, dav: mk(), now });
+  clock += 3600e3;
+  await syncOnce({ store: B, dav: mk(), now });
+  assert.equal((await B.loadLibrary()).entries.get(id).progress.chap, 1235);
 });

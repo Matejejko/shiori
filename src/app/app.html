@@ -95,13 +95,17 @@
 
     <section id="tab-settings" class="pane" hidden>
       <form id="settings" class="card stack" autocomplete="off">
-        <h2>OpenCloud / WebDAV</h2>
-        <label>WebDAV URL of your personal space
-          <input name="davUrl" type="url" placeholder="https://your-server/remote.php/webdav/ (or just https://your-server)" required>
+        <div class="row between">
+          <h2>Sync with your cloud (WebDAV)</h2>
+          <button id="syncHelpOpen" type="button" class="ghost">Help: how to set it up</button>
+        </div>
+        <p class="muted small">Works with OpenCloud, Nextcloud and other WebDAV servers. Not with Google Drive, Dropbox or OneDrive. Help explains what goes where.</p>
+        <label>Server address (WebDAV)
+          <input name="davUrl" type="url" placeholder="https://your-server (Shiori finds the folder) or the full WebDAV address" required>
         </label>
         <label>Username <input name="user" type="text" required autocomplete="username"></label>
-        <label>App token <input name="token" type="password" autocomplete="new-password" placeholder="(unchanged)"></label>
-        <p class="muted small">Create an app token in OpenCloud (Settings → App Tokens, or <code>opencloud auth-app create</code>). It is stored only in this browser, never synced. Library lives in <code>/Shiori/</code> on the server.</p>
+        <label>App password / app token <input name="token" type="password" autocomplete="new-password" placeholder="(unchanged)"></label>
+        <p class="muted small">Make one in your cloud's settings (OpenCloud: Settings → App Tokens; Nextcloud: Settings → Security → Devices &amp; sessions). It stays in this browser only: never synced, never exported. Your library goes in a <code>Shiori</code> folder on the server.</p>
         <label class="check"><input name="autoSync" type="checkbox"> Sync automatically (5 s after a change, every 15 min)</label>
         <label class="check"><input name="releaseChecks" type="checkbox"> Check for new chapters every 6 h</label>
         <label>Release-check folder <select name="releaseFolder"></select></label>
@@ -178,6 +182,89 @@
         <button value="ok" class="danger c-ok">Delete</button>
       </div>
     </form>
+  </dialog>
+  <!-- static help text (no entry data): Settings → Sync → Help -->
+  <dialog id="syncHelp" aria-labelledby="syncHelpTitle">
+    <div class="help-head">
+      <h2 id="syncHelpTitle">Setting up sync</h2>
+      <form method="dialog"><button class="ghost" aria-label="Close help">Close</button></form>
+    </div>
+    <div class="help-body">
+      <section>
+        <h3>How it works</h3>
+        <p>Shiori keeps your library in this browser. Sync copies it to a folder on <strong>your own</strong> cloud and merges in what your other devices changed: progress, new series, edits, deletes. There is no Shiori server; only you and your cloud see your list.</p>
+        <p>It runs 5 seconds after a change and every 15 minutes (with <em>Sync automatically</em> on), or when you press <em>Sync now</em>. If two devices change the same series, the later change wins, and reading progress never goes backwards.</p>
+      </section>
+      <section>
+        <h3>What Shiori puts on your cloud</h3>
+        <p>One folder, <code>Shiori</code>, in your files:</p>
+        <ul>
+          <li><code>library.json</code>: your series, progress, folders, tags and settings that sync.</li>
+          <li><code>covers/</code>: the cover images, uploaded once.</li>
+          <li><code>backups/</code>: a copy of <code>library.json</code> from each of the last 14 days you changed something. <strong>This is your undo:</strong> download one and use Import → <em>Replace</em>.</li>
+        </ul>
+        <p>Don't edit these files by hand. Deleting the folder doesn't delete your library: the next sync uploads it again from this browser.</p>
+      </section>
+      <section>
+        <h3>Set it up</h3>
+        <ol>
+          <li>In your cloud, make an <strong>app password</strong> (also called app token) for Shiori. It is a separate password just for Shiori that you can revoke any time without changing your real one.</li>
+          <li>Here, fill in the <strong>server address</strong>, your <strong>username</strong> and the app password.</li>
+          <li>Press <strong>Test connection</strong>, then <strong>Save</strong>. Do the same on every device, with the same server and username (each device can have its own app password).</li>
+        </ol>
+        <details>
+          <summary>OpenCloud</summary>
+          <p>App password: your avatar → Settings → App Tokens → New token (or on the server: <code>opencloud auth-app create --user-name &lt;you&gt;</code>).</p>
+          <p>Address: just <code>https://your-server</code>, or the full one, <code>https://your-server/remote.php/webdav/</code>.</p>
+        </details>
+        <details>
+          <summary>Nextcloud</summary>
+          <p>App password: your avatar → Personal settings → Security → Devices &amp; sessions → <em>Create new app password</em>. Use the username shown there.</p>
+          <p>Address: just <code>https://your-server</code>, or the full one, <code>https://your-server/remote.php/dav/files/&lt;username&gt;/</code> (Files → Settings at the bottom left shows it).</p>
+        </details>
+        <details>
+          <summary>Any other WebDAV server</summary>
+          <p>Enter the WebDAV address your provider or NAS gives you, the username, and its password or app password. Shiori uses the address as given and puts its folder inside it.</p>
+        </details>
+      </section>
+      <section>
+        <h3>What works</h3>
+        <table class="help-table">
+          <thead><tr><th>Cloud</th><th>Works?</th></tr></thead>
+          <tbody>
+            <tr><td>OpenCloud</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
+            <tr><td>Nextcloud</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
+            <tr><td>WsgiDAV</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
+            <tr><td>rclone <code>serve webdav</code></td><td><span class="warn-text">Yes, with a delay</span>: when two devices sync in the same second, one device's change can land one sync later. Nothing is lost.</td></tr>
+            <tr><td>ownCloud, hosted WebDAV (e.g. Koofr, Infomaniak kDrive, Hetzner Storage Box), Synology / QNAP NAS with WebDAV turned on</td><td>Should work: standard WebDAV, but not tested.</td></tr>
+            <tr><td>Google Drive, Dropbox, OneDrive, iCloud, Proton Drive, MEGA</td><td><span class="err-text">No</span>: they don't offer WebDAV.</td></tr>
+            <tr><td>Your browser's own sync (Chrome / Firefox account)</td><td><span class="err-text">No</span>: it holds far too little for a library with covers.</td></tr>
+            <tr><td>A server on plain <code>http://</code> (e.g. a NAS at <code>http://192.168.…</code>)</td><td><span class="err-text">No</span>: the password would travel unencrypted. Use <code>https://</code> (only <code>localhost</code> may be http).</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section>
+        <h3>Safety</h3>
+        <ul>
+          <li>The app password is stored only in this browser: never synced, never in exports, never logged, and only sent to the server it was saved for.</li>
+          <li>Only <code>https://</code>. A self-signed certificate fails until your computer trusts it (browsers don't let extensions skip certificate errors): use a real certificate, e.g. Let's Encrypt or Tailscale HTTPS.</li>
+          <li>Your library in the browser is never thrown away because of something on the server: a server file Shiori doesn't recognise stops sync instead of being overwritten.</li>
+        </ul>
+      </section>
+      <section>
+        <h3>If it doesn't work</h3>
+        <dl class="help-dl">
+          <dt>401 / 403, "check username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one.</dd>
+          <dt>404, "WebDAV folder not found"</dt><dd>The address points nowhere. Try just <code>https://your-server</code>, or copy the WebDAV address from your cloud.</dd>
+          <dt>405, "not a WebDAV folder"</dt><dd>That address is a web page, not WebDAV. Use the WebDAV address (see Set it up).</dd>
+          <dt>429, "too many requests"</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>
+          <dt>No connection / certificate error</dt><dd>The server is unreachable from this computer, or its certificate isn't trusted (see Safety).</dd>
+          <dt>"This computer's clock is … ahead / behind"</dt><dd>Sync waits until the clock is right, because merges compare times. Turn on automatic time in your system settings.</dd>
+          <dt>"written by a newer Shiori"</dt><dd>Another device has a newer Shiori. Update this one; until then it doesn't sync, so it can't damage anything.</dd>
+        </dl>
+        <p>The <em>Status</em> card below the settings shows the last sync and the last error.</p>
+      </section>
+    </div>
   </dialog>
   <script type="module" src="app.js"></script>
 </body>

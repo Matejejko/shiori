@@ -15,7 +15,7 @@ export async function renderSettings() {
   form.davUrl.value = st.cfg.davUrl || '';
   form.user.value = st.cfg.user || '';
   form.token.value = '';
-  form.token.placeholder = st.hasToken ? '(saved — leave empty to keep)' : 'paste app token';
+  form.token.placeholder = st.hasToken ? '(saved — leave empty to keep)' : 'paste the app password';
   form.autoSync.checked = !!st.cfg.autoSync;
   form.releaseChecks.checked = !!st.cfg.releaseChecks;
   if (state.lib) {
@@ -52,6 +52,8 @@ function ensureHostPermission(url) {
   // await in the click handler (user gesture); it resolves true at once when already granted.
   try { return api.permissions.request({ origins: [new URL(url).origin + '/*'] }).catch(() => false); } catch { return Promise.resolve(false); }
 }
+$('syncHelpOpen').addEventListener('click', () => $('syncHelp').showModal());
+$('syncHelp').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); }); // click outside closes
 $('settings').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const { cfg, token } = formCfg();

@@ -1,9 +1,9 @@
 # Shiori
 
 Personal Manifest V3 manga tracker: pin series, follow your reading automatically, check for new
-chapters, and sync your library to your own OpenCloud over WebDAV. The data format is Shiori's own
-(versioned); entries keep MangaPin's field names, so a MangaPin export imports without losing anything.
-Export writes a Shiori backup.
+chapters, and sync your library to your own cloud over WebDAV (OpenCloud, Nextcloud, …). The data format
+is Shiori's own (versioned); entries keep MangaPin's field names, so a MangaPin export imports without
+losing anything. Export writes a Shiori backup.
 
 Vanilla ES modules, no build step, no runtime dependencies. Chromium first; the manifest also
 loads in Firefox 128+.
@@ -23,11 +23,17 @@ can't be fetched, and such series are pinned without a cover.
 
 ## Set up sync
 
-1. In OpenCloud: Settings → App Tokens (or `opencloud auth-app create --user-name <you> --expiration 8760h`).
-2. Library → ☰ → Sync settings: the WebDAV URL of your personal space, e.g.
-   `https://cloud.example.com/remote.php/webdav/` (also valid: `/dav/files/<user>/`; the bare server
-   address works too — *Test connection* / *Save* find the folder), username, app token →
-   *Test connection* → *Save*. Nextcloud and other WebDAV servers should work; only OpenCloud is tested.
+Sync needs a cloud that speaks **WebDAV**; there is no Shiori server. Library → ☰ → Sync settings →
+*Help: how to set it up* explains all of this inside Shiori too.
+
+1. In your cloud, make an **app password** (app token) for Shiori:
+   - **OpenCloud:** Settings → App Tokens (or `opencloud auth-app create --user-name <you> --expiration 8760h`).
+   - **Nextcloud:** Personal settings → Security → Devices & sessions → *Create new app password*.
+   - **Other WebDAV:** its password or app password.
+2. Library → ☰ → Sync settings: the server address, username, app password → *Test connection* → *Save*.
+   The bare address (`https://cloud.example.com`) is enough for OpenCloud, Nextcloud and ownCloud: Shiori
+   tries `/remote.php/webdav/` and `/dav/files/<user>/`. Anything else: the full WebDAV address. Same
+   server and username on every device.
 3. Sync runs 5 s after every change and every 15 min; the library lives in `/Shiori/`:
    - `library.json` — entries + tombstones + labels + merge metadata (`format: shiori-library`, `version`).
      A device that meets a newer `version` stops syncing and asks to be updated instead of rewriting it.
@@ -35,7 +41,21 @@ can't be fetched, and such series are pinned without a cover.
    - `backups/library-YYYY-MM-DD.json` — the server's `library.json` as it was before the first change of
      each day, plus `library-…-before-import.json` before the push that follows a *replace* import; the
      newest 14 are kept. **This is the undo** (deletes are final and spread everywhere): download one from
-     OpenCloud and Import → *Replace* with it. Its covers come from the server.
+     your cloud and Import → *Replace* with it. Its covers come from the server.
+
+### What works
+
+| Cloud | |
+|---|---|
+| OpenCloud 9.2, Nextcloud 35, WsgiDAV | **Yes**, the full sync test suite passes against each |
+| rclone `serve webdav` | **Yes, one sync later:** it ignores `If-Match`, so when two devices write in the same second one overwrites the other on the server. Nothing is lost (each device keeps its data and merges it back on its next sync); tested |
+| ownCloud, hosted WebDAV (Koofr, Infomaniak kDrive, Hetzner Storage Box, …), Synology / QNAP WebDAV | Should work (plain WebDAV: PROPFIND, MKCOL, GET, PUT with `If-Match`); not tested |
+| Google Drive, Dropbox, OneDrive, iCloud, Proton Drive, MEGA | **No**: no WebDAV. Each would need its own sign-in (OAuth) and sync code |
+| The browser's own sync (`storage.sync`) | **No**: about 100 KB in total, far too small for a library with covers |
+| `http://` servers other than `localhost` | **No**, refused: the password would travel unencrypted |
+
+What a server must do: answer WebDAV with ETags, and honour `If-Match` (stale ETag → 412) for the safest
+sync. Shiori copes with servers that ignore `If-None-Match: *` (OpenCloud, below) or `If-Match` (rclone).
 
    Each device drops covers that no series uses any more (deleted series); the server keeps them all.
 
@@ -150,13 +170,23 @@ Covers whose bytes don't match their `local:<bytes>:<md5>.webp` key are kept loc
 (the dry run counts them). If your real export shows many of those, MangaPin derives the key differently
 than assumed here — tell me.
 
-### OpenCloud quirk you should know about
+### Server quirks Shiori handles
 
 OpenCloud 9.2 **ignores `If-None-Match: *`** on PUT (it overwrites with 204 instead of 412). Shiori
 therefore reads `library.json` back after creating it and re-merges if another device won the race;
 anything still lost in that window is re-uploaded by the next sync because no device ever discards its
 local data. `If-Match` works correctly (stale ETag → 412, atomic under parallel writers) and is what
 every later write uses.
+
+Nextcloud (35, local storage) can give a file written in the same second as the one before it **the same
+ETag** (it hashes mtime in seconds, inode and size, and the inode gets reused). A device that compared
+ETags only would then think nothing changed and miss the other device's sync. Shiori's no-op check
+also compares the file size and reads `library.json` in full at least once an hour.
+Its brute-force protection also answers 429 to every login from an address after repeated wrong passwords.
+
+rclone's `serve webdav` ignores `If-Match` too (writes over a newer file with 201). Two devices that write in
+the same second: the later one replaces the other's write on the server, and the other device's changes come
+back with its next sync (it never discards its local data, and merges are repeatable).
 
 ## Stats
 
@@ -371,9 +401,11 @@ node --test
   restore, MD5 of every cover key, adapter round trip of every entry, headless import) then runs on
   it too. Until then they run on `test/fixtures/synthetic-export.json` (same shape: 103 entries, 91 covers,
   8 dangling cover references; regenerate with `node tools/make-fixture.mjs`).
-- **OpenCloud integration** (two devices, interleaved edits, real 412s): `test/opencloud/start.sh`
+- **WebDAV integration** (two devices, interleaved edits, real 412s): `test/opencloud/start.sh`
   starts a throwaway OpenCloud on `127.0.0.1:9200` (linux/amd64 binary from the official image) and
   writes `test/opencloud/env`; or set `SHIORI_DAV_URL`, `SHIORI_DAV_USER`, `SHIORI_DAV_TOKEN`. Skipped otherwise.
+  For Nextcloud: `test/nextcloud/start.sh` (needs PHP 8.2+ with SQLite; downloads Nextcloud once, serves it
+  on `127.0.0.1:9300`), then `SHIORI_DAV_ENV=test/nextcloud/env node --test test/sync.test.mjs`.
 - **Headless Chromium e2e** needs Playwright (`npm i -D playwright`, dev only). Skipped otherwise.
 
 ## Layout
@@ -388,7 +420,7 @@ src/lib/                 pure modules: mangapin (MangaPin's format + tag table),
 src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint)
 src/popup/  src/app/     UI (DOM built with textContent only — no innerHTML anywhere); the library page is one module per
                          tab: app (tabs, loading), grid, editor, stats-view, io-view, settings-view, shared
-test/                    node:test suites, fixtures (incl. saved live site responses), OpenCloud scripts
+test/                    node:test suites, fixtures (incl. saved live site responses), OpenCloud / Nextcloud scripts
 tools/shiori-to-mangapin.html  Shiori backup / server snapshot -> MangaPin export (one self-contained page,
                          runs offline in any browser, uploads nothing; not part of the extension)
 tools/make-fixture.mjs   synthetic export generator

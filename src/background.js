@@ -1089,7 +1089,7 @@ const handlers = {
     const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
     // the saved token belongs to the saved server: a different server needs its own (same rule as Test)
     if (!token && cfg.davUrl && origin(cfg.davUrl) !== origin(saved.davUrl) && (await store.getToken())) {
-      throw new Error('Enter the app token for this server: the saved token is only ever sent to the server it was saved for.');
+      throw new Error('Enter the app password for this server: the saved one is only ever sent to the server it was saved for.');
     }
     if (cfg.davUrl) new WebDav({ url: cfg.davUrl, user: cfg.user || 'x', token: 'x' }); // throws for http:// etc.
     // a bare server address: store the WebDAV folder it actually serves (when the server says so)
@@ -1112,8 +1112,8 @@ const handlers = {
     const url = (cfg && cfg.davUrl) || saved.davUrl;
     const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
     const savedToken = await store.getToken();
-    if (!token && !savedToken) return { ok: false, error: 'Enter the app token to test the connection.' };
-    if (!token && origin(url) !== origin(saved.davUrl)) return { ok: false, error: 'Enter the app token to test a different server (the saved one is only sent to the saved server).' };
+    if (!token && !savedToken) return { ok: false, error: 'Enter the app password to test the connection.' };
+    if (!token && origin(url) !== origin(saved.davUrl)) return { ok: false, error: 'Enter the app password to test a different server (the saved one is only sent to the saved server).' };
     const tok = token || savedToken;
     try {
       const user = (cfg && cfg.user) || saved.user;
