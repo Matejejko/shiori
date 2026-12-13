@@ -719,6 +719,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForSelector('#sites .site');
     const cards = await app.$$eval('#sites .site h2', (n) => n.map((x) => x.textContent));
     assert.ok(cards.includes('Comix'), cards.join(','));
+    assert.ok(!cards.includes('my.mangapin.com'), 'MangaPin\'s own reader is not listed');
     const comix = app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) });
     assert.match(await comix.textContent(), /comix\.ws ↗.*Last check that worked/);
     assert.deepEqual(await comix.locator('a.site-link').evaluate((a) => [a.href, a.target, a.rel]), ['https://comix.ws/', '_blank', 'noopener noreferrer']);

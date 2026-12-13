@@ -997,6 +997,7 @@ const handlers = {
     const { relerr = {} } = await api.storage.local.get('relerr');
     const by = new Map();
     for (const e of lib.entries.values()) {
+      if (e.siteId === 'my.mangapin.com') continue; // MangaPin's own reader, not a manga site
       const r = by.get(e.siteId) || { siteId: e.siteId, series: 0, failing: 0 };
       r.series++; if (relerr[e.id]) r.failing++;
       by.set(e.siteId, r);
