@@ -6,6 +6,8 @@
 #
 # Needs php 8.2+ with sqlite3, pdo_sqlite, gd, intl, mbstring, xml, zip, curl. Downloads Nextcloud once (~250 MB).
 # Writes ./env (SHIORI_DAV_URL / USER / TOKEN / NAME); run the tests with SHIORI_DAV_ENV=test/nextcloud/env.
+# PHP's built-in server never compresses, so this does NOT show what Nextcloud on Apache does to ETags
+# (-gzip): test/fakedav.mjs gzipEtag covers that.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" # -P: Nextcloud refuses a data path through a symlink

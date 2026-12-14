@@ -132,6 +132,9 @@ function runSync(reason) {
   syncRunning = (async () => {
     const cfg = await store.getConfig();
     if (reason !== 'manual' && !cfg.autoSync) return { skipped: 'auto sync off' };
+    // the server refused the password: no more automatic tries until you Save or press Sync now, because
+    // servers lock out the whole address after repeated failed logins (Nextcloud: your phone app too)
+    if (reason !== 'manual' && (await store.getSyncState()).authPaused) return { skipped: 'password refused' };
     let dav;
     try { dav = await davFromSettings(); } catch (err) { // e.g. an http:// address: say so, don't just not sync
       const msg = String(err && err.message || err);
@@ -144,13 +147,13 @@ function runSync(reason) {
     try {
       const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
       const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
-      await store.setSyncState({ running: false });
+      await store.setSyncState({ running: false, authPaused: false });
       await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       await adopt();
       return { ok: true, stats };
     } catch (err) {
       const msg = String(err && err.message || err);
-      await store.setSyncState({ lastError: msg, running: false });
+      await store.setSyncState({ lastError: msg, running: false, ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
       console.warn('[shiori sync] failed:', msg);
       return { ok: false, error: msg };
     } finally {
@@ -1104,7 +1107,7 @@ const handlers = {
     else if (token === null) await store.setToken('');
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
-    await store.setSyncState({ dirsOk: false, etag: null });
+    await store.setSyncState({ dirsOk: false, etag: null, authPaused: false });
     return { cfg: next };
   },
   async testConnection({ cfg, token }) {

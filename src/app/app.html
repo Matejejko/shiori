@@ -232,11 +232,10 @@
         <table class="help-table">
           <thead><tr><th>Cloud</th><th>Works?</th></tr></thead>
           <tbody>
-            <tr><td>OpenCloud</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
-            <tr><td>Nextcloud</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
-            <tr><td>WsgiDAV</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
-            <tr><td>rclone <code>serve webdav</code></td><td><span class="warn-text">Yes, with a delay</span>: when two devices sync in the same second, one device's change can land one sync later. Nothing is lost.</td></tr>
-            <tr><td>ownCloud, hosted WebDAV (e.g. Koofr, Infomaniak kDrive, Hetzner Storage Box), Synology / QNAP NAS with WebDAV turned on</td><td>Should work: standard WebDAV, but not tested.</td></tr>
+            <tr><td>OpenCloud, Nextcloud, ownCloud (10 and Infinite Scale)</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
+            <tr><td>Apache's own WebDAV module, WsgiDAV</td><td><span class="ok-text">Yes</span>, tested.</td></tr>
+            <tr><td>nginx WebDAV, rclone <code>serve webdav</code>, SFTPGo</td><td><span class="warn-text">Yes, with a delay</span>: they don't refuse an outdated upload, so when two devices sync in the same second one device's change lands one sync later. Nothing is lost. Tested.</td></tr>
+            <tr><td>Hosted WebDAV (e.g. Koofr, pCloud, Infomaniak kDrive, Yandex Disk, Hetzner Storage Box), Synology / QNAP NAS with WebDAV turned on</td><td>Should work: standard WebDAV, but not tested (they need an account or the device).</td></tr>
             <tr><td>Google Drive, Dropbox, OneDrive, iCloud, Proton Drive, MEGA</td><td><span class="err-text">No</span>: they don't offer WebDAV.</td></tr>
             <tr><td>Your browser's own sync (Chrome / Firefox account)</td><td><span class="err-text">No</span>: it holds far too little for a library with covers.</td></tr>
             <tr><td>A server on plain <code>http://</code> (e.g. a NAS at <code>http://192.168.…</code>)</td><td><span class="err-text">No</span>: the password would travel unencrypted. Use <code>https://</code> (only <code>localhost</code> may be http).</td></tr>
@@ -254,7 +253,7 @@
       <section>
         <h3>If it doesn't work</h3>
         <dl class="help-dl">
-          <dt>401 / 403, "check username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one.</dd>
+          <dt>401 / 403, "check username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
           <dt>404, "WebDAV folder not found"</dt><dd>The address points nowhere. Try just <code>https://your-server</code>, or copy the WebDAV address from your cloud.</dd>
           <dt>405, "not a WebDAV folder"</dt><dd>That address is a web page, not WebDAV. Use the WebDAV address (see Set it up).</dd>
           <dt>429, "too many requests"</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>

@@ -84,7 +84,7 @@ export class WebDav {
   async getText(path) {
     const res = await this.request('GET', path, { okStatuses: [200, 404] });
     if (res.status === 404) return null;
-    return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: res.headers.get('etag'), date: res.headers.get('date') };
+    return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: etagOf(res), date: res.headers.get('date') };
   }
 
   async getBytes(path) {
@@ -118,7 +118,7 @@ export class WebDav {
 
   async head(path) {
     const res = await this.request('HEAD', path, { okStatuses: [200, 404] });
-    return res.status === 200 ? { etag: res.headers.get('etag'), size: Number(res.headers.get('content-length')) } : null;
+    return res.status === 200 ? { etag: etagOf(res), size: Number(res.headers.get('content-length')) } : null;
   }
 
   /** PROPFIND; returns [{name, href, etag, size, dir}] for the children (Depth 1) or the item (Depth 0). */
@@ -133,6 +133,10 @@ export class WebDav {
     return parseMultistatus(await res.text().catch((e) => { throw netError('PROPFIND', path, e); }), this.url(path));
   }
 }
+
+// Apache's mod_deflate (mod_brotli) adds -gzip (-br) to the ETag of a compressed answer, and browsers always
+// ask for compression; If-Match with that ETag never matches (ownCloud 10, Nextcloud on Apache: verified).
+const etagOf = (res) => { const e = res.headers.get('etag'); return e && e.replace(/-(?:gzip|br)("?)$/, '$1'); };
 
 const decodeXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))

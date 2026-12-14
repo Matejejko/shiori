@@ -3,10 +3,16 @@
 //  - strong quoted ETags, new ETag on every PUT
 //  - If-Match stale / on missing file -> 412;  If-None-Match: * is IGNORED (overwrites)
 //  - PUT into a missing folder -> 409; MKCOL existing -> 405
+// Other servers' habits, as options (each verified on the real server):
+//  - gzipEtag:   Apache's mod_deflate (ownCloud 10, Nextcloud on Apache) adds -gzip to the ETag of a GET/HEAD
+//  - weakMs:     Apache marks an ETag weak (W/) for 1 s after a write; If-Match never matches it meanwhile
+//  - stale409:   oCIS 7 answers a stale If-Match with 409 instead of 412
 import { createHash } from 'node:crypto';
 
-export function fakeDav({ root = 'https://dav.test/remote.php/webdav/', user = 'u', token = 'a b c', clock = Date.now } = {}) {
-  const files = new Map(); // path -> {body: Uint8Array, etag}
+export function fakeDav({ root = 'https://dav.test/remote.php/webdav/', user = 'u', token = 'a b c', clock = Date.now, gzipEtag = false, weakMs = 0, stale409 = false } = {}) {
+  const files = new Map(); // path -> {body: Uint8Array, etag, at}
+  const weak = (f) => weakMs && Date.now() - f.at < weakMs;
+  const shown = (f) => (weak(f) ? 'W/' : '') + (gzipEtag ? f.etag.replace(/"$/, '-gzip"') : f.etag); // what GET/HEAD say
   const dirs = new Set(['']);
   let n = 0;
   const auth = 'Basic ' + Buffer.from(`${user}:${token}`).toString('base64');
@@ -25,17 +31,17 @@ export function fakeDav({ root = 'https://dav.test/remote.php/webdav/', user = '
     switch (method) {
       case 'GET':
         if (!f) return new Response('', { status: 404 });
-        return new Response(f.body, { status: 200, headers: { etag: f.etag, date: new Date(clock()).toUTCString() } });
+        return new Response(f.body, { status: 200, headers: { etag: shown(f), date: new Date(clock()).toUTCString() } });
       case 'HEAD':
         if (!f) return new Response(null, { status: 404 });
-        return new Response(null, { status: 200, headers: { etag: f.etag, 'content-length': String(f.body.length) } });
+        return new Response(null, { status: 200, headers: { etag: shown(f), 'content-length': String(f.body.length) } });
       case 'PUT': {
         stats.puts++;
         if (!dirs.has(parent)) return new Response('', { status: 409 });
-        if (h['if-match'] && (!f || h['if-match'] !== f.etag)) { stats.p412++; return new Response('', { status: 412 }); }
+        if (h['if-match'] && (!f || h['if-match'] !== f.etag || weak(f))) { stats.p412++; return new Response('', { status: stale409 && f ? 409 : 412 }); }
         const body = typeof init.body === 'string' ? new TextEncoder().encode(init.body) : new Uint8Array(init.body);
         const etag = etagOf(body);
-        files.set(path, { body, etag });
+        files.set(path, { body, etag, at: Date.now() });
         return new Response(null, { status: f ? 204 : 201, headers: { etag } });
       }
       case 'MKCOL':

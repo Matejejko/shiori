@@ -864,6 +864,33 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
   });
 
+  await t.test('a refused password pauses automatic sync (no knocking that gets the address locked out) until Save or Sync now', async () => {
+    const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync']));
+    let logins = 0;
+    await ctx.route('https://dav-refuses.example/**', (r) => { logins++; r.fulfill({ status: 401, body: '' }); });
+    const save = () => sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: 'https://dav-refuses.example/dav/', user: 'u', autoSync: true }, token: 'revoked' }));
+    try {
+      await save();
+      assert.equal((await sw.evaluate(() => self.shiori.runSync('alarm'))).ok, false);
+      assert.equal((await sw.evaluate(() => self.shiori.store.getSyncState())).authPaused, true);
+      const after = logins;
+      assert.deepEqual(await sw.evaluate(() => self.shiori.runSync('alarm')), { skipped: 'password refused' });
+      assert.deepEqual(await sw.evaluate(() => self.shiori.runSync('change')), { skipped: 'password refused' });
+      assert.equal(logins, after, 'no login while paused');
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+      await app.waitForFunction(() => /Paused: the server refused the password/.test(document.querySelector('#status').textContent));
+      await app.waitForFunction(() => /Sync paused/.test(document.querySelector('#sync').title)); // the top bar: "Sync error", why on hover
+      assert.equal((await sw.evaluate(() => self.shiori.runSync('manual'))).ok, false); // Sync now still tries
+      assert.ok(logins > after);
+      await save(); // Save resumes automatic sync
+      assert.equal((await sw.evaluate(() => self.shiori.store.getSyncState())).authPaused, false);
+    } finally {
+      await sw.evaluate((k) => chrome.storage.local.set(k), kept);
+      await ctx.unroute('https://dav-refuses.example/**');
+      await app.click('#folderTabs button[data-folder=""]');
+    }
+  });
+
   await t.test('no console errors on extension pages', () => {
     assert.deepEqual(consoleErrors.filter((e) => !/net::ERR_|Failed to load resource/.test(e)), []);
   });

@@ -172,7 +172,13 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     try {
       res = await dav.put(DOC, body, { contentType: 'application/json', ...cond });
     } catch (err) {
-      if (err.status === 412) { stats.conflicts++; log(`412 on PUT (attempt ${stats.attempts}), re-reading`); continue; }
+      // oCIS 7 answers a stale If-Match with 409, not 412 (verified); without If-Match, 409 is a missing folder
+      if (err.status === 412 || (err.status === 409 && cond.ifMatch)) {
+        stats.conflicts++; log(`${err.status} on PUT (attempt ${stats.attempts}), re-reading`);
+        // Apache marks a file's ETag weak (W/) for 1 s after a write, and If-Match never matches a weak one
+        if (/^W\//.test(remote?.etag || '')) await new Promise((r) => setTimeout(r, 1100));
+        continue;
+      }
       if (err.status === 409) await store.setSyncState({ dirsOk: false });
       throw err;
     }

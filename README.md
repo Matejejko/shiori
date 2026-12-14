@@ -47,15 +47,16 @@ Sync needs a cloud that speaks **WebDAV**; there is no Shiori server. Library �
 
 | Cloud | |
 |---|---|
-| OpenCloud 9.2, Nextcloud 35, WsgiDAV | **Yes**, the full sync test suite passes against each |
-| rclone `serve webdav` | **Yes, one sync later:** it ignores `If-Match`, so when two devices write in the same second one overwrites the other on the server. Nothing is lost (each device keeps its data and merges it back on its next sync); tested |
-| ownCloud, hosted WebDAV (Koofr, Infomaniak kDrive, Hetzner Storage Box, …), Synology / QNAP WebDAV | Should work (plain WebDAV: PROPFIND, MKCOL, GET, PUT with `If-Match`); not tested |
+| OpenCloud 9.2, Nextcloud 35 (on Apache and on PHP's server), ownCloud 10.15, ownCloud Infinite Scale 7, Apache 2.4 `mod_dav`, WsgiDAV | **Yes**, the full sync test suite passes against each |
+| nginx 1.24 WebDAV, rclone `serve webdav`, SFTPGo 2.6 | **Yes, one sync later:** they ignore `If-Match`, so when two devices write in the same second one overwrites the other on the server. Nothing is lost (each device keeps its data and merges it back on its next sync); tested |
+| Hosted WebDAV (Koofr, pCloud, Infomaniak kDrive, Yandex Disk, Hetzner Storage Box, …), Synology / QNAP WebDAV | Should work (plain WebDAV); not tested: they need an account or the device. kDrive and pCloud run Apache, whose habits below Shiori handles |
 | Google Drive, Dropbox, OneDrive, iCloud, Proton Drive, MEGA | **No**: no WebDAV. Each would need its own sign-in (OAuth) and sync code |
 | The browser's own sync (`storage.sync`) | **No**: about 100 KB in total, far too small for a library with covers |
 | `http://` servers other than `localhost` | **No**, refused: the password would travel unencrypted |
 
 What a server must do: answer WebDAV with ETags, and honour `If-Match` (stale ETag → 412) for the safest
-sync. Shiori copes with servers that ignore `If-None-Match: *` (OpenCloud, below) or `If-Match` (rclone).
+sync. Shiori copes with the habits below; `test/fakedav.mjs` reproduces each, and `test/sync.test.mjs` runs every
+sync scenario against each.
 
    Each device drops covers that no series uses any more (deleted series); the server keeps them all.
 
@@ -171,6 +172,17 @@ Covers whose bytes don't match their `local:<bytes>:<md5>.webp` key are kept loc
 than assumed here — tell me.
 
 ### Server quirks Shiori handles
+
+- **Compressed ETags (Apache `mod_deflate`: ownCloud 10, Nextcloud on Apache, likely kDrive / pCloud).** A
+  compressed answer's ETag gets `-gzip` (`-br` with `mod_brotli`), browsers always ask for compression, and
+  `If-Match` with that ETag never matches: every update would fail. Shiori strips the suffix.
+- **Weak ETags right after a write (Apache `mod_dav`).** For one second after a write the ETag is `W/"…"`,
+  and `If-Match` never matches a weak one. After a 412 on a weak ETag Shiori waits 1.1 s before reading again.
+- **409 for a stale `If-Match` (ownCloud Infinite Scale 7)** instead of 412: treated as a conflict when the
+  upload carried `If-Match` (without it, 409 still means the folder is missing).
+- **Lockout after failed logins (Nextcloud).** After a refused password (401/403) automatic sync pauses until
+  you *Save* or press *Sync now*; otherwise every chapter you read would be one more failed login.
+
 
 OpenCloud 9.2 **ignores `If-None-Match: *`** on PUT (it overwrites with 204 instead of 412). Shiori
 therefore reads `library.json` back after creating it and re-merges if another device won the race;
