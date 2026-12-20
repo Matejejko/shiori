@@ -282,7 +282,7 @@ test('series de-duplication through the server: commutative, convergent, and no 
     // Not asserted: associativity over arbitrary device states. It does not hold (~0.2% of
     // rounds): a delete on one device and a second pin of the same series (its own id) on
     // another — the delete covers that pin only if the two pins were folded together before it
-    // arrived, so the order of merges decides whether the series lives (README, "One series,
+    // arrived, so the order of merges decides whether the series lives (docs/how-it-works.md, "One series,
     // one entry"). A copy deleted by a fold tombstone is also merged into its survivor only if
     // the two meet in the same merge. Through the server, the only way Shiori merges, every
     // device converges (asserted below).
