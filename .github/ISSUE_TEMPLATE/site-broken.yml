@@ -1,0 +1,36 @@
+name: A site stopped working
+description: On one site, chapters aren't tracked, new chapters aren't found, or covers are missing.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sites change their pages and domains, so this is the most common problem. ☰ → **Sites** shows how each of your sites is doing.
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      description: Its domain, as ☰ → Sites shows it.
+      placeholder: example.com
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Shiori did instead. Since when?
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: A page where it happens (optional)
+      description: The address of a series or chapter page helps most. This issue is public, so leave it out if you'd rather not share it.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: ☰ → Sync settings → Status → **Copy diagnostics**, then paste here. It has Shiori's version, your browser and how your sites are doing; no series names, addresses, server or password.
+      render: text
+    validations:
+      required: true
