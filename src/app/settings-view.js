@@ -15,7 +15,7 @@ export async function renderSettings() {
   form.davUrl.value = st.cfg.davUrl || '';
   form.user.value = st.cfg.user || '';
   form.token.value = '';
-  form.token.placeholder = st.hasToken ? '(saved — leave empty to keep)' : 'paste app token';
+  form.token.placeholder = st.hasToken ? '(saved — leave empty to keep)' : 'paste the app password';
   form.autoSync.checked = !!st.cfg.autoSync;
   form.releaseChecks.checked = !!st.cfg.releaseChecks;
   if (state.lib) {
@@ -36,6 +36,7 @@ export function renderStatus(st) {
     h('dt', { text: 'Last attempt' }), h('dd', { text: s.lastAttempt ? new Date(s.lastAttempt).toLocaleString() : 'never' }),
     h('dt', { text: 'Pending local changes' }), h('dd', { text: s.dirty ? 'yes' : 'no' }),
     s.lastError ? [h('dt', { text: 'Last error' }), h('dd', { class: 'err-text', text: s.lastError })] : null,
+    s.authPaused ? [h('dt', { text: 'Automatic sync' }), h('dd', { class: 'err-text', text: 'Paused: the server refused the password. Fix it and Save, or press Sync now. (Repeated failed logins make servers lock out your whole connection.)' })] : null,
     s.lastStats ? [h('dt', { text: 'Last sync' }), h('dd', { text: `pushed: ${s.lastStats.pushed ? 'yes' : 'no'}, pulled ${s.lastStats.pulled} entries, covers ↑${s.lastStats.coversUp} ↓${s.lastStats.coversDown}, 412 retries ${s.lastStats.conflicts}` })] : null,
   ));
 }
@@ -52,6 +53,8 @@ function ensureHostPermission(url) {
   // await in the click handler (user gesture); it resolves true at once when already granted.
   try { return api.permissions.request({ origins: [new URL(url).origin + '/*'] }).catch(() => false); } catch { return Promise.resolve(false); }
 }
+$('syncHelpOpen').addEventListener('click', () => $('syncHelp').showModal());
+$('syncHelp').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); }); // click outside closes
 $('settings').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const { cfg, token } = formCfg();

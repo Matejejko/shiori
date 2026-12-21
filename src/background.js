@@ -11,9 +11,9 @@ import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
-import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE } from './lib/sitehealth.js';
+import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
 
@@ -132,6 +132,9 @@ function runSync(reason) {
   syncRunning = (async () => {
     const cfg = await store.getConfig();
     if (reason !== 'manual' && !cfg.autoSync) return { skipped: 'auto sync off' };
+    // the server refused the password: no more automatic tries until you Save or press Sync now, because
+    // servers lock out the whole address after repeated failed logins (Nextcloud: your phone app too)
+    if (reason !== 'manual' && (await store.getSyncState()).authPaused) return { skipped: 'password refused' };
     let dav;
     try { dav = await davFromSettings(); } catch (err) { // e.g. an http:// address: say so, don't just not sync
       const msg = String(err && err.message || err);
@@ -144,13 +147,13 @@ function runSync(reason) {
     try {
       const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
       const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
-      await store.setSyncState({ running: false });
+      await store.setSyncState({ running: false, authPaused: false });
       await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       await adopt();
       return { ok: true, stats };
     } catch (err) {
       const msg = String(err && err.message || err);
-      await store.setSyncState({ lastError: msg, running: false });
+      await store.setSyncState({ lastError: msg, running: false, ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
       console.warn('[shiori sync] failed:', msg);
       return { ok: false, error: msg };
     } finally {
@@ -583,6 +586,29 @@ function noteVisit(siteId) {
   updateHealth((all) => { (all[siteId] ||= {}).visit = Date.now(); }).catch(() => {});
 }
 
+// Settings → Sites shows each site's own icon: fetched once (no cookies), kept a month, in storage.local.
+// A site behind a bot check may give none: the page draws a letter instead, and asks again after a day.
+const ICON_KEEP_MS = 30 * 86400e3, ICON_RETRY_MS = 86400e3;
+let iconRun = null;
+function fetchIcons(list) {
+  iconRun ||= (async () => {
+    if (!(await store.getConfig()).releaseChecks) return; // the switch that keeps Shiori off the sites
+    const { siteIcons = {} } = await api.storage.local.get('siteIcons');
+    for (const { siteId, host, link: home } of list) {
+      const had = siteIcons[siteId];
+      if (!home || (had && had.host === host && Date.now() - had.at < (had.img ? ICON_KEEP_MS : ICON_RETRY_MS))) continue;
+      let img = null;
+      for (const url of iconLinks(await fetchText({ url: home }).catch(() => ''), home)) {
+        try { img = (await makeCover(await fetchImage(url, { timeoutMs: 10000 }), 64)).b64; break; } catch { /* the next one */ }
+      }
+      siteIcons[siteId] = { host, at: Date.now(), img: img || (had && had.img) || null };
+      await api.storage.local.set({ siteIcons });
+      if (img) broadcast({ type: 'siteIcon', siteId, img });
+    }
+  })().finally(() => { iconRun = null; });
+  return iconRun;
+}
+
 // Domains you can add without a new Shiori: sites.json in Shiori's own repository, read at most daily.
 // Only candidates: a domain from it is used only after it shows your series, and you say Switch.
 const SITE_LIST_URL = 'https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json';
@@ -974,21 +1000,27 @@ const handlers = {
     const { relerr = {} } = await api.storage.local.get('relerr');
     const by = new Map();
     for (const e of lib.entries.values()) {
+      if (e.siteId === 'my.mangapin.com') continue; // MangaPin's own reader, not a manga site
       const r = by.get(e.siteId) || { siteId: e.siteId, series: 0, failing: 0 };
       r.series++; if (relerr[e.id]) r.failing++;
       by.set(e.siteId, r);
     }
-    return [...by.values()].sort((x, y) => y.series - x.series).map((r) => {
+    const { siteIcons = {} } = await api.storage.local.get('siteIcons');
+    const list = [...by.values()].sort((x, y) => y.series - x.series).map((r) => {
       const a = getAdapter(r.siteId);
       const h = health[r.siteId] || {};
+      const host = a ? a.host : r.siteId;
       return {
-        ...r, name: a ? a.name : r.siteId, builtIn: !!a, host: a ? a.host : r.siteId,
+        ...r, name: a ? a.name : r.siteId, builtIn: !!a, host, icon: siteIcons[r.siteId]?.img || null,
+        link: HOST_RE.test(host) && !privateUrl(`https://${host}/`) ? `https://${host}/` : null, // its home page, on the domain in use
         // the domains you can switch to: its own ones, and ones that showed your series
         hosts: a ? [...new Set([...ownHosts(r.siteId), ...(h.found || []).filter((f) => verified(f.checked, f.of)).map((f) => f.host)])] : [],
         canCheck: [...lib.entries.values()].some((e) => e.siteId === r.siteId && canCheck(e)),
         ...siteState(h), ok: h.ok, visit: h.visit, fail: h.fail, looked: h.looked, found: h.found,
       };
     });
+    fetchIcons(list).catch((e) => console.warn('[shiori icons]', e)); // the page swaps them in as they come
+    return list;
   },
   async checkSite({ siteId }) {
     const lib = await store.loadLibrary();
@@ -1060,7 +1092,7 @@ const handlers = {
     const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
     // the saved token belongs to the saved server: a different server needs its own (same rule as Test)
     if (!token && cfg.davUrl && origin(cfg.davUrl) !== origin(saved.davUrl) && (await store.getToken())) {
-      throw new Error('Enter the app token for this server: the saved token is only ever sent to the server it was saved for.');
+      throw new Error('Enter the app password for this server: the saved one is only ever sent to the server it was saved for.');
     }
     if (cfg.davUrl) new WebDav({ url: cfg.davUrl, user: cfg.user || 'x', token: 'x' }); // throws for http:// etc.
     // a bare server address: store the WebDAV folder it actually serves (when the server says so)
@@ -1075,7 +1107,7 @@ const handlers = {
     else if (token === null) await store.setToken('');
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
-    await store.setSyncState({ dirsOk: false, etag: null });
+    await store.setSyncState({ dirsOk: false, etag: null, authPaused: false });
     return { cfg: next };
   },
   async testConnection({ cfg, token }) {
@@ -1083,8 +1115,8 @@ const handlers = {
     const url = (cfg && cfg.davUrl) || saved.davUrl;
     const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
     const savedToken = await store.getToken();
-    if (!token && !savedToken) return { ok: false, error: 'Enter the app token to test the connection.' };
-    if (!token && origin(url) !== origin(saved.davUrl)) return { ok: false, error: 'Enter the app token to test a different server (the saved one is only sent to the saved server).' };
+    if (!token && !savedToken) return { ok: false, error: 'Enter the app password to test the connection.' };
+    if (!token && origin(url) !== origin(saved.davUrl)) return { ok: false, error: 'Enter the app password to test a different server (the saved one is only sent to the saved server).' };
     const tok = token || savedToken;
     try {
       const user = (cfg && cfg.user) || saved.user;

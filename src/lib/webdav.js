@@ -37,7 +37,7 @@ export class WebDav {
     try { u = new URL(url); } catch { throw new DavError('Server URL is not a valid URL', 0, 'config'); }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new DavError('Server URL must be http(s)', 0, 'config');
     // Basic auth sends the token in clear text over http: only allowed for this machine
-    if (u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) throw new DavError('Server URL must use https:// (the app token would travel unencrypted)', 0, 'config');
+    if (u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) throw new DavError('Server URL must use https:// (the app password would travel unencrypted)', 0, 'config');
     this.root = u.href.endsWith('/') ? u.href : u.href + '/';
     this.auth = 'Basic ' + utf8b64(`${user}:${token}`);
     this.fetch = f || globalThis.fetch.bind(globalThis);
@@ -65,13 +65,13 @@ export class WebDav {
       } catch (err) {
         throw netError(method, path, err);
       }
-      // 425 Too Early: OpenCloud is still processing another device's upload of this file (seconds at most)
+      // 425 Too Early: the server (OpenCloud) is still processing another device's upload of this file (seconds at most)
       if (res.status !== 425 || i >= 4) break;
       await new Promise((r) => setTimeout(r, 250 * 2 ** i));
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
     if (res.status === 401 || res.status === 403) {
-      throw new DavError(`${method} ${path}: ${res.status} — check username and app token`, res.status, 'auth');
+      throw new DavError(`${method} ${path}: ${res.status} — check username and app password`, res.status, 'auth');
     }
     if (okStatuses && !okStatuses.includes(res.status)) {
       const kind = res.status === 412 ? 'conflict' : 'http';
@@ -84,7 +84,7 @@ export class WebDav {
   async getText(path) {
     const res = await this.request('GET', path, { okStatuses: [200, 404] });
     if (res.status === 404) return null;
-    return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: res.headers.get('etag'), date: res.headers.get('date') };
+    return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: etagOf(res), date: res.headers.get('date') };
   }
 
   async getBytes(path) {
@@ -118,7 +118,7 @@ export class WebDav {
 
   async head(path) {
     const res = await this.request('HEAD', path, { okStatuses: [200, 404] });
-    return res.status === 200 ? { etag: res.headers.get('etag'), size: Number(res.headers.get('content-length')) } : null;
+    return res.status === 200 ? { etag: etagOf(res), size: Number(res.headers.get('content-length')) } : null;
   }
 
   /** PROPFIND; returns [{name, href, etag, size, dir}] for the children (Depth 1) or the item (Depth 0). */
@@ -133,6 +133,10 @@ export class WebDav {
     return parseMultistatus(await res.text().catch((e) => { throw netError('PROPFIND', path, e); }), this.url(path));
   }
 }
+
+// Apache's mod_deflate (mod_brotli) adds -gzip (-br) to the ETag of a compressed answer, and browsers always
+// ask for compression; If-Match with that ETag never matches (ownCloud 10, Nextcloud on Apache: verified).
+const etagOf = (res) => { const e = res.headers.get('etag'); return e && e.replace(/-(?:gzip|br)("?)$/, '$1'); };
 
 const decodeXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
@@ -192,6 +196,6 @@ export async function findDavRoot({ url, user, token, fetch }) {
       first ||= e;
     }
   }
-  if (first.status === 405) throw new DavError('That address is not a WebDAV folder (HTTP 405). For OpenCloud it is https://<server>/remote.php/webdav/', 405);
+  if (first.status === 405) throw new DavError('That address is not a WebDAV folder (HTTP 405). Try just https://<server>, or the WebDAV address from your cloud (Help shows where to find it).', 405);
   throw first;
 }

@@ -44,9 +44,9 @@ export function prng(seed = 42) {
   };
 }
 
-/** OpenCloud credentials for integration tests: env vars, $SHIORI_DAV_ENV or test/opencloud/env. */
+/** WebDAV server for integration tests: env vars, $SHIORI_DAV_ENV (e.g. test/nextcloud/env) or test/opencloud/env. */
 export function davEnv() {
-  const env = { url: process.env.SHIORI_DAV_URL, user: process.env.SHIORI_DAV_USER, token: process.env.SHIORI_DAV_TOKEN };
+  const env = { url: process.env.SHIORI_DAV_URL, user: process.env.SHIORI_DAV_USER, token: process.env.SHIORI_DAV_TOKEN, name: process.env.SHIORI_DAV_NAME || 'opencloud' };
   const file = process.env.SHIORI_DAV_ENV || join(here, 'opencloud/env');
   if (!env.url && existsSync(file)) {
     for (const line of readFileSync(file, 'utf8').split('\n')) {
@@ -56,6 +56,7 @@ export function davEnv() {
       if (m[1] === 'SHIORI_DAV_URL') env.url = v;
       if (m[1] === 'SHIORI_DAV_USER') env.user = v;
       if (m[1] === 'SHIORI_DAV_TOKEN') env.token = v;
+      if (m[1] === 'SHIORI_DAV_NAME') env.name = v;
     }
   }
   return env.url && env.user && env.token ? env : null;

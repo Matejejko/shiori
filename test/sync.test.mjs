@@ -71,7 +71,7 @@ function scenarios(label, makeDav) {
     const s3 = await syncOnce({ store: A, dav: davA, dir, log });
     assert.ok(s3.conflicts >= 1, 'expected a 412 conflict');
     assert.equal(s3.pushed, true);
-    assert.ok(logs.some((l) => l.includes('412')));
+    assert.ok(logs.some((l) => /412|409/.test(l)));
 
     await syncOnce({ store: B, dav: davB, dir, log });
     const fa = await A.loadLibrary(), fb = await B.loadLibrary();
@@ -174,11 +174,16 @@ function scenarios(label, makeDav) {
   const server = fakeDav();
   scenarios('fake', () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }));
 }
+// other servers' habits (test/fakedav.mjs): ownCloud 10 / Nextcloud on Apache, plain Apache, oCIS 7
+for (const [label, quirk] of [['fake-gzip-etag', { gzipEtag: true }], ['fake-weak-etag', { weakMs: 1000 }], ['fake-409', { stale409: true }]]) {
+  const server = fakeDav(quirk);
+  scenarios(label, () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }));
+}
 
-// --- real OpenCloud (when configured) ---
+// --- a real server (when configured): OpenCloud, or SHIORI_DAV_ENV=test/nextcloud/env ---
 const env = davEnv();
 if (env) {
-  scenarios('opencloud', () => new WebDav({ url: env.url, user: env.user, token: env.token }));
+  scenarios(env.name, () => new WebDav({ url: env.url, user: env.user, token: env.token }));
 } else {
-  test('[opencloud] integration', { skip: 'no SHIORI_DAV_URL/USER/TOKEN and no test/opencloud/env — run test/opencloud/start.sh' }, () => {});
+  test('[webdav] integration', { skip: 'no SHIORI_DAV_URL/USER/TOKEN and no test/opencloud/env — run test/opencloud/start.sh (or test/nextcloud/start.sh)' }, () => {});
 }

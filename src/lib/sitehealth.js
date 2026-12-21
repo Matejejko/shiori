@@ -127,3 +127,23 @@ export async function findDomains(siteId, { entries, pages = [], listed = [], fe
   }
   return found;
 }
+
+/**
+ * Where a site's icon may be, best first: its page's <link rel="…icon"> addresses (the largest, and
+ * apple-touch-icon, first), then /favicon.ico. SVG is left out: a worker can't draw it to a canvas.
+ */
+export function iconLinks(html, base) {
+  const found = [];
+  for (const tag of String(html || '').match(/<link\b[^>]*>/gi) || []) {
+    const attr = (n) => (tag.match(new RegExp(`\\b${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')) || []).slice(1).find((v) => v !== undefined);
+    const rel = (attr('rel') || '').toLowerCase();
+    if (!/\bicon\b|apple-touch-icon/.test(rel)) continue;
+    let url;
+    try { url = new URL(attr('href') || '', base); } catch { continue; }
+    if (!/^https?:$/.test(url.protocol) || /\.svg$/i.test(url.pathname) || /svg/i.test(attr('type') || '')) continue;
+    const size = Math.max(0, ...(attr('sizes') || '').split(/\s+/).map((s) => parseInt(s, 10) || 0));
+    found.push({ href: url.href, size: size || (rel.includes('apple-touch-icon') ? 180 : 16) });
+  }
+  const fallback = new URL('/favicon.ico', base).href;
+  return [...new Set([...found.sort((a, b) => b.size - a.size).map((f) => f.href), fallback])];
+}

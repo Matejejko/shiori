@@ -376,7 +376,28 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await rd.close();
   });
 
-  await t.test('settings + sync writes Shiori/library.json to OpenCloud', { skip: !env && 'no OpenCloud configured (test/opencloud/start.sh)' }, async () => {
+  await t.test('Sync settings → Help: how sync works, setup per cloud, and what works and what does not', async () => {
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+    await app.click('#syncHelpOpen');
+    await app.waitForFunction(() => document.querySelector('dialog#syncHelp').open);
+    const text = await app.textContent('#syncHelp');
+    for (const part of [/How it works/, /library\.json/, /backups/, /Nextcloud/, /Google Drive, Dropbox, OneDrive/, /If it doesn't work/]) assert.match(text, part);
+    assert.ok(await app.$eval('#syncHelp .help-body', (b) => b.scrollHeight > b.clientHeight || b.getBoundingClientRect().bottom <= innerHeight), 'the help scrolls inside the window');
+    await app.click('#syncHelp button[aria-label="Close help"]');
+    await app.waitForFunction(() => !document.querySelector('dialog#syncHelp').open);
+    if (process.env.SHIORI_SHOTS) {
+      await app.click('#syncHelpOpen');
+      await new Promise((r) => setTimeout(r, 400)); // past the opening animation
+      await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-help.png' });
+      await app.$eval('#syncHelp .help-body', (b) => { b.scrollTop = b.scrollHeight * 0.42; });
+      await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-help-table.png' });
+      await app.keyboard.press('Escape');
+      await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-settings.png', fullPage: true });
+    }
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test(`settings + sync writes Shiori/library.json to ${env ? env.name : 'the server'}`, { skip: !env && 'no WebDAV server configured (test/opencloud/start.sh)' }, async () => {
     const dav = new WebDav(env);
     await dav.delete('Shiori').catch(() => {});
     await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
@@ -448,8 +469,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.fill('#edit .ed-body input[type=number][step=any]:not([min])', '7'); // an unsaved edit (score)
     await app.setInputFiles('#edit input[type=file]', { name: 'cover.png', mimeType: 'image/png', buffer: png });
     // the cover changes in the open window: still editing, the unsaved score still there
+    const t0 = Date.now();
+    await app.waitForFunction(() => document.querySelector('#edit .ed-foot .small')?.textContent === 'Cover changed.'); // a sync may be running
+    if (Date.now() - t0 > 2000) console.log(`# cover change took ${Date.now() - t0} ms`);
     await app.waitForSelector('dialog#edit[open] .ed-cover img.cover');
-    assert.equal(await app.textContent('#edit .ed-foot .small'), 'Cover changed.');
     assert.equal(await app.evaluate(() => document.querySelector('#edit').classList.contains('editing')), true);
     assert.equal(await app.inputValue('#edit .ed-body input[type=number][step=any]:not([min])'), '7');
     assert.equal(await app.textContent('#edit .ed-title'), id);
@@ -702,22 +725,43 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
-  await t.test('Settings → Sites: every site with your series, its state, and the domain a built-in one is used on', async () => {
+  await t.test('Settings → Sites: every site with your series, its state, its icon and link, and the domain a built-in one is used on', async () => {
+    // comix's home page names its icon: the background fetches it once and keeps it
+    const icon = Buffer.from(await app.evaluate(async () => {
+      const c = new OffscreenCanvas(96, 96); const g = c.getContext('2d'); g.fillStyle = '#7c3aed'; g.fillRect(0, 0, 96, 96);
+      const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let str = ''; for (const x of b) str += String.fromCharCode(x);
+      return btoa(str);
+    }), 'base64');
+    let iconHits = 0;
+    await ctx.route('https://comix.ws/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><link rel="icon" sizes="96x96" href="/e2e-icon.png"><title>Comix</title>' }));
+    await ctx.route('https://comix.ws/e2e-icon.png', (r) => { iconHits++; r.fulfill({ status: 200, contentType: 'image/png', body: icon }); });
+    await ctx.route('https://comix.st/', (r) => r.abort()); // after the switch: no icon there, the kept one stays
+    await sw.evaluate(() => chrome.storage.local.remove('siteIcons'));
     await app.click('#openSettings'); await app.click('#menu button[data-tab=sites]');
     await app.waitForSelector('#sites .site');
     const cards = await app.$$eval('#sites .site h2', (n) => n.map((x) => x.textContent));
     assert.ok(cards.includes('Comix'), cards.join(','));
+    assert.ok(!cards.includes('my.mangapin.com'), 'MangaPin\'s own reader is not listed');
     const comix = app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) });
-    assert.match(await comix.textContent(), /On comix\.ws\..*Last check that worked/);
-    // switch to another of its domains (synced), then back
+    assert.match(await comix.textContent(), /comix\.ws ↗.*Last check that worked/);
+    assert.deepEqual(await comix.locator('a.site-link').evaluate((a) => [a.href, a.target, a.rel]), ['https://comix.ws/', '_blank', 'noopener noreferrer']);
+    await comix.locator('.site-logo img').waitFor({ timeout: 15000 }); // swapped in once fetched, no reload
+    assert.equal(iconHits, 1);
+    assert.ok(await sw.evaluate(async () => (await chrome.storage.local.get('siteIcons')).siteIcons.comix.img), 'the icon is kept');
+    // every card is the same size, actions at the bottom
+    const heights = await app.$$eval('#sites .site', (n) => n.map((x) => x.getBoundingClientRect().height));
+    assert.ok(heights.length > 1 && heights.every((x) => Math.abs(x - heights[0]) < 1), heights.join(','));
+    // switch to another of its domains (synced), then back; the icon stays (it is asked for again on the new domain)
+    const linkIs = (host) => app.waitForFunction((x) => [...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.querySelector('.site-link')?.textContent === `${x} ↗`, host);
     await comix.locator('select').selectOption('comix.st');
     await comix.locator('button:text-is("Switch")').click();
-    await app.waitForFunction(() => /On comix\.st\./.test([...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.textContent || ''));
+    await linkIs('comix.st');
     assert.deepEqual(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).sites.comix.host), 'comix.st');
     if (process.env.SHIORI_SHOTS) await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sites.png', fullPage: true });
-    await app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) }).locator('select').selectOption('comix.ws');
-    await app.locator('#sites .site', { has: app.locator('h2', { hasText: 'Comix' }) }).locator('button:text-is("Switch")').click();
-    await app.waitForFunction(() => /On comix\.ws\./.test([...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.textContent || ''));
+    await comix.locator('select').selectOption('comix.ws');
+    await comix.locator('button:text-is("Switch")').click();
+    await linkIs('comix.ws');
     // a domain that never showed your series is refused
     await assert.rejects(sw.evaluate(() => self.shiori.handlers.switchSite({ siteId: 'comix', host: 'comix-clone.example' })), /not seen your series/);
     await app.click('#folderTabs button[data-folder=""]');
@@ -818,6 +862,36 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForFunction(() => !document.querySelector('#notices .notice'));
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);
     assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
+  });
+
+  await t.test('a refused password pauses automatic sync (no knocking that gets the address locked out) until Save or Sync now', async () => {
+    const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync']));
+    let logins = 0;
+    await ctx.route('https://dav-refuses.example/**', (r) => { logins++; r.fulfill({ status: 401, body: '' }); });
+    const save = () => sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: 'https://dav-refuses.example/dav/', user: 'u', autoSync: true }, token: 'revoked' }));
+    try {
+      await save();
+      // a sync still running from an earlier test (old settings) answers first: ask until this server is the one asked
+      let r = null;
+      for (let i = 0; i < 4 && !(r && r.ok === false); i++) r = await sw.evaluate(() => self.shiori.runSync('alarm'));
+      assert.equal(r.ok, false, JSON.stringify(r));
+      assert.equal((await sw.evaluate(() => self.shiori.store.getSyncState())).authPaused, true);
+      const after = logins;
+      assert.deepEqual(await sw.evaluate(() => self.shiori.runSync('alarm')), { skipped: 'password refused' });
+      assert.deepEqual(await sw.evaluate(() => self.shiori.runSync('change')), { skipped: 'password refused' });
+      assert.equal(logins, after, 'no login while paused');
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+      await app.waitForFunction(() => /Paused: the server refused the password/.test(document.querySelector('#status').textContent));
+      await app.waitForFunction(() => /Sync paused/.test(document.querySelector('#sync').title)); // the top bar: "Sync error", why on hover
+      assert.equal((await sw.evaluate(() => self.shiori.runSync('manual'))).ok, false); // Sync now still tries
+      assert.ok(logins > after);
+      await save(); // Save resumes automatic sync
+      assert.equal((await sw.evaluate(() => self.shiori.store.getSyncState())).authPaused, false);
+    } finally {
+      await sw.evaluate((k) => chrome.storage.local.set(k), kept);
+      await ctx.unroute('https://dav-refuses.example/**');
+      await app.click('#folderTabs button[data-folder=""]');
+    }
   });
 
   await t.test('no console errors on extension pages', () => {

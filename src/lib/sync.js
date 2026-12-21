@@ -23,6 +23,9 @@ const pathsFor = (dir = REMOTE_DIR) => ({ DIR: dir, DOC: `${dir}/library.json`, 
 export const KEEP_SNAPSHOTS = 14;
 const SNAP_RE = /^library-[0-9T:-]+(-before-import)?\.json$/;
 
+const FULL_READ_MS = 3600e3; // see the no-op check in syncOnce
+const bytes = (text) => new TextEncoder().encode(text).length;
+
 const sortObj = (m) => Object.fromEntries([...m].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
 
 /** Library -> library.json object. Entries stay verbatim (their own key order). */
@@ -133,10 +136,12 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   }
 
   let merged;
-  // Cheap no-op check: nothing changed locally and the server still has what we last saw.
-  if (!state.dirty && state.etag) {
+  // Cheap no-op check: nothing changed locally and the server still has what we last saw. The ETag
+  // alone is not enough: Nextcloud (35, verified) can keep it for a different file written in the same
+  // second, so the size must match too, and a full read happens at least hourly whatever HEAD says.
+  if (!state.dirty && state.etag && now() - (state.readAt || 0) < FULL_READ_MS) {
     const head = await dav.head(DOC);
-    if (head && head.etag === state.etag) merged = await store.loadLibrary();
+    if (head && head.etag === state.etag && (!head.size || !state.size || head.size === state.size)) merged = await store.loadLibrary();
   }
   while (!merged) {
     stats.attempts++;
@@ -158,7 +163,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       if (!sameContent(m, local)) { onMerge(local, m); stats.pulled = await store.saveLibrary(m, { silent: true }); } // what this merge changed, nothing done meanwhile
       return { m, needPush: !remoteLib || !sameContent(m, remoteLib) };
     });
-    if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null }); break; }
+    if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null, size: bytes(remote.text), readAt: now() }); break; }
 
     if (remote) await snapshot(remote.text);
     const body = toDoc(plan.m, now());
@@ -167,7 +172,13 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     try {
       res = await dav.put(DOC, body, { contentType: 'application/json', ...cond });
     } catch (err) {
-      if (err.status === 412) { stats.conflicts++; log(`412 on PUT (attempt ${stats.attempts}), re-reading`); continue; }
+      // oCIS 7 answers a stale If-Match with 409, not 412 (verified); without If-Match, 409 is a missing folder
+      if (err.status === 412 || (err.status === 409 && cond.ifMatch)) {
+        stats.conflicts++; log(`${err.status} on PUT (attempt ${stats.attempts}), re-reading`);
+        // Apache marks a file's ETag weak (W/) for 1 s after a write, and If-Match never matches a weak one
+        if (/^W\//.test(remote?.etag || '')) await new Promise((r) => setTimeout(r, 1100));
+        continue;
+      }
       if (err.status === 409) await store.setSyncState({ dirsOk: false });
       throw err;
     }
@@ -182,7 +193,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     }
     stats.pushed = true;
     merged = plan.m;
-    await store.setSyncState({ etag: res.etag || null });
+    await store.setSyncState({ etag: res.etag || null, size: bytes(body), readAt: now() });
   }
 
   // the library itself is on the server now: a cover failure below must not keep it "unsynced"
