@@ -3,6 +3,8 @@ import { h, clear, labelName } from '../ui/dom.js';
 import { DEFAULT_LABELS, KNOWN_TAGS, tagKey } from '../lib/labels.js';
 
 export function $(id) { return document.getElementById(id); }
+/** Say a result to screen readers (#announce: a status line nobody sees). */
+export function announce(text) { $('announce').textContent = text; }
 export const state = { lib: null, covers: {}, st: null, folder: '' };
 
 export const distinct = (arr) => [...new Set(arr)].sort((a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))));

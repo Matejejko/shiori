@@ -49,16 +49,21 @@ export async function renderSites() {
     const msg = h('p', { class: 'small', attrs: { role: 'status' } });
     const run = (fn) => async (ev) => {
       const b = ev.currentTarget; b.disabled = true;
-      try { await fn(); await renderSites(); } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; b.disabled = false; }
+      try {
+        await fn(); await renderSites();
+        // the cards are new: the keyboard focus goes back to this card's button (or its domain list)
+        const again = (k) => [...$('sites').querySelectorAll('[data-key]')].find((x) => x.dataset.key === k && !x.hidden);
+        (again(b.dataset.key) || again(`domain\n${s.siteId}`))?.focus();
+      } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; b.disabled = false; b.focus(); }
     };
-    const check = s.canCheck || s.builtIn ? h('button', { type: 'button', class: 'ghost', text: 'Check now', on: { click: run(async () => {
+    const check = s.canCheck || s.builtIn ? h('button', { type: 'button', class: 'ghost', text: 'Check now', dataset: { key: `check\n${s.siteId}` }, on: { click: run(async () => {
       msg.textContent = 'Checking… (a few seconds per series and domain)'; msg.className = 'small muted';
       await send('checkSite', { siteId: s.siteId });
     }) } }) : null;
     let pick = null;
     if (s.builtIn && s.hosts.length > 1) {
-      const sel = h('select', { attrs: { 'aria-label': `Domain ${s.name} is used on` } }, s.hosts.map((x) => h('option', { value: x, text: x, selected: x === s.host })));
-      const sw = h('button', { type: 'button', text: 'Switch', attrs: { hidden: true }, on: { click: run(() => send('switchSite', { siteId: s.siteId, host: sel.value })) } });
+      const sel = h('select', { attrs: { 'aria-label': `Domain ${s.name} is used on` }, dataset: { key: `domain\n${s.siteId}` } }, s.hosts.map((x) => h('option', { value: x, text: x, selected: x === s.host })));
+      const sw = h('button', { type: 'button', text: 'Switch', attrs: { hidden: true }, dataset: { key: `switch\n${s.siteId}` }, on: { click: run(() => send('switchSite', { siteId: s.siteId, host: sel.value })) } });
       sel.addEventListener('change', () => { sw.hidden = sel.value === s.host; });
       pick = h('div', { class: 'row tight' }, h('label', { class: 'small' }, 'Domain ', sel), sw);
     }

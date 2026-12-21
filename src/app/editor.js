@@ -89,7 +89,7 @@ export function openEditor(id) {
   const movePanel = h('div', { class: 'move-panel', attrs: { hidden: true } },
     h('p', { class: 'small', text: 'Paste this series’ address on the new site (its series or a chapter page). Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
     h('div', { class: 'row tight' }, f.moveUrl, moveBtn,
-      h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; } } })));
+      h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; dlg.querySelector('.move-open').focus(); } } })));
   const nextLink = safeHttpUrl(urls.next);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();

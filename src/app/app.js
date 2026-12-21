@@ -5,7 +5,7 @@ import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
 import { renderFilters, renderGrid } from './grid.js';
 import { renderLabels, renderPrefs, renderSettings, renderStatus } from './settings-view.js';
-import { $, knownKeys, labelFor, state } from './shared.js';
+import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
 
@@ -67,8 +67,11 @@ export async function load() {
   if (!$('tab-sites').hidden) renderSites();
 }
 
+let pillWas = null;
 function renderSyncPill() {
   const s = syncSummary(state.st.sync, state.st.cfg, state.st.hasToken);
+  if (s.cls === 'err' && pillWas && pillWas !== 'err') announce(s.text); // a sync that starts failing is said; the others stay quiet
+  pillWas = s.cls;
   $('sync').className = 'pill ' + s.cls;
   $('sync').textContent = s.cls === 'err' ? 'Sync error' : s.text;
   $('sync').title = s.text;
@@ -81,12 +84,14 @@ $('syncNow').addEventListener('click', async () => {
   if (r && r.skipped) { showTab('settings'); }
   await load();
   if (r && r.ok === false) { $('sync').textContent = 'Sync failed: ' + r.error; $('sync').title = r.error; }
+  announce(r && r.ok === false ? 'Sync failed: ' + r.error : $('sync').title);
 });
 let reloadTimer = null;
 api.runtime.onMessage.addListener((m) => {
   // progress of "Check releases": one series at a time, politely spaced per site, so it can take minutes
-  if (m && m.type === 'releases' && $('checkAll').disabled) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
-  if (m && m.type === 'coverProgress' && $('checkAll').disabled) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
+  const checking = $('checkAll').getAttribute('aria-disabled'); // Check releases is busy (grid.js)
+  if (m && m.type === 'releases' && checking) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
+  if (m && m.type === 'coverProgress' && checking) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
   if (m && m.type === 'noticesChanged') renderNotices();
   if (!m || (m.type !== 'changed' && m.type !== 'sync')) return;
   clearTimeout(reloadTimer);

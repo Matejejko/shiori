@@ -3,7 +3,7 @@ import { h, clear, send, fmtChap, coverUrl } from '../ui/dom.js';
 import { tagKey } from '../lib/labels.js';
 import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
-import { $, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
+import { $, announce, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
 
 function fillSelect(sel, all, items) {
   const cur = sel.value;
@@ -81,11 +81,13 @@ function welcome() {
 
 for (const id of ['q', 'fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventListener('input', renderGrid);
 $('checkAll').addEventListener('click', async () => {
-  $('checkAll').disabled = true; $('checkAll').textContent = 'Checking…';
+  if ($('checkAll').getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
+  $('checkAll').setAttribute('aria-disabled', 'true'); $('checkAll').textContent = 'Checking…';
   try {
     const r = await send('checkReleases', { force: true });
     $('checkAll').textContent = r.skipped ? 'Disabled' : `Checked ${r.checked}, ${r.changed} new, ${r.errors.length} failed${r.covers ? `, ${r.covers} covers found` : ''}`;
   } catch (e) { $('checkAll').textContent = e.message; }
-  setTimeout(() => { $('checkAll').textContent = 'Check releases'; $('checkAll').disabled = false; }, 4000);
+  announce($('checkAll').textContent);
+  setTimeout(() => { $('checkAll').textContent = 'Check releases'; $('checkAll').removeAttribute('aria-disabled'); }, 4000);
   load();
 });

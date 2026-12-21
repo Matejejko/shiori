@@ -84,7 +84,7 @@
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
         </div>
-        <div id="summary"></div>
+        <div id="summary" aria-live="polite"></div>
       </div>
       <div class="card stack">
         <h2>Export</h2>
@@ -178,6 +178,7 @@
       <div class="row tight"><button id="saveLabels" type="button">Save labels</button><span id="labelsMsg" class="small" aria-live="polite"></span></div>
     </section>
   </main>
+  <p id="announce" class="sr-only" role="status"></p>
 
   <dialog id="edit" aria-labelledby="edTitle"></dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">

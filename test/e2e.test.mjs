@@ -486,6 +486,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), false);
     await app.click('#edit .move-open');
     assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), true);
+    await app.click('#edit .move-panel button:text-is("Cancel")'); // the keyboard focus goes back to the button that opened it
+    assert.equal(await app.evaluate(() => document.activeElement?.className), 'move-open');
+    await app.click('#edit .move-open');
     await app.fill('#edit input[aria-label="Address of the series on the new site"]', 'https://manga.example.org/series/moved-here/');
     // Move saves your other edits first; a bad chapter number stops it before anything is saved (the rename here)
     const editId = await app.$eval('#grid .tile >> nth=0', (t) => t.dataset.id);
