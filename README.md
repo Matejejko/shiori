@@ -13,6 +13,7 @@ and keeps your library the same on every computer. No account, no server, no tra
 ![Chrome, Edge, Brave 123+](https://img.shields.io/badge/Chromium-123%2B-c2410c)
 ![Firefox 128+](https://img.shields.io/badge/Firefox-128%2B-c2410c)
 ![No tracking](https://img.shields.io/badge/tracking-none-c2410c)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-c2410c)](LICENSE)
 
 [Install](#installation) · [Set up sync](#set-up-sync) · [Using Shiori](#using-shiori) · [Privacy](#permissions-and-privacy) · [Full guide](docs/guide.md)
 
@@ -194,3 +195,16 @@ from your library beyond the address being asked for; only your cloud receives y
 - [Developing Shiori](docs/development.md): tests and code layout.
 - `tools/shiori-to-mangapin.html` turns a Shiori backup back into a MangaPin export. It is one page that
   runs offline in any browser and uploads nothing.
+
+## License
+
+Copyright (C) 2026 Matejejko
+
+Shiori is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for details.
+
+The license covers Shiori's own code and docs, not third-party content in this repository: the cover
+art in `docs/screenshots/` and the saved site pages in `test/fixtures/sites/` belong to their owners.

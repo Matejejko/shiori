@@ -43,5 +43,5 @@ test/                    node:test suites, fakedav (in-process WebDAV server), f
 tools/shiori-to-mangapin.html  Shiori backup / server snapshot -> MangaPin export (one self-contained page,
                          runs offline in any browser, uploads nothing; not part of the extension)
 tools/make-fixture.mjs   synthetic export generator
-tools/pack.sh            zips only the extension (manifest, icons, src) as shiori-<version>.zip
+tools/pack.sh            zips only the extension (manifest, LICENSE, icons, src) as shiori-<version>.zip
 ```
