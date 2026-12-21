@@ -817,7 +817,7 @@ function scrapePage() {
     if (!k.includes('"detail"')) continue; // only this series, not recommendations
     // the site's own split: genres/demographics/formats are the generic ones; its `tags` are fine-grained
     // descriptors ("Glasses-Wearing Female Lead", "2020s") that would flood the tag filter
-    for (const f of ['genres', 'demographics', 'formats']) for (const g of Array.isArray(q?.[f]) ? q[f] : []) if (g && g.title) genres.push(String(g.title));
+    for (const f of ['genres', 'demographics', 'formats']) for (const g of Array.isArray(q?.[f]) ? q[f] : []) if (g && g.title && String(g.title).length < 40) genres.push(String(g.title));
   }
   const ld = [];
   for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
@@ -827,7 +827,7 @@ function scrapePage() {
     }
   }
   if (ld.length <= 30) genres.push(...ld); // more is a list of series (recommendations), not this one
-  return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres };
+  return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres: [...new Set(genres)].slice(0, 80) }; // a page can't flood your tags
 }
 
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
