@@ -200,7 +200,7 @@ the change) or its fix:
 - **Back up your library**: without sync your series are only in this browser, and removing Shiori deletes
   them. A week after your first series, then 30 days after each export or reminder: **Open Import / Export**.
 - **Shiori X is out**: `latest` in this repository's `sites.json` (read at most daily) names a newer version
-  than yours. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
+  than yours. It is set once that release is published. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
   same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page.
 
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).

@@ -1,5 +1,5 @@
 {
-  "about": "Read by Shiori at most once a day. latest: the newest Shiori release (installs on an older version show a notice): set it to the new version when you publish a release. sites: domains of Shiori's built-in sites, for when a site moves. A domain here is only offered after your own series open there, and only used when you press Switch. Add a site's new domain under its id (see src/lib/sites.js) and push to main.",
+  "about": "Read by Shiori at most once a day. latest: the newest Shiori release (installs on an older version show a notice, once per version): set it only once that release is published on GitHub, or the notice sends people to a Releases page without it. sites: domains of Shiori's built-in sites, for when a site moves. A domain here is only offered after your own series open there, and only used when you press Switch. Add a site's new domain under its id (see src/lib/sites.js) and push to main.",
   "latest": "0.6.1",
   "sites": {
     "comix": [

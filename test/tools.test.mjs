@@ -80,7 +80,9 @@ test('an accent Shiori no longer offers (the old Red) shows as Shiori\'s orange 
   assert.equal(accentOf({}), '');
 });
 
-test('sites.json names this version as the newest (set "latest" there when you bump manifest.json for a release)', () => {
+test('sites.json announces no version newer than this one (set "latest" once its release is on GitHub)', () => {
   const read = (f) => JSON.parse(readFileSync(join(import.meta.dirname, '..', f), 'utf8'));
-  assert.equal(read('sites.json').latest, read('manifest.json').version);
+  const { latest } = read('sites.json'), mine = read('manifest.json').version;
+  assert.match(latest, /^\d+(\.\d+){0,3}$/);
+  assert.ok(latest.localeCompare(mine, 'en', { numeric: true }) <= 0, `latest ${latest} is newer than manifest.json's ${mine}`);
 });
