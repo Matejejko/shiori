@@ -1160,3 +1160,10 @@ test('a shared backup can\'t move a site to a look-alike domain, nor date its ch
     assert.equal(got.labels.folder[1].ts, now, mode);
   }
 });
+
+test('a cover that is not one (a key like "constructor", bad base64) shows no image instead of breaking the page', async () => {
+  const { coverUrl } = await import('../src/ui/dom.js');
+  assert.equal(coverUrl('constructor', ({}).constructor), null);
+  assert.equal(coverUrl('local:1:x.webp', '%%% not base64'), null);
+  assert.match(coverUrl('local:3:y.webp', btoa('abc')), /^blob:/);
+});

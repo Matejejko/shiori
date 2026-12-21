@@ -102,7 +102,7 @@ export function openEditor(id) {
     // details view (default) — "Edit details" switches the same dialog into the form
     h('div', { class: 'ed-head' },
       h('span', { class: 'ed-cover' },
-        e.img && state.covers[e.img] ? h('img', { class: 'cover', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '' } }) : h('span', { class: 'cover tone' }),
+        e.img && coverUrl(e.img, state.covers[e.img]) ? h('img', { class: 'cover', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '' } }) : h('span', { class: 'cover tone' }),
         unreadBy(e) > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(unreadBy(e))}` }) : null),
       h('div', { class: 'ed-info' },
         h('h2', { class: 'ed-title', id: 'edTitle', text: e.name, attrs: { title: e.name } }),

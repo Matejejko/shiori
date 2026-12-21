@@ -90,9 +90,11 @@ export function ago(ts) {
 const blobCache = new Map();
 /** base64 WebP -> blob: URL (cached per key). */
 export function coverUrl(key, b64) {
-  if (!b64) return null;
+  // not a cover: a key like "constructor" finds Object's own, and bad base64 throws (one tile, not the page)
+  if (typeof b64 !== 'string' || !b64) return null;
   if (blobCache.has(key)) return blobCache.get(key);
-  const bin = atob(b64.replace(/^data:[^,]*,/, ''));
+  let bin;
+  try { bin = atob(b64.replace(/^data:[^,]*,/, '')); } catch { return null; }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const url = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
