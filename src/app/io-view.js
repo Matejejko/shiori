@@ -30,6 +30,7 @@ async function dryRun() {
     mode === 'merge' && s.kind !== 'shiori' && s.kind !== 'snapshot' && s.added.length ? h('p', { class: 'small', text: 'MangaPin gives every series a new id in each export, so a series you deleted in Shiori shows under New and would come back: check that list.' }) : null,
     h('dl', {},
       h('dt', { text: 'In file' }), h('dd', { text: `${s.fileEntries} entries, ${s.fileCovers} covers` }),
+      s.dropped ? [h('dt', { text: 'Left out' }), h('dd', { class: 'err-text', text: `${s.dropped} entries Shiori can't read (see Warnings)` })] : null,
       h('dt', { text: 'New' }), h('dd', { text: String(s.added.length) }),
       h('dt', { text: 'Updated' }), h('dd', { text: String(s.updated.length) }),
       h('dt', { text: 'Unchanged' }), h('dd', { text: String(s.unchanged) }),

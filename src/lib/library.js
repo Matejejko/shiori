@@ -34,7 +34,7 @@ function readImportFile(text) {
   if (d && d.format === 'shiori-library') return { kind: 'snapshot', lib: libFromDoc(d, 'this snapshot'), covers: new Map(), problems: [] };
   if (!(d && Array.isArray(d.entries) && !d.format)) throw new Error('this is neither a Shiori backup nor a MangaPin export');
   const mp = readMangaPin(text); // the one MangaPin -> Shiori conversion
-  return { kind: 'mangapin', lib: { ...emptyLibrary(), order: mp.order, entries: mp.entries, meta: mp.meta }, covers: mp.covers, problems: mp.problems };
+  return { kind: 'mangapin', lib: { ...emptyLibrary(), order: mp.order, entries: mp.entries, meta: mp.meta }, covers: mp.covers, problems: mp.problems, dropped: mp.dropped };
 }
 
 const short = (e) => ({ id: e.id, name: typeof e.name === 'string' ? e.name : '', siteId: e.siteId });
@@ -78,6 +78,7 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     mode,
     kind: read.kind,
     fileEntries: file.entries.size,
+    dropped: read.dropped || 0, // entries in the file Shiori can't read (not counted above)
     fileCovers: fileCovers.size,
     problems: read.problems.slice(0, 50),
     problemCount: read.problems.length,

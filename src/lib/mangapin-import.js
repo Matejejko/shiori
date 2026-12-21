@@ -29,5 +29,5 @@ export function readMangaPin(text) {
       entries.set(id, obj); meta.set(id, m); order.push(id);
     }
   }
-  return { order, entries, meta, covers: parsed.imgs, problems: parsed.problems };
+  return { order, entries, meta, covers: parsed.imgs, problems: parsed.problems, dropped: parsed.droppedEntries };
 }

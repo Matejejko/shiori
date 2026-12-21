@@ -1132,3 +1132,12 @@ test('a restore beats a delete stamped while the clock ran a day ahead', async (
   assert.equal(plan.summary.restored.length, 1);
   assert.ok(mergeLibraries(ahead, plan.lib).entries.has('Xxxxxxxxx1'), 'still restored after the next sync');
 });
+
+test('a MangaPin entry Shiori can\'t read is left out, and the dry run says so', () => {
+  const mk = (id, extra = {}) => ({ id, siteId: 'arena', slug: `s-${id}`, name: `N ${id}`, ts: 1000, folder: 1, tags: [], ...extra });
+  const text = JSON.stringify({ version: 1, imgs: {}, entries: [mk('Aaaaaaaaa1'), mk('Aaaaaaaaa2', { name: null }), mk('Aaaaaaaaa3', { siteId: null }), mk('Aaaaaaaaa4')] });
+  const { summary } = planImport(emptyLibrary(), new Set(), text, 'merge', 2000, 'mangapin');
+  assert.equal(summary.fileEntries, 2);
+  assert.equal(summary.dropped, 2);
+  assert.equal(summary.problems.filter((p) => /left out/.test(p)).length, 2);
+});
