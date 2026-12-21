@@ -210,6 +210,12 @@ export function folderDates(e, patch, now, { replaceEnd = false } = {}) {
   return out;
 }
 
+// temporary: the one-time Started backfill (Settings → Fill in missing dates); remove after use
+/** Series that get Started = their pin time (createTs): no Started date yet, not in Planned. */
+export function missingStarts(lib) {
+  return [...lib.entries.values()].filter((e) => !e.startTs && e.folder !== PLANNED && typeof e.createTs === 'number' && e.createTs > 0);
+}
+
 /**
  * Series pinned on a site before Shiori knew it (stored by host name: "www.manganato.gg" +
  * "/manga/x") belong to that built-in site now: its siteId and slug, so tracking, the box and

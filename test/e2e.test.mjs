@@ -511,6 +511,36 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(async () => { const { confirmBox } = await import('./shared.js'); const p = confirmBox('t', 'b', 'OK'); const l = document.querySelector('#confirm button[value=cancel]').textContent; document.querySelector('#confirm').close(); await p; return l; }), 'Cancel');
   });
 
+  // temporary: the one-time Started backfill; remove with it
+  await t.test('Settings → Fill in missing dates: Started = the pin day, after a confirmation; Planned and existing dates untouched', async () => {
+    const snap = () => sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].map((e) => ({ id: e.id, folder: e.folder, startTs: e.startTs, createTs: e.createTs })));
+    const before = await snap();
+    const want = before.filter((e) => !e.startTs && e.folder !== 3 && typeof e.createTs === 'number' && e.createTs > 0).length;
+    assert.ok(want > 0, 'the imported library has series without a Started date');
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
+    // Cancel changes nothing
+    await app.click('#backfillStarts');
+    await app.waitForSelector('dialog#confirm[open]');
+    assert.equal(await app.textContent('#confirm .c-title'), `Fill in ${want} Started dates?`);
+    await app.click('#confirm button[value=cancel]');
+    assert.deepEqual(await snap(), before);
+    await app.click('#backfillStarts');
+    await app.waitForSelector('dialog#confirm[open]');
+    await app.click('#confirm .c-ok');
+    await app.waitForFunction(() => /^Filled in \d+ Started date/.test(document.querySelector('#backfillMsg').textContent));
+    const after = new Map((await snap()).map((e) => [e.id, e]));
+    for (const b of before) {
+      const a = after.get(b.id);
+      if (b.startTs) assert.equal(a.startTs, b.startTs, 'an existing date is kept');
+      else if (b.folder === 3 || !(b.createTs > 0)) assert.equal(a.startTs, undefined, 'Planned stays not started');
+      else assert.equal(a.startTs, b.createTs, 'the pin time');
+    }
+    // once more: nothing left
+    await app.click('#backfillStarts');
+    await app.waitForFunction(() => /already has its Started date/.test(document.querySelector('#backfillMsg').textContent));
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('a series without a cover gets one uploaded from a file', async () => {
     await app.click('#folderTabs button[data-folder=""]');
     await app.click('#grid .tile >> nth=0');

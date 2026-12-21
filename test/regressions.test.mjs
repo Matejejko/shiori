@@ -7,7 +7,7 @@ import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpe
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, missingStarts } from '../src/lib/library.js';
 import { locate } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
@@ -1092,4 +1092,16 @@ test('moving folders sets Started (leaving Planned) and Finished (entering Compl
   const out = editEntry(lib, 'Aaaaaaaaa1', folderDates(lib.entries.get('Aaaaaaaaa1'), { folder: 4 }, now), now);
   assert.deepEqual(Object.keys(out), ['siteId', 'slug', 'name', 'folder', 'startTs', 'endTs', 'ts', 'createTs', 'id']); // MangaPin's field order
   assert.deepEqual([out.startTs, out.endTs, lib.meta.get('Aaaaaaaaa1').f.startTs, lib.meta.get('Aaaaaaaaa1').f.endTs], [now, now, now, now]);
+});
+
+// temporary: the one-time Started backfill; remove with it
+test('the Started backfill picks series without a Started date, outside Planned, with a pin time', () => {
+  const lib = emptyLibrary();
+  const add = (id, more) => addEntry(lib, { siteId: 'asura', slug: id, name: id, folder: 1, ts: 100, createTs: 50, id, ...more }, 100);
+  add('Aaaaaaaaa1');                          // picked
+  add('Aaaaaaaaa2', { folder: 4 });           // picked (any folder but Planned)
+  add('Aaaaaaaaa3', { startTs: 70 });         // has one: never changed
+  add('Aaaaaaaaa4', { folder: 3 });           // Planned: not started
+  add('Aaaaaaaaa5', { createTs: undefined }); // no pin time to use
+  assert.deepEqual(missingStarts(lib).map((e) => e.id), ['Aaaaaaaaa1', 'Aaaaaaaaa2']);
 });

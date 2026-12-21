@@ -169,6 +169,12 @@
         <div class="card" data-kind="folder"><div class="rows"></div><button type="button" class="ghost add">Add</button></div>
       </div>
       <div class="row tight"><button id="saveLabels" type="button">Save labels</button><span id="labelsMsg" class="small" aria-live="polite"></span></div>
+      <!-- temporary: the one-time Started backfill; remove after use -->
+      <div class="card stack">
+        <h2>Fill in missing dates</h2>
+        <p class="muted small">Series without a Started date get the day you pinned them. Series in Planned are left alone, and dates you already have are never changed.</p>
+        <div class="row tight"><button id="backfillStarts" type="button" class="ghost">Fill in missing dates…</button><span id="backfillMsg" class="small" aria-live="polite"></span></div>
+      </div>
     </section>
   </main>
 
