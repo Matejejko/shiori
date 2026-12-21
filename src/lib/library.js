@@ -5,6 +5,7 @@ import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey } from './merg
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl } from './adapters.js';
+import { PLANNED, COMPLETED } from './labels.js';
 
 export function emptyLibrary() {
   return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, layoutTs: 0 };
@@ -193,6 +194,19 @@ export function editEntry(lib, id, patch, now = Date.now()) {
   const f = { ...(m.f || {}) };
   for (const k of edited) f[k] = ts;
   lib.meta.set(id, metaOf(out, { ...m, f }));
+  return out;
+}
+
+/**
+ * The dates a folder change sets by itself: Started on leaving Planned, Finished on entering
+ * Completed, each only when the entry has none (replaceEnd: you chose to replace the Finished date).
+ * Dates already in `patch` (even a cleared one) are yours and win. Returns a new patch.
+ */
+export function folderDates(e, patch, now, { replaceEnd = false } = {}) {
+  if (!('folder' in patch) || patch.folder === undefined || patch.folder === e.folder) return patch;
+  const out = { ...patch };
+  if (e.folder === PLANNED && !e.startTs && !('startTs' in patch)) out.startTs = now;
+  if (patch.folder === COMPLETED && (!e.endTs || replaceEnd) && !('endTs' in patch)) out.endTs = now;
   return out;
 }
 

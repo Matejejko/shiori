@@ -328,6 +328,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(seenEntry.progress.chap, 23);
     assert.equal(seenEntry.progress.slug, 'e2e-seen-chapter-23');
     assert.equal(seenEntry.folder, 3); // the folder picked in the box
+    assert.equal(seenEntry.startTs, undefined, 'pinned into Planned: not started yet');
     assert.equal(seenEntry.name, 'Read Seen Manga');
     // after pinning, those 23 chapters count as pinned: both totals now agree
     await app.click('#folderTabs button[data-folder=""]'); // leave Stats so it re-renders
@@ -346,6 +347,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     let moved = null;
     for (let i = 0; i < 50; i++) { moved = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id); if (moved.folder === 2) break; await new Promise((r) => setTimeout(r, 100)); }
     assert.deepEqual([moved.folder, moved.progress.chap], [2, 31]);
+    assert.equal(typeof moved.startTs, 'number', 'out of Planned: Started is set');
     // a page script swapping the address to another series under your click: refused, nothing changes
     await new Promise((r) => setTimeout(r, 800));
     const otherBefore = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test'));
@@ -367,8 +369,26 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     let edited = null;
     for (let i = 0; i < 50; i++) { edited = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id); if (edited.folder === 4) break; await new Promise((r) => setTimeout(r, 100)); }
     assert.deepEqual([edited.folder, edited.progress.chap], [4, 12]);
+    assert.deepEqual([edited.startTs, typeof edited.endTs], [moved.startTs, 'number'], 'into Completed: Finished is set, Started stays');
     for (let i = 0; i < 50 && !/Chapter 12/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /read up toChapter 12/);
+    // finished before: out of Completed keeps the date; back in, the box asks to keep it or use today
+    const refinish = async (answer) => {
+      await sw.evaluate((id) => self.shiori.handlers.edit({ id, patch: { folder: 1 } }), seenEntry.id);
+      // the box redrawn for the move (it may be the small tab by now: wait on what it was drawn from)
+      for (let i = 0; i < 50 && !(await inBox((st) => /"folder":1,.*"finish":/.test(st.sig || ''))); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.equal((await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id)).endTs, edited.endTs);
+      await inBox((st) => st.click('edit') || (st.click('expand'), st.click('edit'))); // (the box may have got small)
+      await inBox((st) => { st.set('folder', '4'); st.click('submit'); });
+      assert.match(await readIndicator(), /Finished before, on .*Keep that date\?.*Cancel.*Keep date.*Use today/);
+      await inBox((st, a) => st.click(a), answer);
+      let out = null;
+      for (let i = 0; i < 50; i++) { out = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id); if (out.folder === 4) break; await new Promise((r) => setTimeout(r, 100)); }
+      assert.equal(out.folder, 4);
+      return out.endTs;
+    };
+    assert.equal(await refinish('keepend'), edited.endTs);
+    assert.ok(await refinish('newend') > edited.endTs, 'Use today replaces it');
     // the site's own in-page navigation to its main page: no box left behind
     await rd.evaluate(() => history.pushState({}, '', '/'));
     for (let i = 0; i < 30 && shown; i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
@@ -454,6 +474,41 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.textContent('#edit .ed-progress .num'), progress);
     assert.equal(await app.textContent('#edit .line .chip >> nth=1'), folder);
     await app.keyboard.press('Escape');
+  });
+
+  await t.test('the series window: a series finished before, moved to Completed again, asks to keep that date or use today', async () => {
+    const id = await app.$eval('#grid .tile >> nth=0', (t) => t.dataset.id);
+    const was = Date.UTC(2025, 2, 12, 12);
+    await sw.evaluate(([i, t]) => self.shiori.handlers.edit({ id: i, patch: { folder: 1, endTs: t } }), [id, was]);
+    const open = async () => {
+      await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
+      await app.click(`#grid .tile[data-id="${id}"]`);
+      await app.waitForSelector('dialog#edit[open]');
+      await app.click('#edit .edit-toggle');
+      await app.selectOption('#edit label:has-text("Folder") select', '4');
+      await app.click('#edit button[type=submit]');
+      await app.waitForSelector('dialog#confirm[open]');
+      assert.match(await app.textContent('#confirm .c-body'), /finished this series on .*Keep that date, or use today\?/);
+    };
+    // Keep (also Escape or a click outside): moved, the date stays
+    await open();
+    assert.equal(await app.textContent('#confirm button[value=cancel]'), `Keep ${await app.evaluate((t) => new Date(t).toLocaleDateString(), was)}`);
+    await app.click('#confirm button[value=cancel]');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+    let e = await sw.evaluate((i) => self.shiori.store.getEntry(i), id);
+    assert.deepEqual([e.folder, e.endTs], [4, was]);
+    // Use today: replaced
+    await sw.evaluate((i) => self.shiori.handlers.edit({ id: i, patch: { folder: 1 } }), id);
+    assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), id)).endTs, was, 'leaving Completed keeps the date');
+    const before = Date.now();
+    await open();
+    await app.click('#confirm .c-ok');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+    e = await sw.evaluate((i) => self.shiori.store.getEntry(i), id);
+    assert.equal(e.folder, 4);
+    assert.ok(e.endTs >= before, 'today');
+    // the other confirmations still say Cancel
+    assert.equal(await app.evaluate(async () => { const { confirmBox } = await import('./shared.js'); const p = confirmBox('t', 'b', 'OK'); const l = document.querySelector('#confirm button[value=cancel]').textContent; document.querySelector('#confirm').close(); await p; return l; }), 'Cancel');
   });
 
   await t.test('a series without a cover gets one uploaded from a file', async () => {
@@ -708,6 +763,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.mouse.move(5, 5);
     await until(tabId, (st) => !!st.root.querySelector('.tab') && !st.root.querySelector('.box'), 'small again once the mouse left');
     assert.deepEqual([e.slug, e.name, e.progress.chap, e.url], ['/manga/e2e-any', 'Any Series', 2, `${site}/manga/e2e-any`]); // the address as the site writes it
+    assert.deepEqual([e.startTs, e.endTs], [e.createTs, undefined], 'pinned into Reading: started the day it was pinned');
     // the series page is recognised too (pinned now: it says where you are)
     await pg.goto(`${site}/manga/e2e-any`);
     assert.match(await until(tabId, (st) => st && st.host && st.host.isConnected && /Chapter 2|ch 2/.test(st.text()) && st.text(), 'the series page box'), /Any Series/);

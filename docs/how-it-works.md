@@ -44,6 +44,11 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   references and reported in the import dry run. Covers no entry references are not imported.
 - `folder` and `type` are numbers (MangaPin's); ☰ → Settings → *Folder names* names the folders (synced), types are
   fixed (Comic, Novel, Anime).
+- `startTs` / `endTs` (MangaPin's Started / Finished dates) are set by Shiori itself, never overwritten
+  without asking: Started when you pin (not into Planned, folder 3) or move a series out of Planned,
+  Finished when you pin it into or move it to Completed (folder 4, by number: renaming the folder keeps
+  this); leaving Completed keeps the date. They are user edits like any other (synced field by field).
+  Imports and syncs never add them.
 - `tags` are names — every genre the site lists when you pin, cleaned up: one spelling per tag (case,
   accents and other languages' names of MangaPin's genres count as the same tag), all-caps/all-lowercase
   names capitalised. Inside Shiori tags are only ever names.
@@ -259,9 +264,10 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   **Start reading** and **Pin**. Pin opens a bigger box: name (empty = from the page; typed names are kept as
   typed), folder (every folder you have; starts in the release-check folder) and the chapter to start at.
 - **Edit** (pinned) opens the same bigger box to change the folder (e.g. to Completed when you finish) or
-  correct the chapter; only what you change is sent. While it is open, Shiori does not redraw it, and typing
-  in it does not reach the site's keyboard shortcuts (shortcut: a site listening in the capture phase still
-  sees keys).
+  correct the chapter; only what you change is sent. Moving it to Completed sets its *Finished* date (a
+  series finished before asks: **Keep date** or **Use today**), moving it out of Planned its *Started* date.
+  While it is open, Shiori does not redraw it, and typing in it does not reach the site's keyboard shortcuts
+  (shortcut: a site listening in the capture phase still sees keys).
 
 The chapter to continue with comes from what Shiori knows, else from the series page's own chapter links
 (and the chapter data some sites embed), at most one chapter on; a gap gives no Continue rather than a

@@ -21,7 +21,9 @@ export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b
  *   here:number|null, go?:{kind:'next'|'start'|'continue'|'resume'|'done', chap:number, url?:string}, theme?:'auto'|'light'|'dark',
  *   accent?:string, defaultAccent?:object, held?:{chap:number, known:number}, folders?:[number, string][], folder?:number,
  *   pinFolder?:number, folderName?:string, moveTo?:{folder:number, name:string}, caughtUp?:boolean,
- *   nextUp?:{name:string, chap:number|null, url:string}, boxMode?:'compact'|'full', boxSide?:'right'|'left', key?:string}} info
+ *   nextUp?:{name:string, chap:number|null, url:string}, boxMode?:'compact'|'full', boxSide?:'right'|'left', key?:string,
+ *   finish?:{folder:number, ts:number}} info
+ *   finish: the series was finished before (ts) and is not in that folder now: moving it there asks keep / today.
  *   null or hide: remove the box. url: the page this is for (nothing happens on another page).
  */
 export function renderPageIndicator(info) {
@@ -252,17 +254,34 @@ export function renderPageIndicator(info) {
     head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), x);
     // only what you changed is sent: your progress can move on (the 5-s save) while this is open
     const chap0 = chap.value, folder0 = folder.value;
-    const ok = button(kind === 'pin' ? 'Pin' : 'Save', 'btn', 'submit', async () => {
-      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2", -3, or emptied in Edit: say so, don't guess
+    // b: the button that says how it went; finish: your answer to "finished before" ('keep' | 'today')
+    const submit = async (b, finish) => {
       const c = chap.value.trim() === '' ? null : Number(chap.value);
       const changed = chap.value !== chap0;
       const msg = kind === 'pin'
         ? { type: 'pinFromPage', url: open.page, name: name.value.trim(), folder: Number(folder.value), chap: changed ? c : undefined }
-        : { type: 'editFromPage', url: open.page, folder: folder.value !== folder0 ? Number(folder.value) : undefined, chap: changed ? c : undefined };
-      if (await ask(ok, msg, kind === 'pin' ? 'Pinning…' : 'Saving…', kind === 'pin' ? 'Pin failed' : 'Save failed')) {
-        st.form = null; st.sig = null; st.focusNext = 'edit'; say(ok, kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'); // the background redraws the box
+        : { type: 'editFromPage', url: open.page, folder: folder.value !== folder0 ? Number(folder.value) : undefined, chap: changed ? c : undefined, finish };
+      if (await ask(b, msg, kind === 'pin' ? 'Pinning…' : 'Saving…', kind === 'pin' ? 'Pin failed' : 'Save failed')) {
+        st.form = null; st.sig = null; st.focusNext = 'edit'; say(b, kind === 'pin' ? 'Pinned ✓' : 'Saved ✓'); // the background redraws the box
         clearTimeout(st.shrinkT); st.shrinkT = setTimeout(() => st.shrink && st.shrink(), SHRINK_MS); // then back to the small tab
       }
+    };
+    const finished = kind === 'edit' && info.finish && has(info.finish.ts) && Number.isInteger(info.finish.folder) ? info.finish : null;
+    let asking = false;
+    const ok = button(kind === 'pin' ? 'Pin' : 'Save', 'btn', 'submit', () => {
+      if (asking) return; // the question below is open (Enter in the chapter field)
+      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2", -3, or emptied in Edit: say so, don't guess
+      if (finished && folder.value !== folder0 && Number(folder.value) === finished.folder) {
+        // finished before: keep that date or use today (the library's series window asks the same)
+        asking = true;
+        const keep = button('Keep date', 'btn ghost', 'keepend', () => submit(keep, 'keep'));
+        const today = button('Use today', 'btn', 'newend', () => submit(today, 'today'));
+        acts.before(el('div', 'lbl', `Finished before, on ${new Date(finished.ts).toLocaleDateString()}. Keep that date?`));
+        acts.replaceChildren(cancel, keep, today);
+        keep.focus();
+        return;
+      }
+      submit(ok);
     });
     acts.append(cancel, ok);
     if (kind === 'pin') box.append(head, field('Name', name), row, acts); else box.append(head, row, acts);

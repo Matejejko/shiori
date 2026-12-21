@@ -1,6 +1,7 @@
 // The series window: details, editing, covers, moving to another site.
 import { h, clear, send, fmtChap, ago, coverUrl, safeHttpUrl } from '../ui/dom.js';
 import { formPatch } from '../lib/library.js';
+import { COMPLETED } from '../lib/labels.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { load } from './app.js';
 import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
@@ -66,6 +67,11 @@ export function openEditor(id) {
     // checked before anything is sent: a bad number must not leave the other edits half saved
     const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
     if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
+    // finished before and moved to Completed again: keep that date or use today (the reading box asks the same)
+    if (cur.folder === COMPLETED && e.folder !== COMPLETED && e.endTs && cur.endTs === e.endTs) {
+      const was = new Date(e.endTs).toLocaleDateString();
+      if (await confirmBox('Finished before', `You finished this series on ${was}. Keep that date, or use today?`, 'Use today', `Keep ${was}`)) cur.endTs = Date.now();
+    }
     const patch = formPatch(e, init, cur);
     if (Object.keys(patch).length) await send('edit', { id, patch });
     if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
