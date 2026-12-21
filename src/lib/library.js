@@ -5,6 +5,7 @@ import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey } from './merg
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl } from './adapters.js';
+import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
 
 export function emptyLibrary() {
@@ -74,6 +75,15 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     throw new Error(read.kind === 'mangapin' ? 'this is a MangaPin export — choose "MangaPin export" above' : 'this is a Shiori file — choose "Shiori backup" above');
   }
   const { lib: file, covers: fileCovers } = read;
+  // a file's choices can't outrank yours for good (times capped at now), and a site is only ever put on
+  // one of its built-in domains: a shared backup could send a site's series, and their checks, to a look-alike
+  const cap = (v) => (v && typeof v === 'object' && typeof v.ts === 'number' && v.ts > now ? { ...v, ts: now } : v);
+  const capAll = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).map(([k, v]) => [k, cap(v)]));
+  const own = (id, host) => Object.hasOwn(SITES, id) && typeof host === 'string'
+    && [SITES[id].host, ...(SITES[id].mirrors || []), ...(SITES[id].legacyHosts || [])].includes(host.toLowerCase().replace(/^www\./, ''));
+  file.sites = Object.fromEntries(Object.entries(capAll(file.sites)).filter(([id, v]) => own(id, v && v.host)));
+  file.seen = capAll(file.seen);
+  file.labels = { ...file.labels, folder: capAll(file.labels && file.labels.folder) };
   const summary = {
     mode,
     kind: read.kind,

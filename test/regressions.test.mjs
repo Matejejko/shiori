@@ -1141,3 +1141,21 @@ test('a MangaPin entry Shiori can\'t read is left out, and the dry run says so',
   assert.equal(summary.dropped, 2);
   assert.equal(summary.problems.filter((p) => /left out/.test(p)).length, 2);
 });
+
+test('a shared backup can\'t move a site to a look-alike domain, nor date its choices in the far future', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const now = Date.UTC(2026, 11, 21, 12);
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  lib.sites = { comix: { host: 'comix.evil', ts: 9e15 }, thunder: { host: 'en-thunderscans.com', ts: now - 5 } };
+  lib.seen = { 'asura|other': { chap: 3, ts: 9e15 } };
+  lib.labels = { folder: { 1: { name: 'Hacked', ts: 9e15 } } };
+  const backup = exportBackup(lib, () => undefined, now);
+  for (const mode of ['merge', 'replace']) {
+    const got = planImport(emptyLibrary(), new Set(), backup, mode, now).lib;
+    assert.equal(got.sites.comix, undefined, mode);
+    assert.deepEqual(got.sites.thunder, { host: 'en-thunderscans.com', ts: now - 5 }, mode); // its own domain stays
+    assert.equal(got.seen['asura|other'].ts, now, mode);
+    assert.equal(got.labels.folder[1].ts, now, mode);
+  }
+});

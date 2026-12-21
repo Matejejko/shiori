@@ -725,7 +725,7 @@ async function switchSite(siteId, host) {
   if (!a || !ok) throw new Error('Shiori has not seen your series on that domain: use Check now first.');
   await store.withLock(async () => {
     const lib = await store.loadLibrary();
-    lib.sites = { ...(lib.sites || {}), [siteId]: { host, ts: Date.now() } };
+    lib.sites = { ...(lib.sites || {}), [siteId]: { host, ts: Math.max(Date.now(), (lib.sites?.[siteId]?.ts || 0) + 1) } }; // yours, now: it wins
     await store.saveLibrary(lib);
   });
   await updateHealth((all) => { const x = all[siteId] ||= {}; delete x.fail; delete x.dismissed; });
