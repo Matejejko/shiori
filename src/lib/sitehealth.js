@@ -55,7 +55,8 @@ export function hostsIn(siteId, html) {
 export function candidates(siteId, { pages = [], listed = [] } = {}) {
   const a = getAdapter(siteId);
   if (!a) return [];
-  const all = [...(a.mirrors || []), ...pages.flatMap((p) => hostsIn(siteId, p)), ...listed];
+  // sites.json too: only domains of the site's name (a Switch takes no other), or its series would be shown to them
+  const all = [...(a.mirrors || []), ...pages.flatMap((p) => hostsIn(siteId, p)), ...listed.filter((h) => isFamily(siteId, String(h).toLowerCase()))];
   const out = [];
   for (const h of all.map((x) => String(x).toLowerCase())) {
     if (bare(h) === bare(a.host) || out.some((o) => bare(o) === bare(h))) continue;

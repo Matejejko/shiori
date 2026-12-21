@@ -327,8 +327,8 @@ Your series store the site and series, not the domain, so a move needs no change
   other domains (at most twice a day per site).
 - **Where it looks.** The site's other known domains, its own page that lists its working domains
   (comix: mycomix.info), its "we moved" page, a redirect to another domain of its name, and `sites.json`
-  in this repository (read at most daily: add a site's new domain there and every Shiori finds it,
-  no new version needed).
+  in this repository (read at most daily: add a site's new domain of its name there, like comix.ws, and
+  every Shiori finds it, no new version needed; a domain under another name needs a new version).
 - **Checking.** Shiori opens up to 3 of your series of that site on each domain. A domain counts only
   when the pages show your series (by name, no bot check): a clone or parked domain doesn't.
 - **Switching.** Then a notice asks: **Switch to comix.st**. The choice syncs (`library.json` → `sites`),

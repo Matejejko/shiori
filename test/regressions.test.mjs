@@ -565,7 +565,8 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.deepEqual(hostsIn('comix', move).sort(), ['comix.li', 'comix.st', 'comix.ws']);
   assert.equal(isFamily('comix', 'discord.gg'), false);
   assert.equal(isFamily('comix', 'comix.lan'), false); // never the home network
-  const found = candidates('comix', { pages: [move], listed: ['comix.st', 'bad host', '192.168.0.1'] });
+  const found = candidates('comix', { pages: [move], listed: ['comix.st', 'bad host', '192.168.0.1', 'tracker.example'] });
+  assert.ok(!found.includes('tracker.example')); // sites.json: only domains of the site's name
   assert.ok(!found.includes('comix.ws') && found.includes('comix.st') && found.includes('comix.li')); // not the one in use, no junk
   // verified on a domain: its page names the series (2 of 3, or the only one)
   const e = { name: 'An Extra Stole the Male Leads' };
