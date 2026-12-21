@@ -215,6 +215,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       }
       return sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id);
     };
+    await site.bringToFront(); // the popup's tab was in front: a chapter counts only in the tab you look at
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-7/');
     const after = await entryWhen((e) => e?.progress?.chap === 7);
     assert.equal(after.progress?.chap, 7);
@@ -730,6 +731,26 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     for (let i = 0; i < 60 && !/Newest read/.test(txt || ''); i++) { txt = await inTab((st) => st && st.text && st.text()).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(txt, /read up toChapter 41.*Newest read ✓/);
     await pg.close();
+  });
+
+  await t.test('a chapter opened in a background tab counts only once you bring its tab to the front', async () => {
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const prog = () => sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).progress.chap, id);
+    await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 10, manual: true }), id); // newest known stays 41
+    const bg = await ctx.newPage();
+    const front = await ctx.newPage(); // the tab you are reading in
+    await bg.goto('https://arenascan.com/e2e-pin-test-chapter-12/'); // e.g. opened with a middle click to read later
+    const url = 'https://arenascan.com/e2e-pin-test-chapter-12/';
+    assert.equal(await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].active, url), false, 'the chapter tab is in the background');
+    await bg.waitForTimeout(6000);
+    await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); });
+    assert.equal(await prog(), 10, 'not read while in the background');
+    await bg.bringToFront();
+    let chap = null;
+    for (let i = 0; i < 100 && chap !== 12; i++) { chap = await prog(); if (chap !== 12) await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(chap, 12, 'read 5 s after its tab came to the front');
+    await front.close();
+    await bg.close();
   });
 
   await t.test('reading box on a manga site Shiori has no adapter for (the page is asked), not on a book', async () => {

@@ -148,7 +148,8 @@ exports it, sends it only over https, and only to the server you saved it for.
 
 - **Pin a series:** open its page (or any chapter) and click **Pin** in the box at the corner of the
   page, or in Shiori's popup. Choose the folder and the chapter you are at.
-- **Read:** a chapter counts as read once its page has stayed open for 5 seconds. Progress only moves
+- **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
+  you open in a background tab counts when you switch to it). Progress only moves
   forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut.

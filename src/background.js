@@ -375,21 +375,38 @@ async function goNext(tab) {
 }
 
 const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)
-// A page counts as read once it has stayed open DWELL_MS: a page's script flicking the address
-// through chapters (or other series) counts nothing.
+// A page counts as read once it has been the tab in front for DWELL_MS: a page's script flicking the
+// address through chapters (or other series) counts nothing, nor do chapters opened in background tabs.
 const DWELL_MS = 5000;
 const dwell = new Map(); // tabId -> timer
 const held = new Map(); // tabId -> {url, id, chap, known}: a read far past what is known, not saved
-api.tabs.onUpdated.addListener((tabId, change, tab) => {
-  const url = change.url || (change.status === 'complete' ? tab.url : null);
-  if (url && !/^https?:/.test(url)) { lastSeen.delete(tabId); clearTimeout(dwell.get(tabId)); return; } // left the web: coming back is a new visit
-  if (!url || lastSeen.get(tabId) === url) return;
-  lastSeen.set(tabId, url);
+// The page a tab shows that has not been read in front yet, in session storage: a background tab can
+// wait far longer than the worker stays awake (~30 s idle). One key per tab: no read-modify-write races.
+const waitKey = (tabId) => `waiting:${tabId}`;
+const setWaiting = (tabId, url) => (url ? api.storage.session.set({ [waitKey(tabId)]: url }) : api.storage.session.remove(waitKey(tabId))).catch(() => {});
+function startDwell(tabId, url) {
   clearTimeout(dwell.get(tabId));
   dwell.set(tabId, setTimeout(() => {
     dwell.delete(tabId);
-    api.tabs.get(tabId).then((t) => (t.url === url ? trackTab(tabId, url) : null), () => {}).catch((e) => console.warn('[shiori track]', e));
+    api.tabs.get(tabId).then(async (t) => {
+      // not in front (any more): it waits for tabs.onActivated
+      // shortcut: the front tab of a minimized window still counts; check windows.get(t.windowId).state if that matters
+      if (t.url !== url || !t.active) return;
+      await setWaiting(tabId, null);
+      await trackTab(tabId, url);
+    }, () => {}).catch((e) => console.warn('[shiori track]', e));
   }, DWELL_MS));
+}
+api.tabs.onUpdated.addListener((tabId, change, tab) => {
+  const url = change.url || (change.status === 'complete' ? tab.url : null);
+  if (url && !/^https?:/.test(url)) { lastSeen.delete(tabId); clearTimeout(dwell.get(tabId)); setWaiting(tabId, null); return; } // left the web: coming back is a new visit
+  if (!url || lastSeen.get(tabId) === url) return;
+  lastSeen.set(tabId, url);
+  setWaiting(tabId, url);
+  if (tab.active) startDwell(tabId, url); else clearTimeout(dwell.get(tabId));
+});
+api.tabs.onActivated.addListener(({ tabId }) => {
+  api.storage.session.get(waitKey(tabId)).then((r) => { if (r[waitKey(tabId)]) startDwell(tabId, r[waitKey(tabId)]); }, () => {});
 });
 
 /** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
@@ -442,7 +459,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   const still = farRead(await store.loadLibrary(), url);
   if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address

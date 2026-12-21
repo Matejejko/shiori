@@ -178,7 +178,8 @@ starts at the right chapter there.
 
 ## How reading is tracked
 
-A chapter page of a pinned series counts as read once it has stayed open **5 seconds** (a site's script
+A chapter page of a pinned series counts as read once its tab has been in front for **5 seconds** (chapters
+opened in background tabs count when you switch to them; a site's script
 flicking the address through chapters counts nothing). Progress only moves forward. A chapter more than
 one past everything Shiori knows (your progress, the newest chapter) is **not saved** right away: a page
 script could have set that address. Shiori asks the site's chapter list at once and saves it if the
