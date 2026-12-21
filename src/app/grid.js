@@ -1,7 +1,7 @@
 // Library tab: filters and the grid of series.
 import { h, clear, send, fmtChap, coverUrl } from '../ui/dom.js';
 import { tagKey } from '../lib/labels.js';
-import { load } from './app.js';
+import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
 import { $, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
 
@@ -61,7 +61,22 @@ export function renderGrid() {
       )));
   }
   if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
-  if (!list.length) grid.append(h('p', { class: 'muted empty', text: state.lib.entries.length ? 'No series match the filters.' : 'Library is empty — import a backup or MangaPin export, or pin a series from the popup.' }));
+  if (!list.length) grid.append(state.lib.entries.length ? h('p', { class: 'muted empty', text: 'No series match the filters.' }) : welcome());
+}
+
+// the first thing a new library shows: how Shiori is used (static text, no entry data)
+function welcome() {
+  return h('section', { class: 'empty welcome', attrs: { 'aria-labelledby': 'welcomeTitle' } },
+    h('h2', { id: 'welcomeTitle', text: 'Welcome to Shiori' }),
+    h('p', { text: 'Shiori keeps your manga library in this browser. It follows the chapter you are on and checks your series for new chapters.' }),
+    h('ol', {},
+      h('li', {}, h('strong', { text: 'Pin a series. ' }), 'Open its page, or any of its chapters, on a manga site and press Pin in the small box at the corner of the page, or in Shiori’s popup on the toolbar.'),
+      h('li', {}, h('strong', { text: 'Read as usual. ' }), 'A chapter counts once its tab has been in front for 5 seconds, and the box takes you to the next one.'),
+      h('li', {}, h('strong', { text: 'New chapters. ' }), 'Shiori checks the series in your Reading folder every 6 hours. The number on its toolbar icon says how many chapters are waiting.')),
+    h('div', { class: 'row tight' },
+      h('button', { type: 'button', text: 'Import a backup or MangaPin export', on: { click: () => showTab('io') } }),
+      h('button', { type: 'button', class: 'ghost', text: 'Set up sync (optional)', on: { click: () => showTab('settings') } })),
+    h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }));
 }
 
 for (const id of ['q', 'fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventListener('input', renderGrid);

@@ -94,11 +94,16 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 
 /* states */
 #grid:empty::before { content: "Loading library…"; grid-column: 1 / -1; padding: var(--s6) 0; text-align: center; color: var(--ink-2); }
-.grid > p.empty {
+.grid > .empty {
   grid-column: 1 / -1; margin: var(--s4) 0; padding: var(--s6) var(--s5); text-align: center; font-size: 16px; color: var(--ink-2);
   border-radius: var(--r-float); background-color: var(--sheet);
   background-image: radial-gradient(var(--line) 1.2px, transparent 1.4px); background-size: 7px 7px;
 }
+.grid > .welcome { justify-self: center; max-width: 640px; background-image: none; border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--s3); text-align: left; font-size: 15px; color: var(--ink); line-height: 1.5; }
+.welcome h2 { margin: 0; font-size: 20px; }
+.welcome p, .welcome ol { margin: 0; }
+.welcome ol { padding-left: 1.3em; display: flex; flex-direction: column; gap: var(--s2); }
+.welcome .muted { color: var(--ink-2); }
 
 /* ---- series dialog: details view, then "Edit details" form ------------------------- */
 dialog#edit {

@@ -14,7 +14,7 @@ import { renderSites } from './sites-view.js';
 
 const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites'];
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
-function showTab(name, folder) {
+export function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
   if (name === 'library' && folder !== undefined) state.folder = String(folder);
   const inSettings = name !== 'library';
