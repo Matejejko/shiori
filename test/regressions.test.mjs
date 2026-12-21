@@ -1115,3 +1115,20 @@ test('the box finds a series\' chapter links fast in a big library, with the sam
   const dup = { entries: new Map([['a', { id: 'a', siteId: 'thunder', slug: 'kaiju' }], ['b', { id: 'b', siteId: 'thunder', slug: 'kaiju' }]]) };
   assert.equal(seriesChapters(dup, 'https://en-thunderscans.com/kaiju-chapter-1/', ['https://en-thunderscans.com/kaiju-chapter-2/']).length, 1);
 });
+
+test('a restore beats a delete stamped while the clock ran a day ahead', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const { mergeLibraries } = await import('../src/lib/merge.js');
+  const now = Date.UTC(2026, 11, 21, 12);
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  const backup = exportBackup(lib, () => undefined, now - 8e6);
+  const ahead = emptyLibrary(); // the device that deleted it, its clock a day ahead (sync refused it until fixed)
+  addEntry(ahead, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  deleteEntry(ahead, 'Xxxxxxxxx1', now + 86400e3);
+  const pulled = mergeLibraries(ahead, lib); // this device got the delete
+  assert.equal(pulled.entries.has('Xxxxxxxxx1'), false);
+  const plan = planImport(pulled, new Set(), backup, 'replace', now);
+  assert.equal(plan.summary.restored.length, 1);
+  assert.ok(mergeLibraries(ahead, plan.lib).entries.has('Xxxxxxxxx1'), 'still restored after the next sync');
+});

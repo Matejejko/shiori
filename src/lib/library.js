@@ -108,8 +108,9 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       if (local.tombs.has(id) && !local.entries.has(id) && !liveSeries.has(seriesKey(file.entries.get(id)))) summary.restored.push(short(file.entries.get(id)));
       tombs.delete(id);
       // keeping/restoring a series is a user decision as of now: it must outlive any
-      // tombstone another device still has (rs/u only decide deletes, not field values)
-      file.meta.set(id, { ...file.meta.get(id), rs: now });
+      // tombstone another device still has (rs/u only decide deletes, not field values),
+      // also one stamped while this clock ran ahead
+      file.meta.set(id, { ...file.meta.get(id), rs: Math.max(now, (local.tombs.get(id) ?? -Infinity) + 1) });
     }
     const kept = { ...local, entries: new Map([...local.entries].filter(([id]) => keep.has(id))), tombs: new Map() };
     const merged = mergeLibraries(file, kept);
