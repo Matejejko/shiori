@@ -6,12 +6,12 @@
 
 **栞, "bookmark": a manga tracker that lives in your browser and syncs through your own cloud.**
 
-Pin a series once. Shiori follows the chapter you are on, checks the site for new chapters,<br>
+For anyone who reads manga, manhwa or manhua on websites and loses track of where they are.<br>
+Pin a series once: Shiori saves the chapter you are on, tells you when new chapters are out,<br>
 and keeps your library the same on every computer. No account, no server, no tracking.
 
-[![Latest release](https://img.shields.io/github/v/release/Matejejko/shiori?label=release&color=c2410c)](https://github.com/Matejejko/shiori/releases)
+[![Latest release](https://img.shields.io/github/v/release/Matejejko/shiori?include_prereleases&label=release&color=c2410c)](https://github.com/Matejejko/shiori/releases)
 ![Chrome, Edge, Brave 123+](https://img.shields.io/badge/Chromium-123%2B-c2410c)
-![Firefox 128+](https://img.shields.io/badge/Firefox-128%2B-c2410c)
 ![No tracking](https://img.shields.io/badge/tracking-none-c2410c)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-c2410c)](LICENSE)
 
@@ -30,9 +30,14 @@ and keeps your library the same on every computer. No account, no server, no tra
 - 📖 **Follows your reading by itself.** Open a chapter, read it, and Shiori saves the chapter after 5
   seconds. A small box on the manga page shows where you are and takes you to the next chapter in one click.
 - 🔔 **New chapters.** Every 6 hours Shiori checks your series for new chapters. The badge (**+3**) shows
-  how many are waiting, and the popup lists what you have left to read.
+  how many are waiting, and the popup lists what you have left to read. Paid early-access chapters count
+  only once they are free to read.
 - ☁️ **One library on every device.** Sync uses WebDAV, which OpenCloud, Nextcloud, ownCloud and many
   other clouds support. Two devices that read offline merge cleanly, and your progress never goes backwards.
+- 🧭 **Sites move, your library follows.** When a site changes its domain, Shiori finds the new one, checks
+  that your series are there, and asks before it switches.
+- 🌐 **Works on most manga sites.** Built-in support for 13 sites, and on other sites any page that looks
+  like a manga series or chapter. [Which sites](docs/how-it-works.md#sites).
 - 🔒 **Your data stays yours.** You can export everything to one file, and your cloud keeps a backup from each
   day you change something. Shiori also imports MangaPin exports without losing anything.
 
@@ -73,24 +78,28 @@ and keeps your library the same on every computer. No account, no server, no tra
 
 ## Installation
 
-Shiori is not in the Chrome Web Store or on Firefox Add-ons. You install it from this repository.
+Shiori is not in the Chrome Web Store. You install it from this repository, in Chrome, Edge, Brave,
+Vivaldi or another Chromium browser (version 123 or newer).
 
-1. **Download** the latest version: on the [Releases page](https://github.com/Matejejko/shiori/releases),
-   open the newest release and download **Source code (zip)**. Unzip it to a folder you will keep, for
-   example `Documents/Shiori`. (Or clone the repository with git.)
-2. **Load it into your browser:**
-   - **Chrome, Edge, Brave, Vivaldi** (Chromium 123 or newer): open `chrome://extensions`, turn on
-     **Developer mode** (top right), click **Load unpacked** and choose the folder that contains `manifest.json`.
-   - **Firefox 128 or newer:** open `about:debugging#/runtime/this-firefox`, click **Load Temporary
-     Add-on…** and choose `manifest.json` in that folder. Firefox forgets temporary add-ons when it
-     restarts: see [Firefox](docs/guide.md#firefox) for a permanent install and site access.
+1. **Download** the newest release from the [Releases page](https://github.com/Matejejko/shiori/releases):
+   **shiori-*version*.zip**, or *Source code (zip)* (its files are inside a `shiori-version` folder).
+   Put the files in a folder you will keep, for example `Documents/Shiori`, so that `manifest.json` is
+   directly in it. (Or clone the repository with git.)
+2. **Load it into your browser:** open `chrome://extensions` (in Edge `edge://extensions`), turn on
+   **Developer mode**, click **Load unpacked** and choose the folder that contains `manifest.json`.
 3. **Pin Shiori to the toolbar** (the puzzle-piece icon → pin) so its popup is one click away.
 
 > [!IMPORTANT]
-> **Updating:** download the new version and unzip it **over the same folder**, then click the reload
-> button (↻) on Shiori's card in `chrome://extensions`. Keep the same folder: Chrome treats an unpacked
-> extension loaded from another folder as a different extension, and that extension starts with an empty
-> library on this device. If sync is set up, sync brings the library back.
+> **Updating:** Shiori shows a notice when a new version is out. Download it and put its files **in the
+> same folder**, replacing the old ones (`manifest.json` stays directly in that folder), then click the
+> reload button (↻) on Shiori's card in `chrome://extensions`. Keep the same folder: Chrome treats an
+> unpacked extension loaded from another folder as a different extension, and that extension starts with
+> an empty library on this device. If sync is set up, sync brings the library back.
+
+> [!NOTE]
+> **Firefox (128 or newer) is for testers for now.** Shiori runs there as a temporary add-on
+> (`about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → `manifest.json`), which Firefox
+> removes at every restart, and without sync your library goes with it. See [Firefox](docs/guide.md#firefox).
 
 ## Set up sync
 
@@ -161,17 +170,12 @@ exports it, sends it only over https, and only to the server you saved it for.
 The [guide](docs/guide.md#using-shiori) covers the rest: the library's filters, start and finish dates,
 MangaPin import, sites that change their domain, themes and accent colours, and stats.
 
-### Supported manga sites
+### Manga sites
 
-Built-in support (reading and new-chapter checks): **Comix**, **Asura Scans**, **Vortex Scans**,
-**Thunderscans**, **Arena Scans**, **King of Shojo**, **Rolia Scans**, **EZ Manga**, **Valir Scans**,
-**MangaRead**, **MangaNato** (and Natomanga, Mangakakalot, Nelomanga), **Weeb Central** and **MangaDex**.
-On **MangaFire**, Shiori tracks your reading but can't check for new chapters. **Kagane** is recognised,
-but its chapters can't be tracked (its addresses carry no chapter number).
-
-**Most other manga sites work too.** On a page that looks like a manga series or chapter, Shiori shows its box
-and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
-The [full site list](docs/how-it-works.md#sites) says what works where.
+Shiori works on most manga sites. 13 have built-in support (reading, and checks for new chapters). On
+any other site, a page that looks like a manga series or chapter gets the box, and Shiori reads the
+chapter list from the page; sites whose chapter addresses contain no chapter number can't be tracked.
+The [site list](docs/how-it-works.md#sites) says what works where.
 
 ## Permissions and privacy
 

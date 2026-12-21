@@ -200,8 +200,8 @@ the change) or its fix:
 - **Back up your library**: without sync your series are only in this browser, and removing Shiori deletes
   them. A week after your first series, then 30 days after each export or reminder: **Open Import / Export**.
 - **Shiori X is out**: `latest` in this repository's `sites.json` (read at most daily) names a newer version
-  than yours. Once per version: **Open the download page** (the Releases page). Update by unzipping over the
-  same folder, then ↻ on Shiori's card in the extensions page.
+  than yours. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
+  same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page.
 
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
 
@@ -345,6 +345,15 @@ background fetches it once from the site (no cookies), keeps it in this browser 
 doesn't ask while new-chapter checks are off. A site that gives none (bot check) shows its first letter.
 
 ## Sites
+
+Built-in support (reading and new-chapter checks): **Comix**, **Asura Scans**, **Vortex Scans**,
+**Thunderscans**, **Arena Scans**, **King of Shojo**, **Rolia Scans**, **EZ Manga**, **Valir Scans**,
+**MangaRead**, **MangaNato** (and Natomanga, Mangakakalot, Nelomanga), **Weeb Central** and **MangaDex**.
+On **MangaFire**, Shiori tracks your reading but can't check for new chapters. **Kagane** is recognised,
+but its chapters can't be tracked (its addresses carry no chapter number).
+
+**Most other manga sites work too.** On a page that looks like a manga series or chapter, Shiori shows its box
+and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
 valir): a series shows them as new when they are free to read, and *next* never points at a paywall.

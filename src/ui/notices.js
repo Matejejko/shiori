@@ -3,7 +3,7 @@
 import { api, h, send, fmtChap } from './dom.js';
 
 function noticeText(n) {
-  if (n.kind === 'update') return { title: `Shiori ${n.version} is out`, body: `You have ${api.runtime.getManifest().version}. Download it and unzip it over the same folder, then press ↻ on Shiori in your browser's extensions page. Another folder would start an empty library.`, fix: 'Open the download page' };
+  if (n.kind === 'update') return { title: `Shiori ${n.version} is out`, body: `You have ${api.runtime.getManifest().version}. Put its files in the same folder, replacing the old ones, then press ↻ on Shiori in your browser's extensions page. Another folder would start an empty library.`, fix: 'Open the download page' };
   if (n.kind === 'backup') return { title: 'Back up your library', body: 'Without sync, your series are only in this browser, and removing Shiori deletes them. Export a backup file now and then, or set up sync.', fix: 'Open Import / Export', page: 'io' };
   if (n.kind === 'moved') {
     const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
