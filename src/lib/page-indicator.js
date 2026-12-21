@@ -165,8 +165,14 @@ export function renderPageIndicator(info) {
   // act only while the box can be seen (a page could make it invisible over bait)
   const visible = () => {
     if (!st.host.isConnected || (st.host.checkVisibility && !st.host.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    const hs = getComputedStyle(st.host); // the page has no business cutting Shiori's own element away
+    if (hs.clipPath !== 'none' || (hs.maskImage || hs.webkitMaskImage || 'none') !== 'none') return false;
     let o = 1;
-    for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+    for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      o *= Number(s.opacity);
+      for (const m of String(s.filter).matchAll(/opacity\(([\d.]+)(%?)\)/g)) o *= Number(m[1]) / (m[2] ? 100 : 1); // filter: opacity() fades it too
+    }
     return o >= 0.5;
   };
   // send to the background; the button says how it went (the box itself is redrawn by the background)
