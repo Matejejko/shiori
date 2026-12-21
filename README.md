@@ -29,8 +29,8 @@ and keeps your library the same on every computer. No account, no server, no tra
 
 - 📖 **Follows your reading by itself.** Open a chapter, read it, and Shiori saves the chapter after 5
   seconds. A small box on the manga page shows where you are and takes you to the next chapter in one click.
-- 🔔 **New chapters.** Every 6 hours Shiori checks your series for new chapters. The badge (**+3**) shows
-  how many are waiting, and the popup lists what you have left to read. Paid early-access chapters count
+- 🔔 **New chapters.** Every 6 hours Shiori checks your series for new chapters. The badge on a cover
+  (**+3**) shows how many are waiting, and the popup lists what you have left to read. Paid early-access chapters count
   only once they are free to read.
 - ☁️ **One library on every device.** Sync uses WebDAV, which OpenCloud, Nextcloud, ownCloud and many
   other clouds support. Two devices that read offline merge cleanly, and your progress never goes backwards.
@@ -87,7 +87,8 @@ Vivaldi or another Chromium browser (version 123 or newer).
    directly in it. (Or clone the repository with git.)
 2. **Load it into your browser:** open `chrome://extensions` (in Edge `edge://extensions`), turn on
    **Developer mode**, click **Load unpacked** and choose the folder that contains `manifest.json`.
-3. **Pin Shiori to the toolbar** (the puzzle-piece icon → pin) so its popup is one click away.
+3. **Pin Shiori to the toolbar** (the puzzle-piece icon → pin) so its popup is one click away. Manga
+   tabs that were already open get Shiori's box once you reload them.
 
 > [!IMPORTANT]
 > **Updating:** Shiori shows a notice when a new version is out. Download it and put its files **in the
@@ -155,8 +156,8 @@ exports it, sends it only over https, and only to the server you saved it for.
 
 ## Using Shiori
 
-- **Pin a series:** open its page (or any chapter) and click **Pin** in the box at the corner of the
-  page, or in Shiori's popup. Choose the folder and the chapter you are at.
+- **Pin a series:** open its page (or any chapter), point at or click Shiori's small tab at the edge of
+  the page, and click **Pin** in the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
   forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.

@@ -9,8 +9,9 @@ for self-hosted servers.
 
 ## Using Shiori
 
-- **Pin a series:** open its page (or any chapter) and click **Pin** in the box at the bottom-right
-  corner of the page (or bottom-left: ☰ → Settings → Reading indicator), or in Shiori's popup. Choose the folder and the chapter you are at.
+- **Pin a series:** open its page (or any chapter), point at or click Shiori's small tab at the
+  bottom-right edge of the page (or bottom-left: ☰ → Settings → Reading indicator), and click **Pin** in
+  the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
   forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
