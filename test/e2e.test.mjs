@@ -953,8 +953,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.locator('.wk-col').count(), 12);
     assert.match(await app.textContent('.wk figcaption'), /per month, last 12 months/);
     await app.reload();
-    await app.click('#openSettings'); await app.click('#menu button[data-tab=stats]');
-    await app.waitForSelector('.wk-col');
+    await app.waitForSelector('.wk-col'); // the page reopens on the tab you left
     assert.equal(await app.isChecked('input[name=chart][value=month]'), true);
     assert.equal(await app.locator('.wk-col').count(), 12);
     await app.check('input[name=chart][value=week]'); // back to the default for the tests after this one
