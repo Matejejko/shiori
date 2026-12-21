@@ -3,7 +3,7 @@ import { api, h, clear, send, ago, labelName, safeHttpUrl, applyTheme } from '..
 import { DEFAULT_LABELS } from '../lib/labels.js';
 import { ACCENTS, DEFAULT_ACCENT, accentOf } from '../lib/page-indicator.js';
 import { load } from './app.js';
-import { $, confirmBox, knownKeys, labelFor, state } from './shared.js';
+import { $, knownKeys, labelFor, state } from './shared.js';
 
 // ---------------------------------------------------------------------------------------
 // settings
@@ -193,18 +193,4 @@ $('saveLabels').addEventListener('click', async () => {
     $('labelsMsg').textContent = 'Saved.'; $('labelsMsg').className = 'small ok-text';
     await load(); renderLabels({ force: true });
   } catch (e) { $('labelsMsg').textContent = e.message; $('labelsMsg').className = 'small err-text'; }
-});
-
-// temporary: the one-time Started backfill; remove after use
-$('backfillStarts').addEventListener('click', async () => {
-  const msg = $('backfillMsg');
-  msg.className = 'small';
-  try {
-    const { count } = await send('backfillStarts');
-    if (!count) { msg.textContent = 'Every series already has its Started date.'; return; }
-    if (!(await confirmBox(`Fill in ${count} Started date${count === 1 ? '' : 's'}?`, 'Each gets the day you pinned the series. This syncs to your other devices; your cloud\'s daily backup is the undo.', 'Fill in'))) return;
-    const r = await send('backfillStarts', { apply: true });
-    msg.textContent = `Filled in ${r.count} Started date${r.count === 1 ? '' : 's'}.`; msg.className = 'small ok-text';
-    await load();
-  } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
 });

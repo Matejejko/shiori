@@ -5,7 +5,7 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates, missingStarts } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
@@ -927,19 +927,6 @@ const handlers = {
       editEntry(lib, id, folderDates(cur, clean, Date.now()));
       await store.saveLibrary(lib);
       return { ok: true };
-    });
-  },
-  // temporary: the one-time Started backfill; remove after use. apply false = only count
-  async backfillStarts({ apply = false } = {}) {
-    return store.withLock(async () => {
-      const lib = await store.loadLibrary();
-      const list = missingStarts(lib);
-      if (apply && list.length) {
-        const now = Date.now();
-        for (const e of list) editEntry(lib, e.id, { startTs: e.createTs }, now);
-        await store.saveLibrary(lib);
-      }
-      return { count: list.length };
     });
   },
   async move({ id, url }) {
