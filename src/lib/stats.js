@@ -64,7 +64,8 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 
 /**
  * @param {Object<string, Object<string, number>>} days  { device: { 'YYYY-MM-DD': chapters } }
- * @returns totals for today / 7 days / month / year, streaks, and the last `weeks` Monday-weeks
+ * @returns totals for today / 7 days / month / year, streaks, and chapters per day (last 30), per
+ *   Monday-week (last `weeks`) and per calendar month (last 12), each oldest first: [{ start, chapters }]
  */
 export function computeReading(days, now = Date.now(), weeks = 12) {
   const total = new Map(); // day -> chapters, all devices
@@ -95,13 +96,22 @@ export function computeReading(days, now = Date.now(), weeks = 12) {
     for (let i = 0; i < 7; i++) n += at(addDays(start, i));
     perWeek.push({ start: start.getTime(), chapters: n });
   }
+  const perDay = [];
+  for (let i = 29; i >= 0; i--) { const d = addDays(today, -i); perDay.push({ start: d.getTime(), chapters: at(d) }); }
+  const perMonth = [];
+  for (let m = 11; m >= 0; m--) {
+    const start = new Date(today.getFullYear(), today.getMonth() - m, 1), pre = keyOf(start).slice(0, 8); // 'YYYY-MM-'
+    let n = 0;
+    for (const [k, c] of total) if (k.startsWith(pre)) n += c;
+    perMonth.push({ start: start.getTime(), chapters: n });
+  }
   const first = [...total.keys()].sort()[0] || null;
   return {
     today: at(today),
     week: sumFrom(addDays(today, -6)),
     month: sumFrom(new Date(today.getFullYear(), today.getMonth(), 1)),
     year: sumFrom(new Date(today.getFullYear(), 0, 1)),
-    streak, longest, perWeek,
+    streak, longest, perDay, perWeek, perMonth,
     since: first ? new Date(+first.slice(0, 4), +first.slice(5, 7) - 1, +first.slice(8, 10)).getTime() : null,
   };
 }

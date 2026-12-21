@@ -53,11 +53,12 @@ export const unreadBy = (e) => (typeof e.latest?.chap === 'number' && typeof e.p
 
 $('confirm').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); });
 /** Styled confirmation in the middle of the screen; resolves true only on the confirm button. */
-export function confirmBox(title, body, okText) {
+export function confirmBox(title, body, okText, cancelText = 'Cancel') {
   const d = $('confirm');
   d.querySelector('.c-title').textContent = title;
   d.querySelector('.c-body').textContent = body;
   d.querySelector('.c-ok').textContent = okText;
+  d.querySelector('button[value=cancel]').textContent = cancelText;
   d.returnValue = '';
   d.showModal();
   return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true }));

@@ -119,6 +119,9 @@ routers with DNS-rebinding protection drop their private answers, even on your o
   default; change it in ☰ → Sync settings). **Check releases** checks now.
 - **The library** (popup → Library): folders across the top, search, tag and site filters, *Unread only*.
   Click a series to see it, edit it, find or upload a cover, or delete it.
+- **Started and finished dates** fill in by themselves: *Started* is the day you pin a series (or the day
+  it leaves *Planned*, if you pinned it there), *Finished* the day you move it to *Completed*. A series
+  you finished before asks whether to keep that date or use today. Change either in *Edit details*.
 - **Import from MangaPin:** ☰ → Import / Export → choose *MangaPin export* → pick the file. You see what
   will change before anything is applied.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
@@ -126,7 +129,9 @@ routers with DNS-rebinding protection drop their private answers, even on your o
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*.
 - **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
-- **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, and totals.
+- **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, a
+  chart by day (30 days), week or month (12 each), and totals. The reading log counts from the version that added it
+  on: earlier days were never recorded.
 
 ### Supported manga sites
 

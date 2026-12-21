@@ -7,7 +7,7 @@ import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpe
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch } from '../src/lib/library.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
 import { locate } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
@@ -1063,4 +1063,33 @@ test('a server that reuses an ETag for a newer library.json (Nextcloud, same sec
   clock += 3600e3;
   await syncOnce({ store: B, dav: mk(), now });
   assert.equal((await B.loadLibrary()).entries.get(id).progress.chap, 1235);
+});
+
+test('moving folders sets Started (leaving Planned) and Finished (entering Completed) once, never over your dates', () => {
+  const now = 5000;
+  // leaving Planned: Started = now, only if there is none
+  assert.deepEqual(folderDates({ folder: 3 }, { folder: 1 }, now), { folder: 1, startTs: now });
+  assert.deepEqual(folderDates({ folder: 3, startTs: 10 }, { folder: 1 }, now), { folder: 1 });
+  // straight from Planned to Completed: both
+  assert.deepEqual(folderDates({ folder: 3 }, { folder: 4 }, now), { folder: 4, startTs: now, endTs: now });
+  // entering Completed: Finished = now, only if there is none, unless you chose to replace it
+  assert.deepEqual(folderDates({ folder: 1 }, { folder: 4 }, now), { folder: 4, endTs: now });
+  assert.deepEqual(folderDates({ folder: 1, endTs: 20 }, { folder: 4 }, now), { folder: 4 });
+  assert.deepEqual(folderDates({ folder: 1, endTs: 20 }, { folder: 4 }, now, { replaceEnd: true }), { folder: 4, endTs: now });
+  // leaving Completed keeps the Finished date; other moves set nothing
+  assert.deepEqual(folderDates({ folder: 4, endTs: 20 }, { folder: 1 }, now), { folder: 1 });
+  assert.deepEqual(folderDates({ folder: 1 }, { folder: 2 }, now), { folder: 2 });
+  // no move: nothing (also "replace" without a move)
+  const p = { score: 9 };
+  assert.equal(folderDates({ folder: 3 }, p, now), p);
+  assert.deepEqual(folderDates({ folder: 4 }, { folder: 4 }, now, { replaceEnd: true }), { folder: 4 });
+  // dates in the same edit are yours, also a cleared one
+  assert.deepEqual(folderDates({ folder: 3 }, { folder: 4, startTs: 7, endTs: 8 }, now), { folder: 4, startTs: 7, endTs: 8 });
+  assert.deepEqual(folderDates({ folder: 1, endTs: 20 }, { folder: 4, endTs: undefined }, now, { replaceEnd: true }), { folder: 4, endTs: undefined });
+  // through editEntry the dates are edits like any other: they get the edit's time, so they sync and merge per field
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x', name: 'X', folder: 3, ts: 100, createTs: 100, id: 'Aaaaaaaaa1' }, 100);
+  const out = editEntry(lib, 'Aaaaaaaaa1', folderDates(lib.entries.get('Aaaaaaaaa1'), { folder: 4 }, now), now);
+  assert.deepEqual(Object.keys(out), ['siteId', 'slug', 'name', 'folder', 'startTs', 'endTs', 'ts', 'createTs', 'id']); // MangaPin's field order
+  assert.deepEqual([out.startTs, out.endTs, lib.meta.get('Aaaaaaaaa1').f.startTs, lib.meta.get('Aaaaaaaaa1').f.endTs], [now, now, now, now]);
 });

@@ -3,9 +3,9 @@
 
 import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
-import { normalizeTags, folderChoices } from './lib/labels.js';
+import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
@@ -255,6 +255,8 @@ async function showIndicator(tabId, url, again = true) {
       const e = locate(got.lib, url).entry;
       const fname = (n) => (info.folders.find(([k]) => k === n) || [])[1] || `Folder ${n}`;
       info.folderName = fname(e.folder);
+      // already finished once: moving it to Completed again asks whether to keep that date
+      if (typeof e.endTs === 'number' && e.endTs && e.folder !== COMPLETED) info.finish = { folder: COMPLETED, ts: e.endTs };
       info.name = String(e.name || e.slug).slice(0, 300); // which series Shiori matched (mirrors, renamed slugs)
       // Undo of the automatic save on this page; after Undo, the chapter waits for Save ch N
       const u = (await undoAll())[tabId];
@@ -798,13 +800,13 @@ function pageSeries(lib, url) {
 }
 
 /** The box's Edit form: folder and chapter of the series of this page (never another one). */
-function editPage(url, { folder, chap }) {
+function editPage(url, { folder, chap, replaceEnd = false }) {
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const { entry } = locate(lib, url);
     if (!entry) throw new Error('This series is not pinned.');
     let changed = false;
-    if (folder !== undefined && folder !== entry.folder) { editEntry(lib, entry.id, { folder }); changed = true; }
+    if (folder !== undefined && folder !== entry.folder) { editEntry(lib, entry.id, folderDates(entry, { folder }, Date.now(), { replaceEnd })); changed = true; }
     if (typeof chap === 'number' && chap !== entry.progress?.chap) changed = setProgress(lib, entry.id, chap, { manual: true }) || changed;
     if (changed) await store.saveLibrary(lib);
     return true;
@@ -850,6 +852,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     const dup = findBySeries(lib, siteId, slug);
     if (dup) return { already: true, id: dup.id };
     const e = {};
+    const into = Number(folder) || 1;
     const fields = {
       siteId, slug,
       url: keepUrl(siteId, slug, match, tab.url),
@@ -857,7 +860,9 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
       name: (nameOverride ? String(nameOverride).replace(/\s+/g, ' ').trim().slice(0, 300) : pageName(scraped, siteId, tab.url, !!page)) || slug,
       img: cover ? cover.key : undefined,
       progress: readSoFar ? (readSoFar.slug ? { chap: readSoFar.chap, slug: readSoFar.slug, ts: now } : { chap: readSoFar.chap, ts: now }) : undefined,
-      cLang: 'en', folder: Number(folder) || 1, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */ ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,
+      cLang: 'en', folder: into, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */
+      // Started: the day you pin (not in Planned: not started yet); Finished too when pinned straight into Completed
+      startTs: into !== PLANNED ? now : undefined, endTs: into === COMPLETED ? now : undefined, ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,
     };
     for (const k of ENTRY_FIELD_ORDER) if (fields[k] !== undefined) e[k] = fields[k];
     if (cover) await store.putCovers([[cover.key, cover.b64]]);
@@ -919,7 +924,7 @@ const handlers = {
       // only real changes: an untouched "Save" must not bump ts or alter the entry's bytes
       for (const k of Object.keys(clean)) if (JSON.stringify(cur[k]) === JSON.stringify(clean[k])) delete clean[k];
       if (!Object.keys(clean).length) return { ok: true, unchanged: true };
-      editEntry(lib, id, clean);
+      editEntry(lib, id, folderDates(cur, clean, Date.now()));
       await store.saveLibrary(lib);
       return { ok: true };
     });
@@ -1210,7 +1215,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const lib = await store.loadLibrary();
       const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
       if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed: open the form again.');
-      if (msg.type === 'editFromPage') return editPage(msg.url, { folder, chap });
+      if (msg.type === 'editFromPage') return editPage(msg.url, { folder, chap, replaceEnd: msg.finish === 'today' });
       const r = await pinTab(tabId, { name: name || undefined, folder, chap, url: msg.url });
       if (r && r.already) throw new Error('Already pinned: use Edit.'); // your name/folder/chapter were not applied
       return r;
