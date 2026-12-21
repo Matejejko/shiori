@@ -900,6 +900,21 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.locator('.wk-col').count(), 12);
     const today = Number((await statValue('Today')).replace(/\D/g, ''));
     assert.ok(today >= 1, `today shows ${today}`);
+    // by day: 30 columns, today first in the table with today's count; by month: 12; the choice stays
+    await app.check('input[name=chart][value=day]');
+    assert.equal(await app.locator('.wk-col').count(), 30);
+    assert.match(await app.textContent('.wk figcaption'), /per day, last 30 days/);
+    assert.deepEqual(await app.$$eval('.wk-table tbody tr:first-child td', (td) => td.map((x) => x.textContent)),
+      [await app.evaluate(() => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' })), String(today)]);
+    await app.check('input[name=chart][value=month]');
+    assert.equal(await app.locator('.wk-col').count(), 12);
+    assert.match(await app.textContent('.wk figcaption'), /per month, last 12 months/);
+    await app.reload();
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=stats]');
+    await app.waitForSelector('.wk-col');
+    assert.equal(await app.isChecked('input[name=chart][value=month]'), true);
+    assert.equal(await app.locator('.wk-col').count(), 12);
+    await app.check('input[name=chart][value=week]'); // back to the default for the tests after this one
     await app.click('#folderTabs button[data-folder=""]');
   });
 

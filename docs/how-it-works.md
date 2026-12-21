@@ -163,7 +163,8 @@ back with its next sync (it never discards its local data, and merges are repeat
 ## Stats
 
 Library → ☰ → Stats. **Reading log**: chapters read today, in the last 7 days, this month and this year,
-your reading streak, and a 12-week chart — counted on every device (pinned series, and unpinned ones on
+your reading streak, and a chart by day (last 30 days), Monday-week or month (last 12 each; the choice
+is kept on this device) — counted on every device (pinned series, and unpinned ones on
 known sites) and synced, so it is your total. Stored as one number per device per day you read
 (`library.json` → `days`, ~20 bytes each); there is no per-chapter history. Counting starts with this
 version. Below it: totals from your library (chapters read, waiting, folders, sites, tags, scores).

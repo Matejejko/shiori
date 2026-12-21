@@ -129,7 +129,9 @@ routers with DNS-rebinding protection drop their private answers, even on your o
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*.
 - **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
-- **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, and totals.
+- **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, a
+  chart by day (30 days), week or month (12 each), and totals. The reading log counts from the version that added it
+  on: earlier days were never recorded.
 
 ### Supported manga sites
 

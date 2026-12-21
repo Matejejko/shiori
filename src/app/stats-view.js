@@ -10,20 +10,27 @@ const fmtInt = (n) => Math.round(n).toLocaleString();
 function statTile(value, label, sub, cls = '') {
   return h('div', { class: 'stat-tile ' + cls }, h('div', { class: 'v', text: value }), h('div', { class: 'l', text: label }), sub ? h('div', { class: 'sub', text: sub, attrs: { title: sub } }) : null);
 }
-const fmtWeek = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+// the reading log as a chart: per day (30), Monday-week (12) or month (12); the choice is kept on this device
+const CHARTS = {
+  day: { pick: 'Days', caption: 'Chapters per day, last 30 days', head: 'Day', every: 5, fmt: (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), tip: (d) => d },
+  week: { pick: 'Weeks', caption: 'Chapters per week, last 12 weeks', head: 'Week of', every: 4, fmt: (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), tip: (d) => `Week of ${d}` },
+  month: { pick: 'Months', caption: 'Chapters per month, last 12 months', head: 'Month', every: 3, fmt: (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }), tip: (d) => d },
+};
+const chartKind = () => { try { const k = localStorage.getItem('shiori.chart'); return CHARTS[k] ? k : 'week'; } catch { return 'week'; } };
 
-/** Chapters per week: one hue, thin columns from a shared baseline, value on the current week, tooltip per column, table view. */
-function weekChart(perWeek) {
-  const max = Math.max(1, ...perWeek.map((w) => w.chapters));
+/** Chapters per day / week / month: one hue, thin columns from a shared baseline, value on the current one, tooltip per column, table view. */
+function barChart(rows, kind) {
+  const c = CHARTS[kind];
+  const max = Math.max(1, ...rows.map((w) => w.chapters));
   const tip = h('div', { class: 'wk-tip', attrs: { role: 'tooltip', hidden: true } });
   const show = (col, w) => {
-    tip.textContent = `Week of ${fmtWeek(w.start)}: ${fmtInt(w.chapters)} ${w.chapters === 1 ? 'chapter' : 'chapters'}`;
+    tip.textContent = `${c.tip(c.fmt(w.start))}: ${fmtInt(w.chapters)} ${w.chapters === 1 ? 'chapter' : 'chapters'}`;
     tip.hidden = false;
     const half = tip.offsetWidth / 2; // keep it inside the chart (it would widen the page on a phone)
     tip.style.left = `${Math.min(Math.max(col.offsetLeft + col.offsetWidth / 2, half), tip.parentElement.clientWidth - half)}px`;
   };
-  const cols = perWeek.map((w, i) => {
-    const last = i === perWeek.length - 1;
+  const cols = rows.map((w, i) => {
+    const last = i === rows.length - 1;
     const bar = h('span', { class: 'wk-bar' });
     bar.style.height = `${w.chapters ? Math.max(2, (w.chapters / max) * 100) : 0}%`;
     const col = h('div', { class: 'wk-col' + (last ? ' now' : '') },
@@ -32,14 +39,33 @@ function weekChart(perWeek) {
     col.addEventListener('mouseleave', () => { tip.hidden = true; });
     return col;
   });
-  return h('figure', { class: 'wk' },
-    h('figcaption', { class: 'muted small', text: 'Chapters per week, last 12 weeks' }),
-    h('div', { class: 'wk-plot', attrs: { role: 'img', 'aria-label': `Chapters per week for the last 12 weeks: ${perWeek.map((w) => w.chapters).join(', ')}. This week ${perWeek.at(-1).chapters}. See the table below.` } },
+  // the newest is labelled; the others every few columns, counted back from it so the last label never crowds it
+  const labelled = (i) => (rows.length - 1 - i) % c.every === 0 && (i === rows.length - 1 || rows.length - 1 - i >= c.every);
+  const fig = h('figure', { class: 'wk' },
+    h('figcaption', { class: 'muted small', text: c.caption }),
+    h('div', { class: 'wk-plot', attrs: { role: 'img', 'aria-label': `${c.caption}: ${rows.map((w) => w.chapters).join(', ')}. The newest ${rows.at(-1).chapters}. See the table below.` } },
       h('span', { class: 'wk-max muted', attrs: { 'aria-hidden': 'true' }, text: fmtInt(max) }), ...cols, tip),
-    h('div', { class: 'wk-axis muted' }, perWeek.map((w, i) => h('span', { text: i % 4 === 0 || i === perWeek.length - 1 ? fmtWeek(w.start) : '' }))),
+    h('div', { class: 'wk-axis muted' }, rows.map((w, i) => h('span', { text: labelled(i) ? c.fmt(w.start) : '' }))),
     h('details', { class: 'wk-table' }, h('summary', { class: 'muted small', text: 'Show as table' }),
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Week of' }), h('th', { text: 'Chapters' }))),
-        h('tbody', {}, [...perWeek].reverse().map((w) => h('tr', {}, h('td', { text: fmtWeek(w.start) }), h('td', { text: fmtInt(w.chapters) })))))));
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: c.head }), h('th', { text: 'Chapters' }))),
+        h('tbody', {}, [...rows].reverse().map((w) => h('tr', {}, h('td', { text: c.fmt(w.start) }), h('td', { text: fmtInt(w.chapters) })))))));
+  fig.style.setProperty('--n', rows.length);
+  return fig;
+}
+
+/** The chart with its Days / Weeks / Months switch (picking one redraws only the chart). */
+function readingChart(r) {
+  const data = { day: r.perDay, week: r.perWeek, month: r.perMonth };
+  let chart = barChart(data[chartKind()], chartKind());
+  const pick = h('fieldset', { class: 'seg', attrs: { 'aria-label': 'Show the chart by' } },
+    Object.entries(CHARTS).map(([k, c]) => h('label', { class: 'check' },
+      h('input', { type: 'radio', name: 'chart', value: k, checked: k === chartKind(), on: { change: () => {
+        try { localStorage.setItem('shiori.chart', k); } catch { /* ignore */ }
+        const next = barChart(data[k], k);
+        chart.replaceWith(next);
+        chart = next;
+      } } }), ` ${c.pick}`)));
+  return h('div', { class: 'stack' }, pick, chart);
 }
 
 export async function renderStats() {
@@ -55,7 +81,7 @@ export async function renderStats() {
         statTile(fmtInt(r.month), 'This month'),
         statTile(fmtInt(r.year), 'This year'),
         statTile(`${r.streak} d`, 'Reading streak', `longest ${r.longest} d`)),
-      weekChart(r.perWeek),
+      readingChart(r),
       h('p', { class: 'muted small', text: r.since ? `Counting chapters you read on any synced device since ${new Date(r.since).toLocaleDateString()}.` : 'Counts start with the next chapter you read, on any synced device.' })),
     h('section', { class: 'stat-group' }, h('h2', { text: 'Reading' }),
       h('div', { class: 'stat-grid' },

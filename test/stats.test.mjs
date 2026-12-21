@@ -38,6 +38,22 @@ test('reading log: streaks, month/year totals, Monday weeks', () => {
   assert.equal(computeReading({}, at(2026, 11, 28)).since, null);
 });
 
+test('reading log by day (last 30) and by month (last 12), summed over every device', () => {
+  const days = { a: { '2026-11-26': 2, '2026-10-28': 1, '2026-10-27': 50, '2025-12-31': 9, '2025-12-01': 1, '2025-11-30': 7 }, b: { '2026-11-26': 3, '2026-11-02': 4 } };
+  const r = computeReading(days, at(2026, 11, 26));
+  assert.equal(r.perDay.length, 30);
+  assert.equal(new Date(r.perDay.at(-1).start).getDate(), 26, 'today last');
+  assert.equal(new Date(r.perDay[0].start).toDateString(), new Date(2026, 9, 28).toDateString(), '30 days back, today included');
+  assert.deepEqual([r.perDay.at(-1).chapters, r.perDay.at(-2).chapters, r.perDay[0].chapters], [5, 0, 1]); // both devices; a day with nothing; Oct 27 is outside
+  assert.equal(r.perDay.reduce((s, d) => s + d.chapters, 0), 10);
+  assert.equal(r.perMonth.length, 12);
+  assert.deepEqual(r.perMonth.map((m) => new Date(m.start).getMonth() + 1), [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(new Date(r.perMonth[0].start).getFullYear(), 2025);
+  assert.deepEqual([r.perMonth[0].chapters, r.perMonth.at(-2).chapters, r.perMonth.at(-1).chapters], [10, 51, 9]); // Dec 2025 (Nov 30 2025 is outside), October, November
+  // across New Year: January's months reach back into last year
+  assert.deepEqual(computeReading(days, at(2027, 1, 3)).perMonth.slice(-3).map((m) => m.chapters), [9, 0, 0]);
+});
+
 test('read-before-pin memory: merges in any order, keeps the furthest chapter, prunes the same way everywhere', async () => {
   const { mergeSeen } = await import('../src/lib/merge.js');
   const { SEEN_MAX, SEEN_TTL } = await import('../src/lib/tracker.js');
