@@ -27,7 +27,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     channel: 'chromium',
     acceptDownloads: true,
     // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers);
-    // github.com: a tab Shiori opens there (the update notice) never leaves this machine
+    // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
+    // resolves names itself, it does load the page)
     args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1'],
   });
   const consoleErrors = [];
