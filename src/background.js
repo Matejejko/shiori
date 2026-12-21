@@ -417,7 +417,8 @@ function startDwell(tabId, url) {
     dwell.delete(tabId);
     api.tabs.get(tabId).then(async (t) => {
       // not in front (any more): it waits for tabs.onActivated
-      // shortcut: the front tab of a minimized window still counts; check windows.get(t.windowId).state if that matters
+      // shortcut: "in front" is the active tab of its window, so another window's front tab (even unfocused or
+      // minimized, or restored with the session) counts too; check windows.get(t.windowId) if that matters
       if (t.url !== url || !t.active) return;
       await setWaiting(tabId, null);
       await trackTab(tabId, url);
