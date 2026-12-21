@@ -966,7 +966,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 50, manual: true }), id); // the progress that "came back"
     await sw.evaluate(async (id) => {
       await chrome.storage.local.set({ notices: [{ kind: 'progress', id, name: 'Test series', from: 2, to: 50, nid: 'n1', at: Date.now() }] });
-      chrome.runtime.sendMessage({ type: 'notices' }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'noticesChanged' }).catch(() => {});
     }, id);
     await app.waitForSelector('#notices .notice');
     assert.match(await app.textContent('#notices'), /Older progress came back.*Test series: now chapter 50.*was ch 2.*Set back to ch 2/);
@@ -1006,6 +1006,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await ctx.unroute('https://dav-refuses.example/**');
       await app.click('#folderTabs button[data-folder=""]');
     }
+  });
+
+  await t.test('the popup and the library open together stay quiet: a request from one is no news to the other', async () => {
+    const pop = await ctx.newPage();
+    await pop.goto(`${base}/src/popup/popup.html`);
+    await pop.waitForTimeout(300);
+    const n = await pop.evaluate(() => new Promise((done) => { let n = 0; chrome.runtime.onMessage.addListener(() => { n++; }); setTimeout(() => done(n), 1000); }));
+    await pop.close();
+    assert.ok(n < 20, `${n} messages in a second`);
   });
 
   await t.test('no console errors on extension pages', () => {

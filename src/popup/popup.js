@@ -128,7 +128,7 @@ $('syncNow').addEventListener('click', async () => {
 });
 api.runtime.onMessage.addListener((m) => {
   if (m && (m.type === 'sync' || m.type === 'changed')) renderSync().catch(() => {});
-  if (m && m.type === 'notices') renderNotices();
+  if (m && m.type === 'noticesChanged') renderNotices();
 });
 
 (async () => {

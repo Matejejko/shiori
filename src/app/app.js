@@ -86,8 +86,8 @@ let reloadTimer = null;
 api.runtime.onMessage.addListener((m) => {
   // progress of "Check releases": one series at a time, politely spaced per site, so it can take minutes
   if (m && m.type === 'releases' && $('checkAll').disabled) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
-  if (m && m.type === 'covers' && $('checkAll').disabled) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
-  if (m && m.type === 'notices') renderNotices();
+  if (m && m.type === 'coverProgress' && $('checkAll').disabled) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
+  if (m && m.type === 'noticesChanged') renderNotices();
   if (!m || (m.type !== 'changed' && m.type !== 'sync')) return;
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => load().catch(() => {}), 300);

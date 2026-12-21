@@ -88,6 +88,8 @@ store.onChange = (what, lib) => {
   refreshBoxes();
 };
 
+// To every open Shiori page. Pages also get each other's requests (send() reaches all of them), so a
+// broadcast's type is never a handler's name: a 'notices' broadcast had two open pages asking each other forever.
 function broadcast(msg) {
   try { api.runtime.sendMessage(msg).catch(() => {}); } catch { /* no listeners */ }
 }
@@ -100,7 +102,7 @@ async function addNotices(list) {
   const now = Date.now();
   const older = notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id));
   await api.storage.local.set({ notices: [...older, ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20) });
-  broadcast({ type: 'notices' });
+  broadcast({ type: 'noticesChanged' });
 }
 
 async function updateBadge() {
@@ -735,7 +737,7 @@ async function fillMissingCovers({ manual = false } = {}) {
   let found = 0;
   for (const e of todo) {
     coverTry[e.id] = now;
-    broadcast({ type: 'covers', done: found, total: todo.length });
+    broadcast({ type: 'coverProgress', done: found, total: todo.length });
     try { await findCover(e.id, { ifMissing: true }); delete coverTry[e.id]; found++; } catch (err) { console.info('[shiori covers]', e.name, err.message); }
   }
   for (const id of Object.keys(coverTry)) if (!lib.entries.has(id)) delete coverTry[id];
@@ -1074,7 +1076,7 @@ const handlers = {
       });
     }
     await api.storage.local.set({ notices: notices.filter((x) => x.nid !== nid) });
-    broadcast({ type: 'notices' });
+    broadcast({ type: 'noticesChanged' });
     return { ok: true };
   },
   async covers({ keys }) {
