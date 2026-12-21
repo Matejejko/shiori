@@ -485,8 +485,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
 
   await t.test('moving a series to another site keeps progress and folder, shows the new site', async () => {
     await app.click('#folderTabs button[data-folder=""]');
-    await app.click('#grid .tile >> nth=0');
+    // a failed new-chapter check says why in the series window, not only in a tooltip on the tile
+    const firstId = await app.getAttribute('#grid .tile >> nth=0', 'data-id');
+    await sw.evaluate(async (id) => { const { relerr = {} } = await chrome.storage.local.get('relerr'); relerr[id] = { at: Date.now(), error: 'The site didn’t answer' }; await chrome.storage.local.set({ relerr }); }, firstId);
+    await app.reload();
+    await app.click('#folderTabs button[data-folder=""]');
+    await app.click(`#grid .tile[data-id="${firstId}"]`);
     await app.waitForSelector('dialog#edit[open]');
+    assert.match(await app.textContent('#edit .ed-progress'), /Last check failed just now: The site didn’t answer/);
+    await sw.evaluate(async (id) => { const { relerr = {} } = await chrome.storage.local.get('relerr'); delete relerr[id]; await chrome.storage.local.set({ relerr }); }, firstId);
     const title = await app.textContent('#edit .ed-title');
     const progress = await app.textContent('#edit .ed-progress .num');
     const folder = await app.textContent('#edit .line .chip >> nth=1');

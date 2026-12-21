@@ -117,7 +117,8 @@ export function openEditor(id) {
           typeof e.progress?.chap === 'number' && typeof e.latest?.chap === 'number' ? h('progress', { attrs: { max: e.latest.chap, value: Math.min(e.progress.chap, e.latest.chap), 'aria-hidden': 'true' } }) : null,
           h('span', { class: 'muted small', text: typeof e.latest?.chap === 'number'
             ? `Latest chapter ${fmtChap(e.latest.chap)}${e.latest.ts ? `, found ${ago(e.latest.ts)}` : ''}`
-            : 'No chapters found yet. Check releases looks them up.' })),
+            : 'No chapters found yet. Check releases looks them up.' }),
+          state.lib.relerr?.[e.id] ? h('span', { class: 'small err-text', text: `Last check failed ${ago(state.lib.relerr[e.id].at)}: ${state.lib.relerr[e.id].error}` }) : null),
         h('div', { class: 'row tight ed-links' },
           nextLink ? h('a', { class: 'btn', href: nextLink, text: `Continue: ch ${fmtChap(e.next?.chap)}`, target: '_blank', rel: 'noopener noreferrer' }) : null,
           seriesLink ? h('a', { class: nextLink ? 'btn ghost' : 'btn', href: seriesLink, text: 'Open series', target: '_blank', rel: 'noopener noreferrer' }) : null),
