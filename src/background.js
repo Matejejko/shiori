@@ -102,11 +102,21 @@ function broadcast(msg) {
 // only; each stays until you dismiss it or apply its fix. The newest 20.
 async function addNotices(list) {
   if (!list.length) return;
-  const { notices = [] } = await api.storage.local.get('notices');
   const now = Date.now();
-  const older = notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id));
-  await api.storage.local.set({ notices: [...older, ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20) });
-  broadcast({ type: 'noticesChanged' });
+  await editNotices((notices) => [...notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id)), ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20));
+}
+// one change at a time: two at once (a sync's and the daily checks') each wrote back the list it read, losing the other's
+let noticesChain = Promise.resolve();
+function editNotices(fn) {
+  const run = noticesChain.then(async () => {
+    const { notices = [] } = await api.storage.local.get('notices');
+    const next = fn(notices);
+    if (next.length === notices.length && next.every((n, i) => n === notices[i])) return;
+    await api.storage.local.set({ notices: next });
+    broadcast({ type: 'noticesChanged' });
+  });
+  noticesChain = run.catch(() => {});
+  return run;
 }
 
 // Without sync the library lives only in this browser, and removing Shiori deletes it: a notice
@@ -1053,7 +1063,10 @@ const handlers = {
   },
   async notices() {
     const { notices = [] } = await api.storage.local.get('notices');
-    return notices.filter((n) => n.kind !== 'update' || newer(n.version, api.runtime.getManifest().version)); // not once you have it
+    const mine = api.runtime.getManifest().version;
+    const synced = notices.some((n) => n.kind === 'backup') && !!(await davFromSettings());
+    // not an update you have, nor a backup reminder once the library is on your server too
+    return notices.filter((n) => (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced));
   },
   /** Sync settings → Status → Copy diagnostics: for a bug report, nothing from the library (lib/diagnostics.js). */
   async diagnostics() {
@@ -1114,8 +1127,7 @@ const handlers = {
         if (ok) await store.saveLibrary(lib);
       });
     }
-    await api.storage.local.set({ notices: notices.filter((x) => x.nid !== nid) });
-    broadcast({ type: 'noticesChanged' });
+    await editNotices((list) => list.filter((x) => x.nid !== nid)); // the list as it is now: a sync may have added one meanwhile
     return { ok: true };
   },
   async covers({ keys }) {
@@ -1156,6 +1168,7 @@ const handlers = {
     const covers = await store.getCovers(await store.coverKeys());
     const text = exportBackup(lib, (k) => covers.get(k));
     await api.storage.local.set({ backupDue: Date.now() + BACKUP_EVERY_MS }); // a backup now: the next reminder in 30 days
+    await editNotices((list) => list.filter((n) => n.kind !== 'backup')); // and done, however you got to Export
     return { name: exportFileName(), text };
   },
   async saveSettings({ cfg, token }) {
@@ -1305,4 +1318,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup, checkUpdate, newer };
+globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup, checkUpdate, newer, addNotices };

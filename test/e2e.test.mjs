@@ -1015,6 +1015,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await lib.close();
     if (!pop.isClosed()) await pop.close();
     await app.bringToFront();
+    await remind(Date.now() - 1); // an export however you got there: the reminder goes
+    assert.equal((await notices()).length, 1);
+    await sw.evaluate(() => self.shiori.handlers.exportFile());
+    assert.deepEqual(await notices(), []);
+    // two notices at once (the daily checks run side by side): both kept
+    await sw.evaluate(() => Promise.all([self.shiori.addNotices([{ kind: 'backup' }]), self.shiori.addNotices([{ kind: 'update', version: '99.0.0' }])]));
+    assert.deepEqual((await notices()).map((n) => n.kind).sort(), ['backup', 'update']);
+    await sw.evaluate(() => chrome.storage.local.set({ notices: [] }));
   });
 
   await t.test('a newer Shiori in sites.json: one notice; its button opens the download page; not again once dismissed or installed', async () => {
@@ -1070,7 +1078,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       const late = Date.now() - 1; // with sync set up, no backup reminder
       assert.equal(await sw.evaluate(async (at) => { await chrome.storage.local.set({ backupDue: at }); await self.shiori.remindBackup(); return (await chrome.storage.local.get('backupDue')).backupDue; }, late), late);
       assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
-      await sw.evaluate(() => chrome.storage.local.set({ backupDue: Date.now() + 30 * 864e5 }));
+      // a reminder from before sync was set up is not shown any more
+      await sw.evaluate(() => chrome.storage.local.set({ notices: [{ kind: 'backup', nid: 'b1', at: Date.now() }] }));
+      assert.deepEqual(await sw.evaluate(() => self.shiori.handlers.notices()), []);
+      await sw.evaluate(() => chrome.storage.local.set({ notices: [], backupDue: Date.now() + 30 * 864e5 }));
       // a sync still running from an earlier test (old settings) answers first: ask until this server is the one asked
       let r = null;
       for (let i = 0; i < 4 && !(r && r.ok === false); i++) r = await sw.evaluate(() => self.shiori.runSync('alarm'));
