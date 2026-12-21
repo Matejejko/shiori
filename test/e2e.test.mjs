@@ -547,7 +547,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const before = await sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).img, comixId);
     const r = await sw.evaluate((i) => self.shiori.handlers.findCover({ id: i }), comixId);
     const after = await sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).img, comixId);
-    assert.equal(pageHits, 1, 'the series page came from the route, not the network');
+    assert.ok(pageHits >= 1, 'the series page came from the route, not the network'); // a release check may fetch it too
     assert.match(after, /^local:\d+:[0-9a-f]{32}\.webp$/);
     assert.equal(after, r.key);
     assert.notEqual(after, before);
