@@ -1,0 +1,59 @@
+# Shiori guide
+
+Everything the [README](../README.md) leaves out: every feature, the Firefox details, and certificates
+for self-hosted servers.
+
+- [Using Shiori](#using-shiori)
+- [Firefox](#firefox)
+- [Certificates (self-hosted servers)](#certificates-self-hosted-servers)
+
+## Using Shiori
+
+- **Pin a series:** open its page (or any chapter) and click **Pin** in the box at the bottom-right
+  corner of the page (or bottom-left: ☰ → Settings → Reading indicator), or in Shiori's popup. Choose the folder and the chapter you are at.
+- **Read:** a chapter counts as read once its page has stayed open for 5 seconds. Progress only moves
+  forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
+- **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
+  keyboard shortcut: Library → ☰ → Settings → Reading indicator → *Choose keys…*.
+- **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
+  default; change it in ☰ → Sync settings). **Check releases** checks now.
+- **The library** (popup → Library): folders across the top, search, tag and site filters, *Unread only*.
+  Click a series to see it, edit it, find or upload a cover, or delete it.
+- **Started and finished dates** fill in by themselves: *Started* is the day you pin a series (or the day
+  it leaves *Planned*, if you pinned it there), *Finished* the day you move it to *Completed*. A series
+  you finished before asks whether to keep that date or use today. Change either in *Edit details*.
+- **Import from MangaPin:** ☰ → Import / Export → choose *MangaPin export* → pick the file. You see what
+  will change before anything is applied.
+- **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
+- **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
+  asks you before switching. To move a series to a different site yourself: its window → *Edit details*
+  → **Site** → *Move to another site…*.
+- **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
+- **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, a
+  chart by day (30 days), week or month (12 each), and totals. The reading log counts from the version that added it
+  on: earlier days were never recorded.
+
+## Firefox
+
+Firefox removes temporary add-ons when it restarts, so set up sync to get your library back after you
+load Shiori again. A permanent install needs the add-on signed (unlisted on AMO), or Firefox Developer
+Edition / Nightly with `xpinstall.signatures.required` set to `false`.
+
+Firefox also asks for site access separately: if it is missing, Library → ☰ → Sync settings shows a
+**Grant access** button.
+
+## Certificates (self-hosted servers)
+
+A browser extension cannot accept a certificate the browser doesn't trust: there is no "accept the
+risk" button for it. A server with a self-signed certificate therefore fails with a network or TLS
+error. Fix it on the server's side:
+
+- **A proper certificate** for a name you control, e.g. Let's Encrypt with a DNS-01 challenge (which
+  also works for a server on a private IP). Trusted everywhere, nothing to set up per device.
+- **Your own CA** (e.g. mkcert), installed on every device (macOS Keychain, `trust anchor` on Linux).
+  Firefox also needs `security.enterprise_roots.enabled=true`, or the CA imported into Firefox itself.
+- **Tailscale HTTPS** (a `*.ts.net` certificate), with the server set up to use that name.
+
+Reverse proxies such as Traefik serve a self-signed *default* certificate that changes on every
+restart, so trusting it once is not enough. Wildcard-DNS names such as `*.sslip.io` need public DNS;
+routers with DNS-rebinding protection drop their private answers, even on your own network.
