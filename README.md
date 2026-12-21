@@ -156,6 +156,7 @@ exports it, sends it only over https, and only to the server you saved it for.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
   default). **Check releases** checks now.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
+  Without sync, a notice reminds you every 30 days.
 
 The [guide](docs/guide.md#using-shiori) covers the rest: the library's filters, start and finish dates,
 MangaPin import, sites that change their domain, themes and accent colours, and stats.

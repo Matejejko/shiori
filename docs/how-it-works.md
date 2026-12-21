@@ -187,8 +187,9 @@ chapter is there; otherwise the box on the page says *not saved* with a **Save c
 
 ## Notices
 
-When a sync or import changes something you may not expect, a notice appears at the top right of the
-library page and the popup, in your accent colour, and stays until you press × (keep the change) or its fix:
+When a sync or import changes something you may not expect, or your library has no backup, a notice appears
+at the top right of the library page and the popup, in your accent colour, and stays until you press × (keep
+the change) or its fix:
 
 - **A deleted series came back** (a backup was imported on another device): **Delete it again**.
 - **Older progress came back**: a series you deleted and pinned again got its old chapter from a leftover
@@ -196,6 +197,8 @@ library page and the popup, in your accent colour, and stays until you press × 
 
 - **A site moved?** a built-in site stopped working and another domain of it shows your series:
   **Switch to …** (see Sites that move). × means not now: no notice for that domain for a week.
+- **Back up your library**: without sync your series are only in this browser, and removing Shiori deletes
+  them. A week after your first series, then 30 days after each export or reminder: **Open Import / Export**.
 
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
 

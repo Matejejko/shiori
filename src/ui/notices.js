@@ -1,8 +1,9 @@
 // Notices about what a sync or import changed that you may not expect (top right, in your accent
 // colour). Each stays until you press × (keep the change) or its fix. Text only, never HTML.
-import { h, send, fmtChap } from './dom.js';
+import { api, h, send, fmtChap } from './dom.js';
 
 function noticeText(n) {
+  if (n.kind === 'backup') return { title: 'Back up your library', body: 'Without sync, your series are only in this browser, and removing Shiori deletes them. Export a backup file now and then, or set up sync.', fix: 'Open Import / Export', page: 'io' };
   if (n.kind === 'moved') {
     const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
     return { title: `${n.name} moved?`, body: `${n.from} ${why}. ${n.to} works: it showed ${n.checked} of ${n.of} of your series there.`, fix: `Switch to ${n.to}` };
@@ -10,6 +11,13 @@ function noticeText(n) {
   if (n.kind === 'restored') return { title: 'A deleted series came back', body: `${n.name}: restored by a backup imported on another device.`, fix: 'Delete it again' };
   const was = n.from === null || n.from === undefined ? 'not started' : `ch ${fmtChap(n.from)}`;
   return { title: 'Older progress came back', body: `${n.name}: now chapter ${fmtChap(n.to)}, from a copy older than its pin (was ${was}).`, fix: `Set back to ch ${fmtChap(n.from ?? 0)}` };
+}
+
+/** A fix that is a page of the library: on the library page, switch to it; from the popup, open the library on it. */
+function openPage(tab) {
+  if (document.getElementById(`tab-${tab}`)) return import('../app/app.js').then((m) => m.showTab(tab));
+  try { localStorage.setItem('shiori.tab', tab); } catch { /* ignore */ } // the library opens on the tab it showed last
+  api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }).then(() => window.close()); // closing first can drop the new tab
 }
 
 export async function renderNotices() {
@@ -22,6 +30,7 @@ export async function renderNotices() {
     const act = (a) => async (ev) => {
       for (const b of ev.currentTarget.closest('.notice').querySelectorAll('button')) b.disabled = true;
       await send('notice', { nid: n.nid, act: a }).catch(() => {});
+      if (a === 'fix' && t.page) openPage(t.page);
       await renderNotices();
     };
     return h('div', { class: 'notice', attrs: { role: 'status' } },

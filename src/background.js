@@ -56,7 +56,10 @@ store.setSyncState({ running: false }); // a worker killed mid-sync must not lea
 
 api.alarms.onAlarm.addListener((a) => {
   if (a.name === 'sync') runSync('alarm');
-  else if (a.name === 'releases') Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
+  else if (a.name === 'releases') {
+    remindBackup().catch((e) => console.warn('[shiori backup]', e));
+    Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
+  }
   else if (a.name === 'sync-debounce') runSync('debounce');
 });
 
@@ -103,6 +106,16 @@ async function addNotices(list) {
   const older = notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id));
   await api.storage.local.set({ notices: [...older, ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20) });
   broadcast({ type: 'noticesChanged' });
+}
+
+// Without sync the library lives only in this browser, and removing Shiori deletes it: a notice
+// asks for a backup a week after the first series, then 30 days after each export or reminder.
+const BACKUP_FIRST_MS = 7 * 86400e3, BACKUP_EVERY_MS = 30 * 86400e3;
+async function remindBackup(now = Date.now()) {
+  const { backupDue } = await api.storage.local.get('backupDue');
+  if (backupDue > now || (await davFromSettings()) || !(await store.loadLibrary()).entries.size) return;
+  await api.storage.local.set({ backupDue: now + (backupDue ? BACKUP_EVERY_MS : BACKUP_FIRST_MS) });
+  if (backupDue) await addNotices([{ kind: 'backup' }]);
 }
 
 async function updateBadge() {
@@ -1067,7 +1080,7 @@ const handlers = {
     if (n && n.kind === 'moved') { // a site that moved: Switch, or "not now" for that domain this week
       if (act === 'fix') await switchSite(n.id, n.to);
       else await updateHealth((all) => { (all[n.id] ||= {}).dismissed = { host: n.to, at: Date.now() }; });
-    } else if (n && act === 'fix') {
+    } else if (n && act === 'fix' && (n.kind === 'restored' || n.kind === 'progress')) { // backup: the page opens Import / Export
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
         if (n.kind === 'progress' && lib.entries.get(n.id)?.progress?.chap !== n.to) throw new Error('Progress changed since this notice: set it in the series window.');
@@ -1115,7 +1128,9 @@ const handlers = {
   async exportFile() {
     const lib = await store.loadLibrary();
     const covers = await store.getCovers(await store.coverKeys());
-    return { name: exportFileName(), text: exportBackup(lib, (k) => covers.get(k)) };
+    const text = exportBackup(lib, (k) => covers.get(k));
+    await api.storage.local.set({ backupDue: Date.now() + BACKUP_EVERY_MS }); // a backup now: the next reminder in 30 days
+    return { name: exportFileName(), text };
   },
   async saveSettings({ cfg, token }) {
     cfg = { ...(cfg || {}) };
@@ -1264,4 +1279,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext };
+globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup };

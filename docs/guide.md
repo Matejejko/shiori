@@ -26,6 +26,7 @@ for self-hosted servers.
 - **Import from MangaPin:** ☰ → Import / Export → choose *MangaPin export* → pick the file. You see what
   will change before anything is applied.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
+  Without sync, a notice reminds you every 30 days.
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*.

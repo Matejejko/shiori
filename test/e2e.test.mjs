@@ -145,6 +145,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const text = readFileSync(await dl.path(), 'utf8');
     assert.equal(JSON.parse(text).format, 'shiori-backup');
     assert.ok(backupContent(text) === mangapinContent(fixture.text), 'backup differs from the imported entries/covers');
+    const due = await sw.evaluate(async () => (await chrome.storage.local.get('backupDue')).backupDue);
+    assert.ok(Math.abs(due - Date.now() - 30 * 864e5) < 60e3, 'an export puts the next backup reminder 30 days out');
   });
 
   await t.test('pin from the popup, then reading a chapter advances progress', async (t) => {
@@ -977,6 +979,39 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
   });
 
+  await t.test('without sync, a notice asks for a backup: a week after the first series, then every 30 days; its button opens Import / Export', async () => {
+    const due = () => sw.evaluate(async () => (await chrome.storage.local.get('backupDue')).backupDue);
+    const notices = () => sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices);
+    const remind = (at) => sw.evaluate(async (at) => {
+      if (at === null) await chrome.storage.local.remove('backupDue'); else await chrome.storage.local.set({ backupDue: at });
+      await self.shiori.remindBackup();
+    }, at);
+    await remind(null); // the first check with series in the library: a week out, no notice yet
+    assert.ok(Math.abs(await due() - Date.now() - 7 * 864e5) < 60e3);
+    assert.deepEqual(await notices(), []);
+    await remind(Date.now() + 60e3); // not due yet
+    assert.deepEqual(await notices(), []);
+    await remind(Date.now() - 1);
+    assert.ok(Math.abs(await due() - Date.now() - 30 * 864e5) < 60e3);
+    await app.waitForSelector('#notices .notice');
+    assert.match(await app.textContent('#notices'), /Back up your library.*only in this browser.*Open Import \/ Export/);
+    await app.click('#notices .notice button:not(.x)'); // on the library page: switches to Import / Export
+    await app.waitForSelector('#tab-io:not([hidden])');
+    assert.deepEqual(await notices(), []);
+    await app.click('#folderTabs button[data-folder=""]');
+    await remind(Date.now() - 1); // from the popup: opens the library on Import / Export
+    const pop = await ctx.newPage();
+    await pop.goto(`${base}/src/popup/popup.html`);
+    await pop.waitForSelector('#notices .notice');
+    const [lib] = await Promise.all([ctx.waitForEvent('page'), pop.click('#notices .notice button:not(.x)')]);
+    await lib.waitForSelector('#tab-io:not([hidden])');
+    assert.deepEqual(await notices(), []);
+    await lib.click('#folderTabs button[data-folder=""]'); // the next library page opens on All again
+    await lib.close();
+    if (!pop.isClosed()) await pop.close();
+    await app.bringToFront();
+  });
+
   await t.test('a refused password pauses automatic sync (no knocking that gets the address locked out) until Save or Sync now', async () => {
     const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync']));
     let logins = 0;
@@ -984,6 +1019,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const save = () => sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: 'https://dav-refuses.example/dav/', user: 'u', autoSync: true }, token: 'revoked' }));
     try {
       await save();
+      const late = Date.now() - 1; // with sync set up, no backup reminder
+      assert.equal(await sw.evaluate(async (at) => { await chrome.storage.local.set({ backupDue: at }); await self.shiori.remindBackup(); return (await chrome.storage.local.get('backupDue')).backupDue; }, late), late);
+      assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
+      await sw.evaluate(() => chrome.storage.local.set({ backupDue: Date.now() + 30 * 864e5 }));
       // a sync still running from an earlier test (old settings) answers first: ask until this server is the one asked
       let r = null;
       for (let i = 0; i < 4 && !(r && r.ok === false); i++) r = await sw.evaluate(() => self.shiori.runSync('alarm'));
