@@ -264,7 +264,7 @@ body:not(.in-settings) #settingsNav { display: none; }
 .stat-tile { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r-float); padding: var(--s4); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stat-tile .v { font-size: 28px; line-height: 1.1; font-weight: 760; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .stat-tile .l { color: var(--ink-2); font-size: 14px; }
-.stat-tile .sub { color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-tile .sub { color: var(--ink-2); font-size: 12px; }
 .stat-tile.hero { background-color: var(--sheet); background-image: radial-gradient(var(--line) 1.1px, transparent 1.3px); background-size: 7px 7px; }
 .stat-tile.hero .v { font-size: 36px; color: var(--ai-text); }
 .stat-grid.five { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
