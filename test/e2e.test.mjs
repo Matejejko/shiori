@@ -10,7 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { exportFixtures, davEnv, loadPlaywright, backupContent, mangapinContent } from './helpers.mjs';
 import { WebDav } from '../src/lib/webdav.js';
-import { fromDoc } from '../src/lib/sync.js';
+import { fromDoc, syncOnce } from '../src/lib/sync.js';
+import { Store, MemoryArea } from '../src/lib/store.js';
+import { planImport } from '../src/lib/library.js';
+import { fakeDav } from './fakedav.mjs';
 import { parseExport } from '../src/lib/mangapin.js';
 import { SITES } from '../src/lib/sites.js';
 
@@ -1071,6 +1074,47 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     } finally {
       siteListFile = own;
       await sw.evaluate(() => chrome.storage.local.remove('siteList'));
+    }
+  });
+
+  await t.test('a sync that fails after its merge still shows what the merge brought back', async () => {
+    const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync']));
+    const server = fakeDav();
+    let failPut = false;
+    await ctx.route('https://dav.test/**', async (route) => {
+      const req = route.request();
+      if (failPut && req.method() === 'PUT' && req.url().endsWith('/library.json')) return route.fulfill({ status: 500, body: '' });
+      const res = await server.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() || undefined });
+      return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+    try {
+      await sw.evaluate(([url, user, token]) => self.shiori.handlers.saveSettings({ cfg: { davUrl: url, user, autoSync: false }, token }), [server.root, server.user, server.token]);
+      const sync = () => sw.evaluate(() => self.shiori.runSync('manual'));
+      let r = null; // a sync still running from an earlier test answers first: ask until this server is the one asked
+      for (let i = 0; i < 3 && !(r && r.ok); i++) r = await sync();
+      assert.equal(r.ok, true, JSON.stringify(r));
+      const [x, y] = await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order.slice(0, 2));
+      const { text: backup } = await sw.evaluate(() => self.shiori.handlers.exportFile());
+      await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), x);
+      assert.equal((await sync()).ok, true);
+      // the other device restores it from that backup (Replace)
+      const other = new Store(new MemoryArea());
+      const dav = new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch });
+      await syncOnce({ store: other, dav });
+      const plan = planImport(await other.loadLibrary(), new Set(await other.coverKeys()), backup, 'replace');
+      assert.ok(plan.summary.restored.length >= 1);
+      await other.putCovers(plan.covers); await other.saveLibrary(plan.lib);
+      await syncOnce({ store: other, dav });
+      // this device: a change of its own to upload, and the upload fails after the merge brought the series back
+      await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 77, manual: true }), y);
+      failPut = true;
+      assert.equal((await sync()).ok, false);
+      assert.ok(await sw.evaluate((i) => self.shiori.store.getEntry(i), x), 'the series is back');
+      const notices = await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices || []);
+      assert.ok(notices.some((n) => n.kind === 'restored' && n.id === x), JSON.stringify(notices));
+    } finally {
+      await ctx.unroute('https://dav.test/**');
+      await sw.evaluate((k) => chrome.storage.local.set({ ...k, notices: [] }), kept);
     }
   });
 

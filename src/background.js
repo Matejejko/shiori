@@ -171,11 +171,10 @@ function runSync(reason) {
     if (!dav) return { skipped: 'not configured' };
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
+    const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
     try {
-      const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
       const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
       await store.setSyncState({ running: false, authPaused: false });
-      await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       await adopt();
       return { ok: true, stats };
     } catch (err) {
@@ -184,6 +183,8 @@ function runSync(reason) {
       console.warn('[shiori sync] failed:', msg);
       return { ok: false, error: msg };
     } finally {
+      // a merge is saved as it happens: its notices stand even when a later step of this sync failed
+      await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       broadcast({ type: 'sync', running: false });
       updateBadge();
     }

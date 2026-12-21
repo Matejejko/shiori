@@ -160,7 +160,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const plan = await store.withLock(async () => {
       const local = await store.loadLibrary();
       const m = remoteLib ? mergeLibraries(remoteLib, local) : local;
-      if (!sameContent(m, local)) { onMerge(local, m); stats.pulled = await store.saveLibrary(m, { silent: true }); } // what this merge changed, nothing done meanwhile
+      if (!sameContent(m, local)) { stats.pulled = await store.saveLibrary(m, { silent: true }); onMerge(local, m); } // what this merge changed (saved), nothing done meanwhile
       return { m, needPush: !remoteLib || !sameContent(m, remoteLib) };
     });
     if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null, size: bytes(remote.text), readAt: now() }); break; }
