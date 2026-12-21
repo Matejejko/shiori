@@ -53,7 +53,7 @@ Shiori is not in the Chrome Web Store or on Firefox Add-ons. You install it from
      restarts, so set up sync to get your library back after you load Shiori again. A permanent install
      needs the add-on signed (unlisted on AMO), or Firefox Developer Edition / Nightly with
      `xpinstall.signatures.required` set to `false`. Firefox also asks for site access separately: if
-     it is missing, Library → ☰ → Settings shows a **Grant access** button.
+     it is missing, Library → ☰ → Sync settings shows a **Grant access** button.
 3. **Pin Shiori to the toolbar** (the puzzle-piece icon → pin) so its popup is one click away.
 
 **Updating:** download the new version and unzip it **over the same folder**, then click the reload
@@ -72,7 +72,7 @@ Do this on every device, with the same server and the same username.
    - **OpenCloud:** Settings → App Tokens (or `opencloud auth-app create --user-name <you> --expiration 8760h`).
    - **Nextcloud:** Personal settings → Security → Devices & sessions → *Create new app password*.
    - **Other WebDAV:** its password or app password.
-2. **Open the library** (Shiori's popup → **Library**), then ☰ → **Sync**. Enter the server address,
+2. **Open the library** (Shiori's popup → **Library**), then ☰ → **Sync settings**. Enter the server address,
    your username and the app password, click **Test connection**, then **Save**.
    - For OpenCloud, Nextcloud and ownCloud the bare address is enough (`https://cloud.example.com`);
      Shiori finds the WebDAV folder itself.
@@ -110,13 +110,13 @@ routers with DNS-rebinding protection drop their private answers, even on your o
 ## Using Shiori
 
 - **Pin a series:** open its page (or any chapter) and click **Pin** in the box at the bottom-right
-  corner of the page, or in Shiori's popup. Choose the folder and the chapter you are at.
+  corner of the page (or bottom-left: ☰ → Settings → Reading indicator), or in Shiori's popup. Choose the folder and the chapter you are at.
 - **Read:** a chapter counts as read once its page has stayed open for 5 seconds. Progress only moves
   forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut: Library → ☰ → Settings → Reading indicator → *Choose keys…*.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
-  default; change it under Sync). **Check releases** checks now.
+  default; change it in ☰ → Sync settings). **Check releases** checks now.
 - **The library** (popup → Library): folders across the top, search, tag and site filters, *Unread only*.
   Click a series to see it, edit it, find or upload a cover, or delete it.
 - **Import from MangaPin:** ☰ → Import / Export → choose *MangaPin export* → pick the file. You see what
@@ -126,7 +126,7 @@ routers with DNS-rebinding protection drop their private answers, even on your o
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*.
 - **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
-- **Stats:** ☰ → Stats: chapters read today, this week, month and year, your reading streak, and totals.
+- **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, and totals.
 
 ### Supported manga sites
 
@@ -150,9 +150,11 @@ The [full site list](docs/how-it-works.md#sites) says what works where.
 | `scripting` | Read the series name and cover when you pin, and show the reading box |
 | Access to all sites | Check manga sites for new chapters, fetch covers, talk to your cloud |
 
-Shiori collects nothing. It only connects to the manga sites of your series (for chapters, covers and
-site icons), the cloud you set up, and, at most once a day, this repository's `sites.json`, a list
-of the domains manga sites have moved to.
+Shiori collects nothing. It only connects to the manga sites of your series and their image servers
+(for chapters, covers and site icons), a site's own page that lists its new domains when the site stops
+answering (comix: mycomix.info), the cloud you set up, and, at most once a day, this repository's
+`sites.json`, a list of the domains manga sites have moved to. These requests carry no cookies and nothing
+from your library beyond the address being asked for; only your cloud receives your library.
 
 ## More
 

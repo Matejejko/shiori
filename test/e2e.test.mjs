@@ -871,7 +871,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const save = () => sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: 'https://dav-refuses.example/dav/', user: 'u', autoSync: true }, token: 'revoked' }));
     try {
       await save();
-      assert.equal((await sw.evaluate(() => self.shiori.runSync('alarm'))).ok, false);
+      // a sync still running from an earlier test (old settings) answers first: ask until this server is the one asked
+      let r = null;
+      for (let i = 0; i < 4 && !(r && r.ok === false); i++) r = await sw.evaluate(() => self.shiori.runSync('alarm'));
+      assert.equal(r.ok, false, JSON.stringify(r));
       assert.equal((await sw.evaluate(() => self.shiori.store.getSyncState())).authPaused, true);
       const after = logins;
       assert.deepEqual(await sw.evaluate(() => self.shiori.runSync('alarm')), { skipped: 'password refused' });

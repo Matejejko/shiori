@@ -3,17 +3,37 @@
 The details behind the [README](../README.md): how data is stored, synced and merged, how reading
 is tracked, and how each site is read. Building or testing Shiori: [development.md](development.md).
 
-## What a sync server must do
+## Sync
 
-A server must answer WebDAV with ETags, and honour `If-Match` (stale ETag → 412) for the safest
-sync. Shiori copes with the habits listed under [Server quirks Shiori handles](#server-quirks-shiori-handles); `test/fakedav.mjs` reproduces each, and `test/sync.test.mjs` runs every
-sync scenario against each.
+All network requests come from the background worker. A sync reads `Shiori/library.json`, merges it with
+the library in this browser, and writes it back with `If-Match` (the server refuses the write if another
+device wrote in between; Shiori then reads again and merges again). It runs 5 s after a change and every
+15 min. What is on the server, in `/Shiori/`:
+
+- `library.json` — entries + tombstones + labels + merge metadata (`format: shiori-library`, `version`).
+  A device that meets a newer `version` stops syncing and asks to be updated instead of rewriting it.
+- `covers/<bytes>-<md5>.webp` — content-addressed covers, uploaded once, never deleted.
+- `backups/library-YYYY-MM-DD.json` — the server's `library.json` as it was before the first change of
+  each day, plus `library-…-before-import.json` before the push that follows a *replace* import; the
+  newest 14 are kept. **This is the undo** (deletes are final and spread everywhere): download one from
+  your cloud and Import → *Replace* with it. Its covers come from the server.
 
 Each device drops covers that no series uses any more (deleted series); the server keeps them all.
+
+A bare server address (`https://cloud.example.com`) is looked up as `/remote.php/webdav/`, then
+`/dav/files/<user>/` (OpenCloud, Nextcloud, ownCloud); any other address is used as given.
 
 The token is stored only in `chrome.storage.local` (`secret`), never in synced data, never logged, only
 sent over https (plain http is refused except to `localhost`), and never sent to a different server than
 the one it was saved for (*Test connection* and *Save* both refuse; enter the new server's token).
+
+### What a sync server must do
+
+Answer WebDAV (PROPFIND, MKCOL, GET, HEAD, PUT) with ETags, and honour `If-Match` (stale ETag → 412) for
+the safest sync. Shiori copes with the habits listed under
+[Server quirks Shiori handles](#server-quirks-shiori-handles); `test/fakedav.mjs` reproduces each, and
+`test/sync.test.mjs` runs every sync scenario against each. Google Drive, Dropbox, OneDrive and the like
+offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 
 ## How data is kept
 
@@ -22,7 +42,7 @@ the one it was saved for (*Test connection* and *Save* both refuse; enter the ne
 - Unknown entry fields survive import → edit → sync → backup.
 - Covers referenced by a MangaPin entry but missing from its `imgs` (MangaPin loses some) are kept as
   references and reported in the import dry run. Covers no entry references are not imported.
-- `folder` and `type` are numbers (MangaPin's); Settings → Labels names the folders (synced), types are
+- `folder` and `type` are numbers (MangaPin's); ☰ → Settings → *Folder names* names the folders (synced), types are
   fixed (Comic, Novel, Anime).
 - `tags` are names — every genre the site lists when you pin, cleaned up: one spelling per tag (case,
   accents and other languages' names of MangaPin's genres count as the same tag), all-caps/all-lowercase
@@ -31,7 +51,7 @@ the one it was saved for (*Test connection* and *Save* both refuse; enter the ne
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
 - `library.json` is format 4 since 0.5.0: it adds `sites`, the domain each built-in site is used on
-  (Settings → Sites). Format 3 files still read; a Shiori before 0.5.0 refuses format 4 and stops syncing
+  (☰ → Sites). Format 3 files still read; a Shiori before 0.5.0 refuses format 4 and stops syncing
   until it is updated.
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage
   without `v: 2`) is refused with a message, never misread. To move a device from 0.2: remove and
@@ -301,7 +321,7 @@ Your series store the site and series, not the domain, so a move needs no change
   every address is built on the new domain, old links still count, and series addresses stored on
   the old domain are rewritten. Nothing switches without you.
 
-**Settings → Sites** lists every site you have series on, as this device sees it: working, checks
+**☰ → Sites** lists every site you have series on (except `my.mangapin.com`, MangaPin's own reader), as this device sees it: working, checks
 blocked by a bot check (reading in your browser still works), not working since when (and why), or
 moved to a domain that showed your series; the last check that worked; the last time the box showed
 there. **Check now** checks that site's series and looks for its other domains; for a built-in site
@@ -333,4 +353,6 @@ valir): a series shows them as new when they are free to read, and *next* never 
 | mangafire | — | chapter numbers from the page title (addresses carry an id); its list comes from a signed, scrambled API, so no new-chapter checks |
 | hostnames (generic) | chapter links in the series page | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); never complete (no guessed next); not `my.mangapin.com` |
 
-Release checks run for the folder chosen in Settings (default 1), each series at most every 6 h,
+Release checks run for the folder chosen in ☰ → Sync settings (default: Reading), each series at most
+every 6 h, 1.5 s apart per host. Sites that answer with a bot challenge are reported per series in the
+library ("check failed") instead of being retried in a loop.

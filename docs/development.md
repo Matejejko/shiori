@@ -6,8 +6,11 @@ loads in Firefox 128+.
 ## Tests
 
 ```bash
-node --test
+node --test test/*.test.mjs
 ```
+
+(Name the files: a bare `node --test` runs every `.js` file under `test/`, including the thousands in
+`test/nextcloud/server/` once `test/nextcloud/start.sh` has downloaded Nextcloud.)
 
 - **Your real export is not in this repo** (personal data). Put it at `test/fixtures/private/MangaPin*.json`
   (gitignored) or set `SHIORI_EXPORT=/path/to/export.json`; every fixture-driven test (import keeps every entry byte for byte, backup
@@ -28,12 +31,15 @@ manifest.json
 src/background.js        all network I/O and all library writes (tracking, sync, release checks, pinning)
 src/lib/                 pure modules: mangapin (MangaPin's format + tag table), mangapin-import (the one
                          MangaPin -> Shiori conversion), labels (tag names), merge, library, store, sync, webdav,
-                         adapters + sites (site table), tracker, releases, cover, stats, page-indicator
-                         (the box on manga pages, injected by the background), md5, base64
-src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint)
+                         adapters + sites (site table), sitehealth (sites that stop working or move), tracker,
+                         releases, cover, stats, page-indicator (the box on manga pages, injected by the
+                         background), md5, base64
+src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint),
+                         notices (the notices at the top right)
 src/popup/  src/app/     UI (DOM built with textContent only — no innerHTML anywhere); the library page is one module per
-                         tab: app (tabs, loading), grid, editor, stats-view, io-view, settings-view, shared
-test/                    node:test suites, fixtures (incl. saved live site responses), OpenCloud / Nextcloud scripts
+                         tab: app (tabs, loading), grid, editor, stats-view, io-view, settings-view, sites-view, shared
+test/                    node:test suites, fakedav (in-process WebDAV server), fixtures (incl. saved live site
+                         responses), OpenCloud / Nextcloud scripts
 tools/shiori-to-mangapin.html  Shiori backup / server snapshot -> MangaPin export (one self-contained page,
                          runs offline in any browser, uploads nothing; not part of the extension)
 tools/make-fixture.mjs   synthetic export generator
