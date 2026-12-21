@@ -12,6 +12,7 @@ import { exportFixtures, davEnv, loadPlaywright, backupContent, mangapinContent 
 import { WebDav } from '../src/lib/webdav.js';
 import { fromDoc } from '../src/lib/sync.js';
 import { parseExport } from '../src/lib/mangapin.js';
+import { SITES } from '../src/lib/sites.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pw = await loadPlaywright();
@@ -536,12 +537,17 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForFunction(() => !document.querySelector('dialog#edit').open);
 
     // "Find cover" for the comix series pinned earlier: its page's embedded poster, served locally
-    await ctx.route('https://comix.to/images/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+    // on the domain Shiori uses for comix now (comix.to is only a legacy host): never the live site
+    const cxHost = `https://${SITES.comix.host}`;
+    let pageHits = 0;
+    await ctx.route(`${cxHost}/title/1j7n-*`, (r) => (pageHits++, r.fulfill({ status: 200, contentType: 'text/html', body: readFileSync(join(SITE_FIXTURES, 'comix-series.html'), 'utf8') })));
+    await ctx.route(`${cxHost}/images/**`, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
     const comixId = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.siteId === 'comix' && e.slug.startsWith('1j7n'))?.id);
     assert.ok(comixId, 'the comix series pinned earlier');
     const before = await sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).img, comixId);
     const r = await sw.evaluate((i) => self.shiori.handlers.findCover({ id: i }), comixId);
     const after = await sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).img, comixId);
+    assert.equal(pageHits, 1, 'the series page came from the route, not the network');
     assert.match(after, /^local:\d+:[0-9a-f]{32}\.webp$/);
     assert.equal(after, r.key);
     assert.notEqual(after, before);

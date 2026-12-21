@@ -89,7 +89,8 @@ for (let i = 0; i < series.length; i++) {
   e.cLang = 'en';
   e.folder = pick([1, 1, 1, 1, 2, 2, 4]);
   if (rnd() < 0.15) e.type = 1;
-  e.tags = rnd() < 0.4 ? [pick([1, 2, 3, 4, 5, 6]), pick([7, 8, 9])] : [];
+  // MangaPin genre ids (60 Action + 81 Fantasy: the e2e tag filter ticks those two)
+  e.tags = rnd() < 0.4 ? [pick([60, 61, 70, 98, 119, 129]), pick([79, 81, 93])] : [];
   if (rnd() < 0.3) e.score = 1 + Math.floor(rnd() * 10);
   if (rnd() < 0.3) e.startTs = createTs + 3600000;
   if (rnd() < 0.08) e.endTs = pTs;
