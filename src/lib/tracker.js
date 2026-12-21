@@ -1,6 +1,6 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { matchUrl, sameSeries, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl } from './adapters.js';
+import { matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
@@ -22,53 +22,84 @@ export function genericChapter(path) {
  * @returns {{entry: object|null, match: object|null}} match = {siteId, slug, kind, chap?, chapSlug?, cid?}
  */
 export function locate(lib, url) {
-  const match = matchUrl(url);
+  return locator(lib)(url);
+}
+
+/** locate() for many URLs of one library (a page's links): each site's series are read once, not per URL. */
+export function locator(lib) {
   const entries = [...lib.entries.values()];
-  if (match) {
-    const entry = match.slug ? entries.find((e) => e.siteId === match.siteId && sameSeries(e.siteId, entrySlug(e), match.slug)) : null;
-    if (entry) return { entry, match };
-    // slug-aware parse against pinned series of this site ("/kaiju-no-8-12/" is ambiguous alone)
-    for (const e of entries) {
-      if (e.siteId !== match.siteId) continue;
-      const hit = matchChapterForSeries(url, e.siteId, entrySlug(e));
-      if (hit) return { entry: e, match: hit };
+  // siteId -> { keys: Map(slugKey -> first entry with it), list: [{ e, slug }] (sites with chapterForSlug) }
+  const sites = new Map();
+  const hosts = new Map(); // bare host -> [{ e, s, paths }] (sites without an adapter)
+  const site = (id) => {
+    if (!sites.has(id)) {
+      const keys = new Map(), list = [];
+      for (const e of entries) {
+        if (e.siteId !== id) continue;
+        const slug = entrySlug(e), k = slugKey(id, slug);
+        if (!keys.has(k)) keys.set(k, e);
+        list.push({ e, slug });
+      }
+      sites.set(id, { keys, list: getAdapter(id)?.chapterForSlug ? list : [] });
     }
-    return { entry: null, match };
-  }
-  // Generic sites: siteId is the hostname and MangaPin's slug is usually the full path (or a
-  // URL); otherwise the stored url, or the slug as a whole path segment. A match must be the
-  // whole series path followed by nothing, "/…", or "-chapter-N" — "/read/solo-leveling" must
-  // not swallow "/read/solo-leveling-ragnarok/chapter-60". The longest match wins.
-  let u;
-  try { u = new URL(url); } catch { return { entry: null, match: null }; }
-  const host = bareHost(u.hostname);
-  let path = u.pathname;
-  try { path = decodeURI(path); } catch { /* keep raw */ }
-  let best = null;
-  for (const e of entries) {
-    if (typeof e.siteId !== 'string' || bareHost(e.siteId.toLowerCase()) !== host) continue;
-    const s = String(e.slug ?? '');
-    const prefixes = [];
-    if (/^https?:\/\//i.test(s)) { try { prefixes.push(decodeURI(new URL(s).pathname)); } catch { /* ignore */ } }
-    else if (s.startsWith('/')) prefixes.push(s);
-    if (typeof e.url === 'string') { try { prefixes.push(decodeURI(new URL(e.url).pathname)); } catch { /* ignore */ } }
-    for (const p0 of prefixes) {
-      const p = p0.replace(/\/+$/, '');
-      if (!p) continue;
-      const rest = seriesRest(path, p);
-      if (rest !== null && (!best || p.length > best.len)) best = { e, rest, len: p.length };
+    return sites.get(id);
+  };
+  const generic = (host) => {
+    if (!hosts.has(host)) {
+      const list = [];
+      for (const e of entries) {
+        if (typeof e.siteId !== 'string' || bareHost(e.siteId.toLowerCase()) !== host) continue;
+        const s = String(e.slug ?? '');
+        const prefixes = [];
+        if (/^https?:\/\//i.test(s)) { try { prefixes.push(decodeURI(new URL(s).pathname)); } catch { /* ignore */ } }
+        else if (s.startsWith('/')) prefixes.push(s);
+        if (typeof e.url === 'string') { try { prefixes.push(decodeURI(new URL(e.url).pathname)); } catch { /* ignore */ } }
+        list.push({ e, s, paths: prefixes.map((p) => p.replace(/\/+$/, '')).filter(Boolean) });
+      }
+      hosts.set(host, list);
     }
-    if (s && !s.includes('/')) {
-      const i = path.indexOf('/' + s);
-      if (i >= 0) {
-        const rest = seriesRest(path.slice(i), '/' + s);
-        if (rest !== null && (!best || s.length + 1 > best.len)) best = { e, rest, len: s.length + 1 };
+    return hosts.get(host);
+  };
+  return (url) => {
+    const match = matchUrl(url);
+    if (match) {
+      const { keys, list } = site(match.siteId);
+      const entry = match.slug ? keys.get(slugKey(match.siteId, match.slug)) : null; // the first of sameSeries()
+      if (entry) return { entry, match };
+      // slug-aware parse against pinned series of this site ("/kaiju-no-8-12/" is ambiguous alone)
+      for (const { e, slug } of list) {
+        const hit = matchChapterForSeries(url, e.siteId, slug);
+        if (hit) return { entry: e, match: hit };
+      }
+      return { entry: null, match };
+    }
+    // Generic sites: siteId is the hostname and MangaPin's slug is usually the full path (or a
+    // URL); otherwise the stored url, or the slug as a whole path segment. A match must be the
+    // whole series path followed by nothing, "/…", or "-chapter-N" — "/read/solo-leveling" must
+    // not swallow "/read/solo-leveling-ragnarok/chapter-60". The longest match wins.
+    let u;
+    try { u = new URL(url); } catch { return { entry: null, match: null }; }
+    let path = u.pathname;
+    try { path = decodeURI(path); } catch { /* keep raw */ }
+    let best = null;
+    // shortcut: every link checks each series pinned on its host; index the paths if one host holds thousands
+    for (const { e, s, paths } of generic(bareHost(u.hostname))) {
+      for (const p of paths) {
+        const rest = seriesRest(path, p);
+        if (rest !== null && (!best || p.length > best.len)) best = { e, rest, len: p.length };
+      }
+      if (s && !s.includes('/')) {
+        const i = path.indexOf('/' + s);
+        if (i >= 0) {
+          const rest = seriesRest(path.slice(i), '/' + s);
+          if (rest !== null && (!best || s.length + 1 > best.len)) best = { e, rest, len: s.length + 1 };
+        }
       }
     }
-  }
-  if (!best) return { entry: null, match: null };
-  const chap = genericChapter(best.rest);
-  return { entry: best.e, match: { siteId: best.e.siteId, slug: best.e.slug, kind: chap === null ? 'series' : 'chapter', chap: chap ?? undefined, generic: true } };
+    if (!best) return { entry: null, match: null };
+    const chap = genericChapter(best.rest);
+    return { entry: best.e, match: { siteId: best.e.siteId, slug: best.e.slug, kind: chap === null ? 'series' : 'chapter', chap: chap ?? undefined, generic: true } };
+  };
 }
 
 /** If `path` is the series path `p` (or below it), the remainder; else null. */
@@ -252,14 +283,18 @@ export function pageInfo(lib, url, { generic = false } = {}) {
 
 /** The chapters of this page's series (pinned or not) among `candidates` (absolute URLs): [{chap, url}]. */
 export function seriesChapters(lib, pageUrl, candidates) {
-  const { entry } = locate(lib, pageUrl);
+  const find = locator(lib);
+  const { entry } = find(pageUrl);
+  // a link the page's series alone doesn't claim is no chapter of it in the whole library either:
+  // that quick check spares the scan of every series of the site for the other links on the page
+  const its = entry && locator({ entries: new Map([[entry.id, entry]]) });
   const page = entry ? null : seriesOf(pageUrl);
   const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
   const out = [];
   for (const u of candidates) {
     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
     let chap = null;
-    if (entry) { const l = locate(lib, u); if (l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
+    if (entry) { const l = its(u).entry && find(u); if (l && l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
     else if (key) { const s = seriesOf(u); if (s && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
     if (isNum(chap)) out.push({ chap, url: u.split('#')[0] });
   }

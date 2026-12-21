@@ -1093,3 +1093,25 @@ test('moving folders sets Started (leaving Planned) and Finished (entering Compl
   assert.deepEqual(Object.keys(out), ['siteId', 'slug', 'name', 'folder', 'startTs', 'endTs', 'ts', 'createTs', 'id']); // MangaPin's field order
   assert.deepEqual([out.startTs, out.endTs, lib.meta.get('Aaaaaaaaa1').f.startTs, lib.meta.get('Aaaaaaaaa1').f.endTs], [now, now, now, now]);
 });
+
+test('the box finds a series\' chapter links fast in a big library, with the same answers', async () => {
+  const { seriesChapters } = await import('../src/lib/tracker.js');
+  const entries = new Map();
+  const add = (e) => entries.set(e.id, e);
+  for (let i = 0; i < 1500; i++) add({ id: 't' + i, siteId: 'thunder', slug: `series-${i}` });
+  for (let i = 0; i < 1500; i++) add({ id: 'g' + i, siteId: 'manga.example.org', slug: `/read/series-${i}`, url: `https://manga.example.org/read/series-${i}` });
+  add({ id: 'long', siteId: 'manga.example.org', slug: '/read/series-7-ragnarok', url: 'https://manga.example.org/read/series-7-ragnarok' });
+  const lib = { entries };
+  const own = Array.from({ length: 500 }, (_, i) => `https://en-thunderscans.com/series-1499-chapter-${i + 1}/`);
+  const others = Array.from({ length: 1500 }, (_, i) => `https://en-thunderscans.com/unpinned-${i}-chapter-${i % 40}/`);
+  const t = performance.now();
+  const found = seriesChapters(lib, 'https://en-thunderscans.com/series-1499-chapter-3/', [...others, ...own]);
+  assert.ok(performance.now() - t < 1500, `took ${Math.round(performance.now() - t)} ms`); // each link scanned every series of the site: 5 s and more
+  assert.equal(found.length, 500);
+  assert.deepEqual(found[0], { chap: 1, url: own[0] });
+  // a link another series claims stays out: a longer path on the same site, and a second copy pinned first
+  const g = ['https://manga.example.org/read/series-7/chapter-2', 'https://manga.example.org/read/series-7-ragnarok/chapter-60'];
+  assert.deepEqual(seriesChapters(lib, 'https://manga.example.org/read/series-7/chapter-1', g).map((c) => c.chap), [2]);
+  const dup = { entries: new Map([['a', { id: 'a', siteId: 'thunder', slug: 'kaiju' }], ['b', { id: 'b', siteId: 'thunder', slug: 'kaiju' }]]) };
+  assert.equal(seriesChapters(dup, 'https://en-thunderscans.com/kaiju-chapter-1/', ['https://en-thunderscans.com/kaiju-chapter-2/']).length, 1);
+});

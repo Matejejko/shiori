@@ -170,6 +170,8 @@ export function chaptersOnPage(url, page) {
   return out;
 }
 
+// shortcut: one regex per series slug asked about, kept until the worker sleeps; bound it if libraries reach 50,000
+const slugRes = new Map();
 /**
  * Parse a chapter URL *for a known series* (sites whose chapter paths do not delimit the slug,
  * e.g. MangaThemesia "/{title}-{N}/"). Returns a matchUrl-shaped chapter match or null.
@@ -182,7 +184,9 @@ export function matchChapterForSeries(url, siteId, slug) {
   if (!compiled(a.id).hosts.includes(bare(u.hostname))) return null;
   let path = u.pathname;
   try { path = decodeURI(path); } catch { /* keep raw */ }
-  const m = new RegExp(a.chapterForSlug(String(slug).toLowerCase()), 'i').exec(path);
+  const key = `${a.id}\n${slug}`; // a page's links are tried against every series of the site: build each once
+  if (!slugRes.has(key)) slugRes.set(key, new RegExp(a.chapterForSlug(String(slug).toLowerCase()), 'i'));
+  const m = slugRes.get(key).exec(path);
   if (!m) return null;
   const chap = parseChapNumber(m.groups.chap);
   return chap === null ? null : { siteId: a.id, slug, kind: 'chapter', chap, chapSlug: m.groups.cslug };
