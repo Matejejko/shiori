@@ -15,13 +15,13 @@ const entries = [
 test('diagnostics: versions, counts and states, nothing from the library or the sync settings', () => {
   const text = diagnostics({
     version: '9.8.7', browser: 'Mozilla/5.0 Chrome/140', cfg, hasToken: true,
-    sync: { lastOk: now - 3 * 3600e3, lastAttempt: now - 3600e3, lastError: 'PROPFIND https://cloud.example.net/remote.php/dav/files/alice/: 401 — check username and app password (alice)' },
+    sync: { lastOk: now - 3 * 3600e3, lastAttempt: now - 3600e3, lastError: 'The server refused this username and app password: check both (401, PROPFIND https://cloud.example.net/remote.php/dav/files/alice/) (alice)' },
     entries, covers: 2, now, allSites: true,
     health: { asura: { ok: now - 86400e3, fail: { at: now - 7200e3, kind: 'blocked', error: 'https://asurascans.com/comics/secret-series-7de80a82 answered with a bot check' } } },
     relerr: { aaaaaaaaa1: { error: 'blocked' }, aaaaaaaaa3: { error: 'layout' } },
   });
   for (const line of ['Shiori 9.8.7', 'Site access: all sites', 'Sync: set up (WebDAV), automatic on', 'Last sync: 3 h ago, last attempt 1 h ago',
-    'Last sync error: PROPFIND <address> 401 — check username and app password (<user>)', 'Library: 3 series, 2 covers, 2 with a failing check',
+    'Last sync error: The server refused this username and app password: check both (401, PROPFIND <address>) (<user>)', 'Library: 3 series, 2 covers, 2 with a failing check',
     'asura: 2 series, blocked, 1 failing, last failure: blocked 2 h ago', 'other sites: 1, 1 series, 1 failing']) assert.ok(text.includes(line), `missing: ${line}\n${text}`);
   for (const secret of ['Secret', 'secret-series', 'Other Title', 'other-title', 'Hidden', 'hidden', 'private-manga', 'example.org', 'cloud.example.net', 'alice', 'asurascans.com', 'bot check']) {
     assert.ok(!text.includes(secret), `diagnostics leak "${secret}":\n${text}`);

@@ -20,7 +20,8 @@ function utf8b64(s) {
 
 const encodePath = (p) => p.split('/').map((seg) => encodeURIComponent(seg)).join('/');
 
-const netError = (method, path, err) => new DavError(`${method} ${path}: ${err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timed out' : 'network/TLS error'} (server unreachable, offline, or certificate not trusted)`, 0, 'network');
+// plain words first; the request last, for a bug report
+const netError = (method, path, err) => new DavError(`${err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'The server timed out' : 'The server can’t be reached: offline, a wrong address, or a certificate this browser doesn’t trust'} (${method} ${path || '/'})`, 0, 'network');
 
 export class WebDav {
   /**
@@ -71,11 +72,11 @@ export class WebDav {
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
     if (res.status === 401 || res.status === 403) {
-      throw new DavError(`${method} ${path}: ${res.status} — check username and app password`, res.status, 'auth');
+      throw new DavError(`The server refused this username and app password: check both (${res.status}, ${method} ${path || '/'})`, res.status, 'auth');
     }
     if (okStatuses && !okStatuses.includes(res.status)) {
       const kind = res.status === 412 ? 'conflict' : 'http';
-      throw new DavError(`${method} ${path}: HTTP ${res.status}`, res.status, kind);
+      throw new DavError(`The server answered HTTP ${res.status} (${method} ${path || '/'})`, res.status, kind);
     }
     return res;
   }

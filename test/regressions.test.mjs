@@ -344,7 +344,7 @@ test('a bare server address finds the WebDAV folder; a non-WebDAV address explai
   assert.equal(await findDavRoot({ url: s.root, ...o }), s.root);
   const f405 = async () => new Response('', { status: 405 });
   await assert.rejects(findDavRoot({ url: 'https://x.test/', user: 'u', token: 't', fetch: f405 }), /not a WebDAV folder.*WebDAV address from your cloud/);
-  await assert.rejects(findDavRoot({ url: 'https://dav.test/', user: s.user, token: 'wrong', fetch: s.fetch }), /check username and app password/);
+  await assert.rejects(findDavRoot({ url: 'https://dav.test/', user: s.user, token: 'wrong', fetch: s.fetch }), /refused this username and app password/);
 });
 
 test('reading a series unpinned on one device: pinning it on the other starts at that chapter', async () => {
