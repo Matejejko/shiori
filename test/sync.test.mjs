@@ -187,3 +187,23 @@ if (env) {
 } else {
   test('[webdav] integration', { skip: 'no SHIORI_DAV_URL/USER/TOKEN and no test/opencloud/env — run test/opencloud/start.sh (or test/nextcloud/start.sh)' }, () => {});
 }
+
+test('a new, empty device never creates library.json: one wrong 404 would empty the library on the server', async () => {
+  const server = fakeDav();
+  const dav = () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch });
+  const A = new Store(new MemoryArea());
+  const plan = planImport(await A.loadLibrary(), new Set(), exportFixtures()[0].text, 'replace');
+  await A.putCovers(plan.covers); await A.saveLibrary(plan.lib);
+  await syncOnce({ store: A, dav: dav() });
+  const was = server.files.get('Shiori/library.json').body;
+  // the new device's first read of library.json answers 404 once
+  const B = new Store(new MemoryArea());
+  let missed = false;
+  const flaky = new WebDav({ url: server.root, user: server.user, token: server.token, fetch: (url, init = {}) =>
+    !missed && (init.method || 'GET') === 'GET' && url.endsWith('/library.json') ? (missed = true, Promise.resolve(new Response('', { status: 404 }))) : server.fetch(url, init) });
+  await syncOnce({ store: B, dav: flaky });
+  assert.ok(missed);
+  assert.equal(server.files.get('Shiori/library.json').body, was, 'the server still has the library');
+  await syncOnce({ store: B, dav: dav() });
+  assert.equal((await B.loadLibrary()).entries.size, plan.lib.entries.size);
+});

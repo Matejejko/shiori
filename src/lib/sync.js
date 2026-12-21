@@ -164,6 +164,8 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       return { m, needPush: !remoteLib || !sameContent(m, remoteLib) };
     });
     if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null, size: bytes(remote.text), readAt: now() }); break; }
+    // nothing to create it from (a new device): one wrong 404 would put an empty library over everyone's
+    if (!remote && !plan.m.entries.size && !plan.m.tombs.size) { merged = plan.m; break; }
 
     if (remote) await snapshot(remote.text);
     const body = toDoc(plan.m, now());
