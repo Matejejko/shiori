@@ -1001,6 +1001,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.match(await app.textContent('#notices'), /Older progress came back.*Test series: now chapter 50.*was ch 2.*Set back to ch 2/);
     const box = await app.$eval('#notices', (n) => { const r = n.getBoundingClientRect(); return { right: innerWidth - r.right, top: r.top }; });
     assert.ok(box.top < 90 && box.right < 40, 'top right, below the header');
+    // a library change redraws the page, not a notice that hasn't changed (it would be read out again)
+    await app.$eval('#notices .notice', (n) => { n.dataset.was = '1'; });
+    await sw.evaluate(async (i) => { await self.shiori.handlers.edit({ id: i, patch: { score: 4 } }); }, id);
+    await app.waitForTimeout(800);
+    assert.equal(await app.$eval('#notices .notice', (n) => n.dataset.was), '1');
     await app.click('#notices .notice button:not(.x)');
     await app.waitForFunction(() => !document.querySelector('#notices .notice'));
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);

@@ -21,17 +21,22 @@ function openPage(tab) {
   api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }).then(() => window.close()); // closing first can drop the new tab
 }
 
+let shown = null; // the list on screen: every library change redraws the page, and the same notices must not be read out again
 export async function renderNotices() {
   let box = document.getElementById('notices');
-  if (!box) { box = h('div', { id: 'notices', attrs: { 'aria-live': 'polite' } }); document.body.append(box); }
+  if (!box) { box = h('div', { id: 'notices', attrs: { 'aria-live': 'polite' } }); document.body.append(box); shown = null; }
   let list = [];
   try { list = await send('notices'); } catch { /* background not reachable: nothing to show */ }
+  const key = JSON.stringify(list);
+  if (key === shown) return;
+  shown = key;
   box.replaceChildren(...list.map((n) => {
     const t = noticeText(n);
     const act = (a) => async (ev) => {
       for (const b of ev.currentTarget.closest('.notice').querySelectorAll('button')) b.disabled = true;
       await send('notice', { nid: n.nid, act: a }).catch(() => {});
       if (a === 'fix' && t.page) openPage(t.page);
+      shown = null; // its buttons are disabled: draw it again even if it is still there
       await renderNotices();
     };
     return h('div', { class: 'notice', attrs: { role: 'status' } },
