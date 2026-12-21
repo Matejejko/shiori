@@ -186,8 +186,9 @@ The [full site list](docs/how-it-works.md#sites) says what works where.
 Shiori collects nothing. It only connects to the manga sites of your series and their image servers
 (for chapters, covers and site icons), a site's own page that lists its new domains when the site stops
 answering (comix: mycomix.info), the cloud you set up, and, at most once a day, this repository's
-`sites.json`, a list of the domains manga sites have moved to. These requests carry no cookies and nothing
-from your library beyond the address being asked for; only your cloud receives your library.
+`sites.json`: the newest version of Shiori (for the update notice) and the domains manga sites have moved
+to. These requests carry no cookies and nothing from your library beyond the address being asked for;
+only your cloud receives your library.
 
 ## More
 

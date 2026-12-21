@@ -58,6 +58,7 @@ api.alarms.onAlarm.addListener((a) => {
   if (a.name === 'sync') runSync('alarm');
   else if (a.name === 'releases') {
     remindBackup().catch((e) => console.warn('[shiori backup]', e));
+    checkUpdate().catch((e) => console.warn('[shiori update]', e));
     Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
   }
   else if (a.name === 'sync-debounce') runSync('debounce');
@@ -644,19 +645,39 @@ function fetchIcons(list) {
   return iconRun;
 }
 
-// Domains you can add without a new Shiori: sites.json in Shiori's own repository, read at most daily.
-// Only candidates: a domain from it is used only after it shows your series, and you say Switch.
+// sites.json in Shiori's own repository, read at most daily: domains you can add without a new Shiori
+// (only candidates: a domain from it is used only after it shows your series, and you say Switch), and
+// the newest version of Shiori (an unpacked install never updates itself: a notice says so).
 const SITE_LIST_URL = 'https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json';
+const RELEASES_URL = 'https://github.com/Matejejko/shiori/releases'; // releases/latest skips pre-releases
+async function siteList() {
+  const { siteList: had } = await api.storage.local.get('siteList');
+  if (had && Date.now() - had.at < 86400e3) return had;
+  let l;
+  try {
+    const d = JSON.parse(await fetchText({ url: SITE_LIST_URL }));
+    l = {
+      at: Date.now(),
+      sites: d && d.sites && typeof d.sites === 'object' ? d.sites : {},
+      latest: d && typeof d.latest === 'string' && /^\d+(\.\d+){0,3}$/.test(d.latest) ? d.latest : null,
+    };
+  } catch { l = { sites: {}, latest: null, ...had, at: Date.now() - 23 * 3600e3 }; } // not reachable: keep what it said, ask again in an hour
+  await api.storage.local.set({ siteList: l });
+  return l;
+}
 async function listedHosts(siteId) {
-  let { siteList } = await api.storage.local.get('siteList');
-  if (!siteList || Date.now() - siteList.at > 86400e3) {
-    let sites = {};
-    try { const d = JSON.parse(await fetchText({ url: SITE_LIST_URL })); if (d && typeof d.sites === 'object') sites = d.sites; } catch { /* not reachable: next time */ }
-    siteList = { at: Date.now(), sites };
-    await api.storage.local.set({ siteList });
-  }
-  const v = siteList.sites[siteId];
+  const v = (await siteList()).sites[siteId];
   return Array.isArray(v) ? v.filter((h) => typeof h === 'string') : [];
+}
+const newer = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0; // dotted versions: 0.6.10 > 0.6.9
+// One notice per new version (dismissed: not again for that version).
+// shortcut: no installType check, since every install is unpacked today; once Shiori is in a store, skip this when management.getSelf() says 'normal'.
+async function checkUpdate() {
+  const { latest } = await siteList();
+  const { updateSeen } = await api.storage.local.get('updateSeen');
+  if (!latest || latest === updateSeen || !newer(latest, api.runtime.getManifest().version)) return;
+  await api.storage.local.set({ updateSeen: latest });
+  await addNotices([{ kind: 'update', version: latest }]);
 }
 
 /**
@@ -1030,7 +1051,10 @@ const handlers = {
       })),
     };
   },
-  async notices() { return (await api.storage.local.get('notices')).notices || []; },
+  async notices() {
+    const { notices = [] } = await api.storage.local.get('notices');
+    return notices.filter((n) => n.kind !== 'update' || newer(n.version, api.runtime.getManifest().version)); // not once you have it
+  },
   /** Sync settings → Status → Copy diagnostics: for a bug report, nothing from the library (lib/diagnostics.js). */
   async diagnostics() {
     const [cfg, token, sync, lib, coverKeys, { siteHealth = {}, relerr = {} }] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys(), api.storage.local.get(['siteHealth', 'relerr'])]);
@@ -1080,6 +1104,8 @@ const handlers = {
     if (n && n.kind === 'moved') { // a site that moved: Switch, or "not now" for that domain this week
       if (act === 'fix') await switchSite(n.id, n.to);
       else await updateHealth((all) => { (all[n.id] ||= {}).dismissed = { host: n.to, at: Date.now() }; });
+    } else if (n && act === 'fix' && n.kind === 'update') {
+      await api.tabs.create({ url: RELEASES_URL });
     } else if (n && act === 'fix' && (n.kind === 'restored' || n.kind === 'progress')) { // backup: the page opens Import / Export
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
@@ -1279,4 +1305,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup };
+globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup, checkUpdate, newer };

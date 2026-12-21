@@ -26,8 +26,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     headless: true,
     channel: 'chromium',
     acceptDownloads: true,
-    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers)
-    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1'],
+    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers);
+    // github.com: a tab Shiori opens there (the update notice) never leaves this machine
+    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1'],
   });
   const consoleErrors = [];
   const watch = (p, label) => {
@@ -35,6 +36,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     p.on('pageerror', (e) => consoleErrors.push(`${label}: ${e.message}`));
   };
   t.after(async () => { await ctx.close(); rmSync(profile, { recursive: true, force: true }); });
+  // Shiori's sites.json (new domains, the newest version): this checkout's own file, never the one on GitHub
+  let siteListFile = readFileSync(join(root, 'sites.json'), 'utf8');
+  await ctx.route('https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json', (r) => r.fulfill({ status: 200, contentType: 'text/plain', body: siteListFile }));
 
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent('serviceworker');
@@ -1010,6 +1014,49 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await lib.close();
     if (!pop.isClosed()) await pop.close();
     await app.bringToFront();
+  });
+
+  await t.test('a newer Shiori in sites.json: one notice; its button opens the download page; not again once dismissed or installed', async () => {
+    assert.deepEqual(await sw.evaluate(() => [['0.6.10', '0.6.9'], ['1.0.0', '0.99.9'], ['0.6.9', '0.6.10'], ['0.6.1', '0.6.1']].map(([a, b]) => self.shiori.newer(a, b))), [true, true, false, false]);
+    const mine = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')).version;
+    const own = siteListFile;
+    const notices = () => sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices);
+    const check = async (latest) => {
+      siteListFile = JSON.stringify({ ...JSON.parse(own), latest });
+      await sw.evaluate(async () => { await chrome.storage.local.remove('siteList'); await self.shiori.checkUpdate(); });
+    };
+    try {
+      for (const v of [mine, '0.0.1', '<b>9</b>', 99]) { await check(v); assert.deepEqual(await notices(), [], `latest: ${v}`); }
+      await check('99.0.0');
+      await app.waitForSelector('#notices .notice');
+      assert.match(await app.textContent('#notices'), new RegExp(`Shiori 99\\.0\\.0 is out.*You have ${mine.replace(/\./g, '\\.')}\\..*same folder.*Open the download page`));
+      await sw.evaluate(() => { self.shiori.opened = []; chrome.tabs.onCreated.addListener((tab) => self.shiori.opened.push(tab.pendingUrl || tab.url)); });
+      const [rel] = await Promise.all([ctx.waitForEvent('page'), app.click('#notices .notice button:not(.x)')]);
+      assert.deepEqual(await sw.evaluate(() => self.shiori.opened), ['https://github.com/Matejejko/shiori/releases']);
+      await rel.close();
+      await app.bringToFront();
+      assert.deepEqual(await notices(), []);
+      await check('99.0.0'); // dismissed (or opened): not again for this version
+      assert.deepEqual(await notices(), []);
+      // sites.json not reachable: what it said last is kept (no empty domain list for a day), asked again in an hour
+      await ctx.route('https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json', (r) => r.abort(), { times: 1 });
+      const kept = await sw.evaluate(async () => {
+        const { siteList: l } = await chrome.storage.local.get('siteList');
+        await chrome.storage.local.set({ siteList: { ...l, at: Date.now() - 86400e3 - 1 } });
+        await self.shiori.checkUpdate();
+        return (await chrome.storage.local.get('siteList')).siteList;
+      });
+      assert.equal(kept.latest, '99.0.0');
+      assert.ok(Array.isArray(kept.sites.comix) && kept.sites.comix.length > 0);
+      assert.ok(Math.abs(kept.at - (Date.now() - 23 * 3600e3)) < 60e3);
+      // a notice for the version you now have is not shown
+      await sw.evaluate((v) => chrome.storage.local.set({ notices: [{ kind: 'update', version: v, nid: 'u1', at: Date.now() }] }), mine);
+      assert.deepEqual(await sw.evaluate(() => self.shiori.handlers.notices()), []);
+      await sw.evaluate(() => chrome.storage.local.set({ notices: [] }));
+    } finally {
+      siteListFile = own;
+      await sw.evaluate(() => chrome.storage.local.remove('siteList'));
+    }
   });
 
   await t.test('a refused password pauses automatic sync (no knocking that gets the address locked out) until Save or Sync now', async () => {

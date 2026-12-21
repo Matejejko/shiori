@@ -79,3 +79,8 @@ test('an accent Shiori no longer offers (the old Red) shows as Shiori\'s orange 
   assert.equal(accentOf({ accent: '#7a1f33' }), '#7a1f33');
   assert.equal(accentOf({}), '');
 });
+
+test('sites.json names this version as the newest (set "latest" there when you bump manifest.json for a release)', () => {
+  const read = (f) => JSON.parse(readFileSync(join(import.meta.dirname, '..', f), 'utf8'));
+  assert.equal(read('sites.json').latest, read('manifest.json').version);
+});
