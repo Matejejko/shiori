@@ -16,6 +16,7 @@ import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
+import { diagnostics } from './lib/diagnostics.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
@@ -1015,6 +1016,12 @@ const handlers = {
     };
   },
   async notices() { return (await api.storage.local.get('notices')).notices || []; },
+  /** Sync settings → Status → Copy diagnostics: for a bug report, nothing from the library (lib/diagnostics.js). */
+  async diagnostics() {
+    const [cfg, token, sync, lib, coverKeys, { siteHealth = {}, relerr = {} }] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys(), api.storage.local.get(['siteHealth', 'relerr'])]);
+    const allSites = await api.permissions.contains({ origins: ['<all_urls>'] }).catch(() => null);
+    return diagnostics({ version: api.runtime.getManifest().version, browser: navigator.userAgent, cfg, hasToken: !!token, sync, entries: lib.entries.values(), covers: coverKeys.length, health: siteHealth, relerr, allSites });
+  },
   /** Settings → Sites: every site you have series on, with this device's view of it. */
   async sites() {
     const lib = await store.loadLibrary();

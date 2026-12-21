@@ -370,3 +370,4 @@ dialog#syncHelp[open] { display: flex; flex-direction: column; }
 .help-dl { margin: 0 0 var(--s2); }
 .help-dl dt { font-weight: 600; margin-top: var(--s2); }
 .help-dl dd { margin: 0; color: var(--ink-2); }
+.diag { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }

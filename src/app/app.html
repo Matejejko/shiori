@@ -123,6 +123,13 @@
       <div class="card stack">
         <h2>Status</h2>
         <div id="status" class="small"></div>
+        <div class="row tight">
+          <button id="copyDiag" type="button" class="ghost">Copy diagnostics</button>
+          <a class="btn ghost" href="https://github.com/Matejejko/shiori/issues/new/choose" target="_blank" rel="noopener noreferrer">Report a problem</a>
+          <span id="diagMsg" class="small" aria-live="polite"></span>
+        </div>
+        <p class="muted small">For a bug report: Shiori's version, your browser, and how sync and your sites are doing. No series names, addresses, server, username or password. You see all of it below before you paste it anywhere.</p>
+        <textarea id="diagText" class="diag" rows="12" readonly hidden aria-label="Diagnostics"></textarea>
       </div>
     </section>
 

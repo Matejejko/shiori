@@ -420,6 +420,18 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.keyboard.press('Escape');
       await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-settings.png', fullPage: true });
     }
+    // Copy diagnostics: shown before it is pasted anywhere; versions and counts, no series names
+    await app.click('#copyDiag');
+    await app.waitForSelector('#diagText:not([hidden])');
+    const diag = await app.inputValue('#diagText');
+    assert.match(diag, new RegExp(`^Shiori ${JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')).version.replace(/\./g, '\\.')}\\n`));
+    const { size, names } = await sw.evaluate(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      return { size: lib.entries.size, names: [...lib.entries.values()].map((e) => e.name).filter((n) => typeof n === 'string' && n.length > 3) };
+    });
+    assert.match(diag, new RegExp(`Library: ${size} series`));
+    assert.ok(names.length > 0);
+    for (const n of names) assert.ok(!diag.includes(n), `diagnostics name a series: ${n}`);
     await app.click('#folderTabs button[data-folder=""]');
   });
 

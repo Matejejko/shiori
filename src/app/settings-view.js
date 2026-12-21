@@ -53,6 +53,17 @@ function ensureHostPermission(url) {
   // await in the click handler (user gesture); it resolves true at once when already granted.
   try { return api.permissions.request({ origins: [new URL(url).origin + '/*'] }).catch(() => false); } catch { return Promise.resolve(false); }
 }
+// Copy diagnostics: shown in full before it goes anywhere, and copied when the browser allows it
+$('copyDiag').addEventListener('click', async () => {
+  const msg = $('diagMsg');
+  try {
+    const text = await send('diagnostics');
+    const box = $('diagText');
+    box.value = text; box.hidden = false;
+    try { await navigator.clipboard.writeText(text); msg.textContent = 'Copied. Paste it into your report.'; msg.className = 'small ok-text'; }
+    catch { box.select(); msg.textContent = 'Select the text below and copy it.'; msg.className = 'small'; }
+  } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+});
 $('syncHelpOpen').addEventListener('click', () => $('syncHelp').showModal());
 $('syncHelp').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); }); // click outside closes
 $('settings').addEventListener('submit', async (ev) => {
