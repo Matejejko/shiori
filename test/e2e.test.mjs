@@ -193,6 +193,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.match(await popup.textContent('#current'), /Arena Scans series/);
     await popup.click('#current form button[type=submit]');
     await popup.waitForFunction(() => /Pinned|Already/.test(document.querySelector('#current')?.textContent || '') || document.querySelector('#current .title')?.textContent?.includes('Portrait'));
+    await popup.waitForSelector('#current input.chap'); // the series' own view: it still says Pinned, focus on its chapter box
+    assert.match(await popup.textContent('#current'), /Pinned/);
+    assert.equal(await popup.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Chapter read');
 
     const entry = await sw.evaluate(async () => {
       const lib = await self.shiori.store.loadLibrary();

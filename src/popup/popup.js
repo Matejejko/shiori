@@ -4,6 +4,7 @@ import { folderChoices } from '../lib/labels.js';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
+let said = ''; // "Saved", "Pinned.": the popup redraws right after, so the new view shows it, with focus on its chapter box
 
 async function renderSync() {
   const st = await send('state');
@@ -22,6 +23,7 @@ function cover(e, covers, cls = 'thumb') {
 }
 
 async function renderCurrent(lib, cfg) {
+  const flash = said; said = '';
   const box = clear($('current'));
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
@@ -34,7 +36,7 @@ async function renderCurrent(lib, cfg) {
     const p = e.progress?.chap, l = e.latest?.chap;
     const chapHere = cur.match && cur.match.kind === 'chapter' ? cur.match.chap : null;
     const input = h('input', { type: 'number', step: 'any', min: 0, value: p ?? '', attrs: { 'aria-label': 'Chapter read' }, class: 'chap' });
-    const msg = h('span', { class: 'muted small' });
+    const msg = h('span', { class: 'muted small', text: flash });
     box.append(
       h('div', { class: 'row now' },
         cover(e, covers, 'cover'),
@@ -52,12 +54,13 @@ async function renderCurrent(lib, cfg) {
         if (!Number.isFinite(chap) || chap < 0) { msg.textContent = 'Enter a chapter number'; return; }
         try {
           const r = await send('setProgress', { id: e.id, chap, manual: true });
-          msg.textContent = r.ok ? 'Saved' : 'Unchanged';
+          msg.textContent = said = r.ok ? 'Saved' : 'Unchanged';
           refresh();
         } catch (err) { msg.textContent = err.message; }
       } } },
         h('label', { class: 'small', text: 'Progress' }), input, h('button', { type: 'submit', class: 'ghost', text: 'Set' }), msg),
     );
+    if (flash) input.focus();
     return;
   }
 
@@ -73,17 +76,17 @@ async function renderCurrent(lib, cfg) {
     const status = h('span', { class: 'muted small' });
     const btn = h('button', { type: 'submit', text: 'Pin series' });
     box.append(
-      h('div', { class: 'title', text: supported ? `${cur.site} series` : 'Not a known site' }),
+      h('div', { class: 'title', text: supported ? `${cur.site} series` : new URL(cur.url).hostname }),
       h('div', { class: 'muted small', text: supported
         ? (cur.match.kind === 'chapter' ? `Chapter ${fmtChap(cur.match.chap)} of “${cur.match.slug}”` : `“${cur.match.slug}”`)
-        : 'Pinning uses this page’s hostname and path (generic site).' }),
+        : 'Shiori follows this site by its addresses: pin from the series page or one of its chapters.' }),
       cur.seen ? h('div', { class: 'small read', text: `You've read up to chapter ${fmtChap(cur.seen.chap)}. Pinning starts there.` }) : '', // (native append would print null)
       h('form', { class: 'stack', on: { submit: async (ev) => {
         ev.preventDefault();
         btn.disabled = true; status.textContent = 'Pinning… (fetching cover)';
         try {
           const r = await send('pin', { tabId, name: name.value, folder: Number(folder.value) });
-          status.textContent = r.already ? 'Already pinned.' : r.cover ? 'Pinned.' : 'Pinned (no cover found).';
+          status.textContent = said = r.already ? 'Already pinned.' : r.cover ? 'Pinned.' : 'Pinned (no cover found).';
           refresh();
         } catch (err) { status.textContent = err.message; btn.disabled = false; }
       } } }, name, h('div', { class: 'row tight' }, folder, btn, status)),
