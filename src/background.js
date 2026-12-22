@@ -52,7 +52,10 @@ async function ensureAlarms() {
 api.runtime.onInstalled.addListener(() => { ensureAlarms(); updateBadge(); });
 api.runtime.onStartup.addListener(() => { ensureAlarms(); updateBadge(); scheduleSync(SYNC_DEBOUNCE_MS); });
 ensureAlarms();
-store.setSyncState({ running: false }); // a worker killed mid-sync must not leave "Syncing…" forever
+// a worker killed mid-sync must not leave "Syncing…" forever: not in storage, not on a page open meanwhile
+const wasSyncing = store.getSyncState().then((s) => s.running, () => false); // (read before the reset below)
+store.setSyncState({ running: false });
+wasSyncing.then((was) => { if (was) broadcast({ type: 'sync', running: false }); });
 
 api.alarms.onAlarm.addListener((a) => {
   if (a.name === 'sync') runSync('alarm');
