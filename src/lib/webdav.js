@@ -82,7 +82,8 @@ export class WebDav {
     }
     if (okStatuses && !okStatuses.includes(res.status)) {
       const kind = res.status === 412 ? 'conflict' : 'http';
-      throw new DavError(`The server answered HTTP ${res.status} (${method} ${path || '/'})`, res.status, kind);
+      const why = { 507: 'Your cloud is full: free some space there (nothing was lost)', 413: 'The server refuses a file this big: raise its upload limit (nginx: client_max_body_size)' }[res.status];
+      throw new DavError(why ? `${why} (HTTP ${res.status}, ${method} ${path || '/'})` : `The server answered HTTP ${res.status} (${method} ${path || '/'})`, res.status, kind);
     }
     return res;
   }

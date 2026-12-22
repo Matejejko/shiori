@@ -316,6 +316,12 @@ test('a sync with nothing changed on either side is one HEAD: covers are listed 
   assert.deepEqual(methods, ['HEAD']);
 });
 
+test('a full cloud (507) says so, and the change waits for the next sync', async () => {
+  const { store, dav } = await coverDevice((server) => async (url, opts) => (opts.method === 'PUT' ? new Response('', { status: 507 }) : server.fetch(url, opts)));
+  await assert.rejects(syncOnce({ store, dav }), /^DavError: Your cloud is full: free some space there \(nothing was lost\) \(HTTP 507, PUT Shiori\/library\.json\)$/);
+  assert.equal((await store.getSyncState()).dirty, true);
+});
+
 test('a big file gets more time than a small one: 1 s more per 20 KB, sent or expected back', async () => {
   // every answer takes 150 ms; the plain deadline is 100 ms
   const slow = (url, opts) => new Promise((resolve, reject) => {
