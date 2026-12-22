@@ -1346,6 +1346,20 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
       return true;
     }
+    // …or open the box's "Next: <series>" in that tab (from here, so the page never sees its address)
+    if (msg.type === 'openNextUp') {
+      (async () => {
+        const lib = await store.loadLibrary();
+        const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
+        if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed.');
+        const cfg = await store.getConfig();
+        const e = locate(lib, sender.tab.url).entry;
+        const next = e && cfg.boxNextUp ? nextUp(lib, cfg.releaseFolder, e.id) : null;
+        if (!next) throw new Error('Nothing new to read next.');
+        await api.tabs.update(tabId, { url: next.url });
+      })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      return true;
+    }
     if (msg.type !== 'pinFromPage' && msg.type !== 'editFromPage') return false;
     // what the box's forms send: typed by you, still checked (name, folder number, chapter)
     const folder = Number.isInteger(msg.folder) && msg.folder >= 1 && msg.folder <= 9999 ? msg.folder : undefined;

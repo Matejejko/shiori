@@ -268,6 +268,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     let caught = null;
     for (let i = 0; i < 50 && !/caught up/.test(caught || ''); i++) { caught = await box(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(caught, /Reading · caught up ✓Chapter 40.*Next: .+ →/);
+    // Next is opened by the background: the page, which sees (and can cancel) its own navigations, never sees it
+    const here = (await sw.evaluate(async (id) => chrome.tabs.get(id), tabId)).url;
+    await site.evaluate(() => navigation.addEventListener('navigate', (e) => e.preventDefault()));
+    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('nextup') }), tabId);
+    let went = here;
+    for (let i = 0; i < 50 && went === here; i++) { const tb = await sw.evaluate(async (id) => chrome.tabs.get(id), tabId); went = tb.pendingUrl || tb.url; await new Promise((r) => setTimeout(r, 100)); }
+    assert.ok(went !== here && !went.includes('e2e-pin-test'), `Next opened another series (${went})`);
     await site.close();
     await popup.close();
 

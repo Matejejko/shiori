@@ -316,10 +316,10 @@ export function renderPageIndicator(info) {
       b.title = 'You really read this chapter: save it as your progress';
       acts.append(b);
     }
-    if (nextUp) {
-      const a = link(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', nextUp.url);
-      a.title = `Next series with new chapters: ${nextUp.name}`;
-      acts.append(a);
+    if (nextUp) { // opened by the background: a link's address would tell the page where you go next
+      const b = button(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', () => ask(b, { type: 'openNextUp', url: page }, 'Opening…', 'Open failed'));
+      b.title = `Next series with new chapters: ${nextUp.name}`;
+      acts.append(b);
     }
     if (moveTo && !held) {
       // release checks only look at one folder: reading this series means you want its new chapters

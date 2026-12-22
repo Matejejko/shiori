@@ -285,7 +285,8 @@ wrong one. × makes the box small; ☰ → **Settings** turns it off.
 It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
 it or restyle its inside (it can still hide or cover the box, which sits in the page; Shiori refuses to act
 while the box is made invisible), and its actions (Pin, Edit, Save ch N, Move) only ever act on the series
-of the tab it is on, checked again in the background.
+of the tab it is on, checked again in the background. **Next: …** is opened by the background too, so the
+page never learns which series you read next.
 
 ## Appearance
 
