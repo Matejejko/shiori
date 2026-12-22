@@ -67,7 +67,10 @@ function append(el, children) {
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
 export async function send(type, payload = {}) {
-  const res = await api.runtime.sendMessage({ type, ...payload });
+  const res = await api.runtime.sendMessage({ type, ...payload }).catch((e) => {
+    // the background was stopped before it answered (Chrome: "…message channel closed…", Firefox: "…went out of scope")
+    throw /message channel closed|went out of scope/i.test(String(e && e.message)) ? new Error('Interrupted: try again.') : e;
+  });
   if (!res) throw new Error('no response from background');
   if (!res.ok) throw new Error(res.error || 'background error');
   return res.result;

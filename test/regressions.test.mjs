@@ -1202,3 +1202,11 @@ test('a cover that is not one (a key like "constructor", bad base64) shows no im
   assert.equal(coverUrl('local:1:x.webp', '%%% not base64'), null);
   assert.match(coverUrl('local:3:y.webp', btoa('abc')), /^blob:/);
 });
+
+test('a request the background could not finish (the browser stopped it) says to try again, not the browser\'s internals', async () => {
+  globalThis.chrome = { runtime: { sendMessage: async () => { throw new Error('A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'); } } };
+  try {
+    const { send } = await import('../src/ui/dom.js?interrupted'); // (its own copy: dom.js reads the browser API when it loads)
+    await assert.rejects(send('checkReleases'), /^Error: Interrupted: try again\.$/);
+  } finally { delete globalThis.chrome; }
+});
