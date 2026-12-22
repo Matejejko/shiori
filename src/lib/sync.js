@@ -244,9 +244,12 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       }
     }
     } catch (err) {
-      // the library itself synced, so a refused cover is that file, not your login
-      coverErr ||= err && err.kind === 'auth' ? new Error(`The server refused cover ${file} (HTTP ${err.status}); the rest synced.`) : err;
       log(`cover ${file} failed: ${err.message}`);
+      // a refused login (refused again and again, it gets your address locked out), "too many requests",
+      // maintenance or no answer: every other cover would fail the same way, so stop here
+      if (err.status === 401 || err.status === 429 || err.status === 503 || err.kind === 'network') { coverErr = err; break; }
+      // the library itself synced, so a refused cover (403) is that file, not your login
+      coverErr ||= err.kind === 'auth' ? new Error(`The server refused cover ${file} (HTTP ${err.status}); the rest synced.`) : err;
     }
   }
   await store.putCovers(got);

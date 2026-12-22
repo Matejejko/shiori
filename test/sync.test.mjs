@@ -270,3 +270,30 @@ test('the sync state keeps no list of the server\'s covers (nothing read it; at 
   await syncOnce({ store, dav });
   assert.equal('remoteCovers' in (await store.area.get('sync')).sync, false);
 });
+
+test('covers stop at a refused login, "too many requests", maintenance or no answer, instead of asking again for each cover', async () => {
+  for (const [status, kind] of [[401, 'auth'], [429, 'http'], [503, 'http'], [0, 'network']]) {
+    let puts = 0;
+    const { store, dav, covers } = await coverDevice((server) => async (url, opts) => {
+      if (opts.method === 'PUT' && url.includes('/covers/') && ++puts > 2) {
+        if (!status) throw new TypeError('Failed to fetch');
+        return new Response('', { status });
+      }
+      return server.fetch(url, opts);
+    });
+    assert.ok(covers > 10);
+    const err = await syncOnce({ store, dav }).then(() => null, (e) => e);
+    assert.equal(err && err.kind, kind, `${status}: a refused login stays one, so automatic sync pauses (background.js)`);
+    assert.equal(puts, 3, `${status}: no cover after the first one refused`);
+  }
+  // one cover refused (403): that file only; the others go up, and sync does not pause
+  let puts = 0;
+  const { store, dav, covers } = await coverDevice((server) => async (url, opts) => {
+    if (opts.method === 'PUT' && url.includes('/covers/') && ++puts === 3) return new Response('', { status: 403 });
+    return server.fetch(url, opts);
+  });
+  const err = await syncOnce({ store, dav }).then(() => null, (e) => e);
+  assert.match(err.message, /^The server refused cover .+ \(HTTP 403\); the rest synced\.$/);
+  assert.notEqual(err.kind, 'auth');
+  assert.equal(puts, covers);
+});

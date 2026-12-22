@@ -141,7 +141,9 @@ than assumed here — tell me.
 - **409 for a stale `If-Match` (ownCloud Infinite Scale 7)** instead of 412: treated as a conflict when the
   upload carried `If-Match` (without it, 409 still means the folder is missing).
 - **Lockout after failed logins (Nextcloud).** After a refused password (401/403) automatic sync pauses until
-  you *Save* or press *Sync now*; otherwise every chapter you read would be one more failed login.
+  you *Save* or press *Sync now*; otherwise every chapter you read would be one more failed login. A 401 while
+  covers go up or down stops the covers there and pauses sync too. "Too many requests" (429), maintenance
+  (503) or no answer stop the covers until the next sync; a single cover refused (403) is skipped.
 
 
 OpenCloud 9.2 **ignores `If-None-Match: *`** on PUT (it overwrites with 204 instead of 412). Shiori
