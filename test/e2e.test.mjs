@@ -547,6 +547,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(!doc.text.includes(env.token));
     const stored = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get('cfg')));
     assert.ok(!stored.includes(env.token));
+    // the later steps run without sync, as they do when no server is configured (the backup reminder needs that)
+    await sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: '', user: '' }, token: null }));
     await dav.delete('Shiori').catch(() => {});
   });
 
