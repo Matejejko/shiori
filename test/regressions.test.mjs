@@ -65,7 +65,8 @@ test('replace after pulling the server deletes series that only another device h
 test('replace with a reordered export (and fewer covers) survives sync byte-identically', async () => {
   const dav = server();
   const a = new Store(new MemoryArea()), b = new Store(new MemoryArea());
-  await importInto(a, fixture, 'replace', 1000);
+  const t0 = Date.now(); // (an import caps the file's times at its own: they are the past here)
+  await importInto(a, fixture, 'replace', t0);
   await syncOnce({ store: a, dav: dav() });
   // newer export: reversed order, one orphan cover added
   const d = JSON.parse(fixture);
@@ -75,7 +76,7 @@ test('replace with a reordered export (and fewer covers) survives sync byte-iden
   const orphan = Object.keys(d.imgs)[0];
   d.imgs = imgs;
   const text = JSON.stringify(d);
-  await importInto(a, text, 'replace', 2000);
+  await importInto(a, text, 'replace', t0 + 1000);
   assert.equal(await storeContent(a), mangapinContent(text));
   await syncOnce({ store: a, dav: dav() });
   await syncOnce({ store: b, dav: dav() });
@@ -1165,6 +1166,33 @@ test('a shared backup can\'t move a site to a look-alike domain, nor date its ch
   nato.sites = { manganato: { host: 'www.natomanga.com', ts: now - 5 } };
   for (const mode of ['merge', 'replace']) {
     assert.deepEqual(planImport(emptyLibrary(), new Set(), exportBackup(nato, () => undefined, now), mode, now).lib.sites.manganato, { host: 'www.natomanga.com', ts: now - 5 }, mode);
+  }
+});
+
+test('a shared backup can\'t fix a series\' progress or folder for good: what you do after the import wins', async () => {
+  const { exportBackup, mergeLibraries } = { ...(await import('../src/lib/library.js')), ...(await import('../src/lib/merge.js')) };
+  const now = Date.UTC(2026, 11, 21, 12), future = 9e15;
+  const mine = emptyLibrary();
+  addEntry(mine, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  setProgress(mine, 'Xxxxxxxxx1', 50, { manual: true, now: now - 9e6 });
+  const theirs = emptyLibrary(); // the same series under a smaller id: it folds into yours
+  addEntry(theirs, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 3, tags: [], id: 'AAAAAAAAAA' }, now - 9e6);
+  theirs.entries.set('AAAAAAAAAA', { ...theirs.entries.get('AAAAAAAAAA'), progress: { chap: 3, ts: future } });
+  theirs.meta.set('AAAAAAAAAA', { r: future, pm: future, f: { folder: future }, pf: [{ chap: 2, ts: future }] });
+  theirs.tombs.set('Ggggggggg1', future);
+  const backup = exportBackup(theirs, () => undefined, now);
+  for (const mode of ['merge', 'replace']) {
+    const lib = planImport(mine, new Set(), backup, mode, now).lib;
+    const [id] = lib.entries.keys();
+    // after the import: you read on, correct the chapter and move the series back
+    const later = { now: now + 1000 };
+    setProgress(lib, id, 60, { manual: true, ...later });
+    editEntry(lib, id, { folder: 1 }, later.now);
+    // a sync with a device that still has the imported copy: yours stays
+    const synced = mergeLibraries(lib, planImport(emptyLibrary(), new Set(), backup, 'replace', now).lib);
+    const e = synced.entries.get(id);
+    assert.deepEqual([e.progress.chap, e.folder], [60, 1], mode);
+    assert.ok(!(synced.tombs.get('Ggggggggg1') > now), mode);
   }
 });
 

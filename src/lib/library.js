@@ -77,6 +77,7 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   const { lib: file, covers: fileCovers } = read;
   // a file's choices can't outrank yours for good (times capped at now), and a site is only ever put on
   // one of its built-in domains: a shared backup could send a site's series, and their checks, to a look-alike
+  const capT = (t) => (typeof t === 'number' && t > now ? now : t);
   const cap = (v) => (v && typeof v === 'object' && typeof v.ts === 'number' && v.ts > now ? { ...v, ts: now } : v);
   const capAll = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).map(([k, v]) => [k, cap(v)]));
   const bare = (h) => h.toLowerCase().replace(/^www\./, '');
@@ -85,6 +86,20 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   file.sites = Object.fromEntries(Object.entries(capAll(file.sites)).filter(([id, v]) => own(id, v && v.host)));
   file.seen = capAll(file.seen);
   file.labels = { ...file.labels, folder: capAll(file.labels && file.labels.folder) };
+  for (const [id, e] of file.entries) {
+    let x = capT(e.ts) === e.ts ? e : withField(e, 'ts', now);
+    for (const k of ['progress', 'latest', 'next']) { const v = cap(x[k]); if (v !== x[k]) x = withField(x, k, v); }
+    file.entries.set(id, x);
+  }
+  for (const [id, m] of file.meta) { // edit, correction and restore times, older names (b, pe) too
+    if (!m || typeof m !== 'object') continue;
+    const c = { ...m };
+    for (const k of ['r', 'b', 'pm', 'pe', 'rs']) if (k in c) c[k] = capT(c[k]);
+    if (c.f && typeof c.f === 'object') c.f = Object.fromEntries(Object.entries(c.f).map(([k, t]) => [k, capT(t)]));
+    if (Array.isArray(c.pf)) c.pf = c.pf.map(cap);
+    file.meta.set(id, c);
+  }
+  for (const [id, t] of file.tombs) file.tombs.set(id, capT(t));
   const summary = {
     mode,
     kind: read.kind,
