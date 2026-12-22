@@ -31,7 +31,10 @@ export async function makeCover(blob, width = COVER_WIDTH) {
 // Cover URLs come from pages and synced data: never let one reach this machine or the home network.
 // shortcut: a public DNS name that resolves to a private address still passes (no DNS API in extensions), and a
 // redirect there is followed before res.url shows it (fetch can't stop at a hop; a declarativeNetRequest rule could)
-const PRIVATE_HOST = /^(localhost|0\.\d+\.\d+\.\d+|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|\[.*\]|[^.]+|fritz\.box|.*\.(local|lan|internal|home\.arpa|localhost))\.?$/i; // [^.]+: one-label names resolve on the LAN; fritz.box: AVM home routers
+const PRIVATE_HOST = /^(localhost|0\.\d+\.\d+\.\d+|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|\[.*\]|[^.]+|(.*\.)?fritz\.box|myfritz\.box|.*\.(local|lan|internal|intranet|private|corp|home|ip|localdomain[46]?|home\.arpa|localhost))\.?$/i;
+// [^.]+: one-label names resolve on the LAN; fritz.box: AVM home routers (and every device behind one), .box itself
+// is public; the other endings are no public TLD (RFC 6762 appendix G; localhost.localdomain is in Fedora's hosts
+// file, speedport.ip is Telekom's router)
 
 /** A URL on this machine or the home network (unparsable counts as private). */
 export function privateUrl(url) {

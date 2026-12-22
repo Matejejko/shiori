@@ -1234,3 +1234,15 @@ test('the reading box names only generic fonts: a page\'s own fonts apply in it,
     for (const f of families) assert.ok(GENERIC.has(f), `the box names the font ${f}`);
   }
 });
+
+test('the home-network names routers and hosts files use are local too (a crafted import can\'t send checks to them)', async () => {
+  const { privateUrl } = await import('../src/lib/cover.js');
+  const { canCheck } = await import('../src/lib/releases.js');
+  for (const h of ['localhost.localdomain', 'localhost4.localdomain4', 'pc.localdomain', 'router.home', 'bthub.home', 'speedport.ip',
+    'wiki.intranet', 'files.corp', 'nas.private', 'myfritz.box', 'nas.fritz.box', 'fritz.box']) {
+    assert.equal(privateUrl(`http://${h}:8080/manga/x/`), true, h);
+    assert.equal(canCheck({ siteId: h, slug: '/manga/x', url: `http://${h}:8080/manga/x/`, folder: 1 }), false, h);
+  }
+  // .box, .homes and .co are public: sites there are still checked
+  for (const h of ['manga.box', 'reader.homes', 'scans.co']) assert.equal(privateUrl(`https://${h}/x`), false, h);
+});
