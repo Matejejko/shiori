@@ -611,11 +611,10 @@ function runReleaseChecks({ ids = null, force = false }) {
       // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
       if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
+      relchk[e.id] = Date.now(); // and again after: the check confirms the newest chapter it found ("caught up")
       const errs = (await api.storage.local.get('relerr')).relerr || {};
-      if (r.error || errs[e.id]) { // persisted per entry: a killed worker resumes next tick
-        if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
-        await api.storage.local.set({ relerr: errs });
-      }
+      if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
+      await api.storage.local.set({ relchk, relerr: errs }); // persisted per entry: a killed worker resumes next tick
       broadcast({ type: 'releases', done: results.length, total: due.length });
     }
     // how each site did (this device), and where a site that seems gone went

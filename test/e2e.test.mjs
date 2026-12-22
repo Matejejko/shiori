@@ -257,7 +257,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
     assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
     // the newest chapter, read: caught up (once a release check confirmed the newest chapter), and at
-    // the end of the page the box offers the next series
+    // the end of the page the box offers the next series (a check that finds the chapter: the last step)
     await sw.evaluate(async (id) => { // (the test's own release check could not reach the fake site: its error goes too)
       const { relchk = {}, relerr = {} } = await chrome.storage.local.get(['relchk', 'relerr']);
       relchk[id] = Date.now(); delete relerr[id];
@@ -1281,6 +1281,33 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(r.entries > 0);
     assert.equal(r.plans[0], r.plans[1], 'a backup sent in parts plans the same import as one sent whole');
     assert.deepEqual(r.errs, ['The file did not arrive whole: try again.', 'The file did not arrive whole: try again.']);
+  });
+
+  await t.test('the release check that finds the newest chapter confirms it: read it and the box says caught up', async () => {
+    const list = '<!doctype html><title>Caught Up Series</title><h1>Caught Up Series</h1>' + [5, 4, 3, 2, 1].map((n) => `<a href="/e2e-caught-chapter-${n}/">Chapter ${n}</a>`).join('');
+    await ctx.route('https://arenascan.com/manga/e2e-caught/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: list }));
+    const { boxMode } = await sw.evaluate(() => self.shiori.store.getConfig());
+    await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxMode: 'full' } }));
+    const pg = await ctx.newPage();
+    await pg.goto('https://arenascan.com/manga/e2e-caught/');
+    const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://arenascan.com/manga/e2e-caught/' }))[0].id);
+    const { id: cid } = await sw.evaluate((t) => self.shiori.handlers.pin({ tabId: t }), tabId); // its first check runs now
+    let e = null;
+    for (let i = 0; i < 100 && e?.latest?.chap !== 5; i++) { e = await sw.evaluate((x) => self.shiori.store.getEntry(x), cid); await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(e.latest.chap, 5);
+    await pg.bringToFront();
+    await pg.goto('https://arenascan.com/e2e-caught-chapter-5/');
+    let text = null;
+    for (let i = 0; i < 150 && !/caught up/.test(text || ''); i++) {
+      text = await sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => {
+        const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+      } }))[0].result, tabId);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.match(text, /caught up ✓Chapter 5/);
+    await pg.close();
+    await ctx.unroute('https://arenascan.com/manga/e2e-caught/');
+    await sw.evaluate((m) => self.shiori.handlers.savePrefs({ prefs: { boxMode: m || 'compact' } }), boxMode);
   });
 
   await t.test('no console errors on extension pages', () => {
