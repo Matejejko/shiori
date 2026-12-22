@@ -52,8 +52,11 @@ const json = (text) => { try { return JSON.parse(text); } catch { return null; }
 // Comix: the series page embeds its data (incl. the poster) as JSON; the "detail" query is this
 // series (the others are recommendations).
 function comixPoster(html) {
-  const m = /<script[^<>]*id="initial-data"[^<>]*>([\s\S]*?)<\/script>/.exec(html);
-  const d = m && json(m[1]);
+  html = String(html);
+  // the end found once (a lazy match up to it rescans the rest of the page for every unclosed opening)
+  const m = /<script[^<>]*id="initial-data"[^<>]*>/.exec(html);
+  const end = m ? html.indexOf('</script>', m.index + m[0].length) : -1;
+  const d = end >= 0 && json(html.slice(m.index + m[0].length, end));
   for (const [k, q] of Object.entries(d?.queries || {})) if (k.includes('"detail"')) return q?.poster?.large || q?.poster?.medium || null;
   return null;
 }
@@ -319,7 +322,7 @@ export const SITES = {
         const t = String(text), links = [...t.matchAll(/href="[^"]*\/chapters\/([0-9A-Z]{26})"/g)];
         const chapters = [];
         links.forEach((m, i) => {
-          const n = new RegExp(CHAP_TEXT, 'i').exec(t.slice(m.index, links[i + 1]?.index ?? m.index + 4000).replace(/<[^>]+>/g, ' '));
+          const n = new RegExp(CHAP_TEXT, 'i').exec(t.slice(m.index, links[i + 1]?.index ?? m.index + 4000).replace(/<[^<>]+>/g, ' '));
           if (n) chapters.push({ chap: Number(n[1]), id: m[1], slug: m[1] });
         });
         return { chapters, complete: true };
