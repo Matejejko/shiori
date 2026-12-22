@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce, fromDoc } from '../src/lib/sync.js';
-import { planImport, editEntry, setProgress, deleteEntry } from '../src/lib/library.js';
+import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry } from '../src/lib/library.js';
 import { libraryFingerprint } from '../src/lib/merge.js';
 import { fakeDav } from './fakedav.mjs';
 import { exportFixtures, davEnv, storeContent, mangapinContent } from './helpers.mjs';
@@ -356,4 +356,44 @@ test('a cover pass the worker never finishes is done again by the next sync, eve
   methods.length = 0;
   await syncOnce({ store, dav });
   assert.ok(methods.includes('PROPFIND'), `the covers are listed again: ${methods.join()}`);
+});
+
+// a link of `rate` bytes per ms, both ways: an answer is held back by its size (and cut off by the deadline)
+const slowLink = (server, rate) => async (url, opts) => {
+  const res = await server.fetch(url, opts);
+  const body = res.status === 204 || opts.method === 'HEAD' ? null : new Uint8Array(await res.arrayBuffer());
+  const sent = typeof opts.body === 'string' ? Buffer.byteLength(opts.body) : opts.body?.byteLength || 0;
+  await new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, 5 + (sent + (body?.length || 0)) / rate);
+    opts.signal?.addEventListener('abort', () => { clearTimeout(t); reject(opts.signal.reason); });
+  });
+  return new Response(body, { status: res.status, headers: res.headers });
+};
+const series = (n, from) => {
+  const l = emptyLibrary();
+  for (let i = from; i < from + n; i++) addEntry(l, { siteId: 'asura', slug: `series-${i}-abcdef`, name: `Series ${i}`, folder: 1, tags: ['Action'], id: `S${String(i).padStart(9, '0')}` }, Date.now() - 1e6);
+  return l;
+};
+
+test('a library.json the other device made much bigger still gets the time it needs: from HEAD\'s size, else after one timeout', async () => {
+  // the plain deadline is 200 ms here (30 s for real); the link carries 40 bytes per ms
+  const server = fakeDav();
+  const dav = (fetch) => new WebDav({ url: server.root, user: server.user, token: server.token, fetch, timeoutMs: 200 });
+  const fast = dav(server.fetch), slow = dav(slowLink(server, 40));
+  const idle = new Store(new MemoryArea()), busy = new Store(new MemoryArea()), other = new Store(new MemoryArea());
+  await other.saveLibrary(series(5, 0));
+  await syncOnce({ store: other, dav: fast });
+  for (const s of [idle, busy]) await syncOnce({ store: s, dav: fast }); // both know a small file (1 KB: 250 ms)
+  await other.saveLibrary(series(400, 100));
+  await syncOnce({ store: other, dav: fast }); // the other PC imports: ~60 KB, 1.5 s on this link
+  // nothing changed here: the no-op check's HEAD says how big the file is now
+  await syncOnce({ store: idle, dav: slow });
+  assert.equal((await idle.loadLibrary()).entries.size, 405);
+  // a change here (no HEAD first): one timeout, then the next try allows 5 MB
+  const lib = await busy.loadLibrary();
+  setProgress(lib, 'S000000000', 3);
+  await busy.saveLibrary(lib);
+  await assert.rejects(syncOnce({ store: busy, dav: slow }), /timed out \(GET Shiori\/library\.json\)/);
+  await syncOnce({ store: busy, dav: slow });
+  assert.equal((await busy.loadLibrary()).entries.size, 405);
 });

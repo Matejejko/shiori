@@ -142,12 +142,12 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     await store.setSyncState({ dirsOk: true });
   }
 
-  let merged, unchanged = false;
+  let merged, unchanged = false, head = null;
   // Cheap no-op check: nothing changed locally and the server still has what we last saw. The ETag
   // alone is not enough: Nextcloud (35, verified) can keep it for a different file written in the same
   // second, so the size must match too, and a full read happens at least hourly whatever HEAD says.
   if (!state.dirty && state.etag && now() - (state.readAt || 0) < FULL_READ_MS) {
-    const head = await dav.head(DOC);
+    head = await dav.head(DOC);
     if (head && head.etag === state.etag && (!head.size || !state.size || head.size === state.size)) { merged = await store.loadLibrary(); unchanged = true; }
   }
   while (!merged) {
@@ -155,9 +155,12 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     if (stats.attempts > 6) throw new DavError('gave up after repeated 412 conflicts', 412, 'conflict');
     let remote;
     try {
-      remote = await dav.getText(DOC, { size: state.size || 5e6 }); // (a new device doesn't know it yet: up to 5 MB)
+      // its time grows with its size: as HEAD just said or as last read here (a new device doesn't know it: up to 5 MB)
+      remote = await dav.getText(DOC, { size: Math.max(head?.size || 0, state.size || 0) || 5e6 });
     } catch (err) {
       if (err.status === 409) await store.setSyncState({ dirsOk: false });
+      // timed out: the file may have grown on another device since this one last read it; the next try allows 5 MB
+      if (err.kind === 'network' && state.size) await store.setSyncState({ size: 0 });
       throw err;
     }
     checkClock(remote || { date: dav.lastDate }, now());
