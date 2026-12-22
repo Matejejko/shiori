@@ -188,7 +188,7 @@ function scenarios(label, makeDav) {
     await dav.mkcol(d3 + '/covers');
     await dav.put(`${d3}/library.json`, '{"something":"else"}', { contentType: 'application/json' });
     const S = new Store(new MemoryArea());
-    await assert.rejects(syncOnce({ store: S, dav, dir: d3 }), /not a Shiori library/);
+    await assert.rejects(syncOnce({ store: S, dav, dir: d3 }), /not a Shiori library.*Delete it on your server/); // and what to do
     assert.equal((await dav.getText(`${d3}/library.json`)).text, '{"something":"else"}');
   });
 

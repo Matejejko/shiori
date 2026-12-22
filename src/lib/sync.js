@@ -47,17 +47,18 @@ export function docOf(lib, now = Date.now()) {
   };
 }
 export const toDoc = (lib, now) => JSON.stringify(docOf(lib, now));
+const FIX_DOC = ' Delete it on your server and the next sync writes it again from this device (the backups folder next to it keeps its last good copies).';
 
 export function fromDoc(text) {
   let d;
-  try { d = JSON.parse(text); } catch { throw new DavError('library.json on the server is not valid JSON — refusing to overwrite it', 0, 'format'); }
+  try { d = JSON.parse(text); } catch { throw new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'); }
   return libFromDoc(d, 'library.json on the server');
 }
 
 /** Parsed library.json (or the library inside a backup) -> library. */
 export function libFromDoc(d, what = 'library') {
   if (!d || d.format !== FORMAT || !Array.isArray(d.entries)) {
-    throw new DavError(`${what} is not a Shiori library — refusing to overwrite it`, 0, 'format');
+    throw new DavError(`${what} is not a Shiori library, so Shiori won't overwrite it.${what === 'library.json on the server' ? FIX_DOC : ''}`, 0, 'format');
   }
   if (!(typeof d.version === 'number' && d.version <= LIB_VERSION)) {
     throw new DavError(`${what} was written by a newer Shiori (format ${d.version}). Update Shiori on this device; until then it does not sync, so it can't damage the newer data.`, 0, 'format');
