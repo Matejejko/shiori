@@ -388,11 +388,11 @@ export function isUnread(e) {
 /**
  * What a sync or import changed that you may not expect, for a notice that stays until you act:
  * a series you deleted that came back (a backup restored on another device), and, when asked
- * (`progress`: an import), progress that came back from a copy older than the series' pin (you
- * re-pinned it; an old export still had the old chapter). Normal reading on another device is
- * neither: a sync doesn't ask, because there an "older" chapter is that reading (both PCs pinned the
- * series before they synced: the copies fold into the later pin's time), and a fold doesn't keep which
- * copy a chapter came from, so a deleted copy's can't be told from it.
+ * (`progress`: a Replace import), progress that came back from a copy older than the series' pin (you
+ * re-pinned it; an old backup still had the old chapter). Normal reading on another device is
+ * neither: a sync or a merge import doesn't ask, because there an "older" chapter is that reading (both
+ * pinned the series before: the copies fold into the later pin's time). A merge keeps a deleted copy
+ * deleted, and a fold doesn't keep which copy a chapter came from, so a sync can't tell one either.
  * @returns {{kind:'restored'|'progress', id:string, name:string, from?:number|null, to?:number}[]}
  */
 export function surprises(before, after, { restored = true, progress = false } = {}) {

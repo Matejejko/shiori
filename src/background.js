@@ -1251,8 +1251,9 @@ const handlers = {
         const before = await store.loadLibrary(); // planImport may share objects with `lib`
         await store.putCovers(plan.covers);
         await store.saveLibrary(plan.lib);
-        // restores are in the dry run you just confirmed; old progress from the file is not
-        await addNotices(surprises(before, plan.lib, { restored: false, progress: true })).catch(() => {});
+        // restores are in the dry run you just confirmed. Old progress from the file only for Replace: a merge
+        // keeps a series you deleted deleted, so there an "older" chapter is the other browser's reading
+        await addNotices(surprises(before, plan.lib, { restored: false, progress: mode === 'replace' })).catch(() => {});
       }
       if (apply) setTimeout(adopt, 0); // after this lock
       return { summary: plan.summary, applied: !!apply };

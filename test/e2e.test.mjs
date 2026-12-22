@@ -12,7 +12,7 @@ import { exportFixtures, davEnv, loadPlaywright, backupContent, mangapinContent 
 import { WebDav } from '../src/lib/webdav.js';
 import { fromDoc, syncOnce } from '../src/lib/sync.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
-import { planImport } from '../src/lib/library.js';
+import { planImport, emptyLibrary, addEntry, setProgress, exportBackup } from '../src/lib/library.js';
 import { fakeDav } from './fakedav.mjs';
 import { parseExport } from '../src/lib/mangapin.js';
 import { SITES } from '../src/lib/sites.js';
@@ -1465,6 +1465,32 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(r.entries > 0);
     assert.equal(r.plans[0], r.plans[1], 'a backup sent in parts plans the same import as one sent whole');
     assert.deepEqual(r.errs, ['The file did not arrive whole: try again.', 'The file did not arrive whole: try again.']);
+  });
+
+  await t.test('importing the other browser\'s backup: its reading is no "Older progress came back" notice (only Replace raises it)', async () => {
+    // Export / Import between two browsers, no sync: that one read the series to ch 10, this one pinned it later on ch 3
+    const now = Date.now();
+    const other = emptyLibrary();
+    addEntry(other, { siteId: 'arena', slug: 'e2e-two-browsers', name: 'Two browsers', cLang: 'en', folder: 1, tags: [], ts: now - 7200e3, createTs: now - 7200e3, id: 'E2eTwoBr00' }, now - 7200e3);
+    setProgress(other, 'E2eTwoBr00', 10, { now: now - 3600e3 });
+    const r = await sw.evaluate(async ({ text, now }) => {
+      const { store, handlers } = self.shiori;
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary(), base = lib.entries.get(lib.order[0]);
+        lib.entries.set('E2eTwoBr01', { ...base, id: 'E2eTwoBr01', siteId: 'arena', slug: 'e2e-two-browsers', url: undefined, name: 'Two browsers', img: undefined, progress: { chap: 3, ts: now }, createTs: now, ts: now });
+        lib.order.push('E2eTwoBr01');
+        await store.saveLibrary(lib);
+      });
+      const kept = (await chrome.storage.local.get('notices')).notices || [];
+      await handlers.importFile({ text, mode: 'merge', source: 'shiori', apply: true });
+      const e = [...(await store.loadLibrary()).entries.values()].find((x) => x.slug === 'e2e-two-browsers');
+      const added = ((await chrome.storage.local.get('notices')).notices || []).filter((n) => !kept.some((k) => k.nid === n.nid));
+      await handlers.remove({ id: e.id }).catch(() => {});
+      await chrome.storage.local.set({ notices: kept });
+      return { chap: e.progress?.chap, added };
+    }, { text: exportBackup(other, () => undefined, now - 3600e3), now });
+    assert.equal(r.chap, 10, 'the other browser\'s reading is kept');
+    assert.deepEqual(r.added, [], 'was: "Older progress came back … (was ch 3)", whose Set back rolled that reading back on both browsers');
   });
 
   await t.test('the release check that finds the newest chapter confirms it: read it and the box says caught up', async () => {
