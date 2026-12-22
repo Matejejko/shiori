@@ -1160,6 +1160,12 @@ test('a shared backup can\'t move a site to a look-alike domain, nor date its ch
     assert.equal(got.seen['asura|other'].ts, now, mode);
     assert.equal(got.labels.folder[1].ts, now, mode);
   }
+  // a MangaNato domain (all of them start with www.) is one of its own
+  const nato = emptyLibrary();
+  nato.sites = { manganato: { host: 'www.natomanga.com', ts: now - 5 } };
+  for (const mode of ['merge', 'replace']) {
+    assert.deepEqual(planImport(emptyLibrary(), new Set(), exportBackup(nato, () => undefined, now), mode, now).lib.sites.manganato, { host: 'www.natomanga.com', ts: now - 5 }, mode);
+  }
 });
 
 test('a cover that is not one (a key like "constructor", bad base64) shows no image instead of breaking the page', async () => {
