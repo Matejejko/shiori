@@ -33,7 +33,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
     // resolves names itself, it does load the page)
     // e2e-drop/e2e-big.example: a site on this machine that cuts its pages off or sends too much
-    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1'],
+    // everything else: nowhere (no proxy either), but this machine and the WebDAV server of the sync tests. The
+    // extension checks series and finds covers by itself: run with a real export, it would ask the real sites
+    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--no-proxy-server',
+      `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
   });
   const consoleErrors = [];
   const watch = (p, label) => {
@@ -58,6 +61,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(info.manifestErrors.map((e) => e.message), []);
     assert.deepEqual(info.runtimeErrors.map((e) => e.message), []);
     assert.deepEqual(info.installWarnings, []);
+    // the test browser reaches no real site (see the launch rules)
+    assert.equal(await sw.evaluate(() => fetch('https://comix.to/', { cache: 'no-store' }).then((r) => `HTTP ${r.status}`, (e) => e.name)), 'TypeError');
     assert.equal(info.state, 'ENABLED');
   });
 
