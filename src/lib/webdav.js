@@ -47,12 +47,14 @@ export class WebDav {
 
   url(path) { return this.root + encodePath(path.replace(/^\/+/, '')); }
 
-  async request(method, path, { headers = {}, body, okStatuses } = {}) {
+  async request(method, path, { headers = {}, body, okStatuses, size = 0 } = {}) {
     // one deadline for the whole exchange, body included: a connection that stalls mid-download
-    // must not keep the sync waiting forever
+    // must not keep the sync waiting forever. A big file gets 1 s more per 20 KB, sent or expected back
+    // (`size`): a 2.6 MB library.json still goes through a 0.2 Mbit/s link
+    const ms = this.timeoutMs + Math.ceil(Math.max(size, typeof body === 'string' ? new Blob([body]).size : body?.byteLength || 0) / 20);
     let res;
     for (let i = 0; ; i++) {
-      const signal = AbortSignal.timeout(this.timeoutMs);
+      const signal = AbortSignal.timeout(ms);
       try {
         res = await this.fetch(this.url(path), {
           method,
@@ -86,8 +88,8 @@ export class WebDav {
   }
 
   /** @returns {Promise<{text:string, etag:string|null}|null>} null if missing */
-  async getText(path) {
-    const res = await this.request('GET', path, { okStatuses: [200, 404] });
+  async getText(path, { size } = {}) {
+    const res = await this.request('GET', path, { okStatuses: [200, 404], size });
     if (res.status === 404) return null;
     return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: etagOf(res), date: res.headers.get('date') };
   }

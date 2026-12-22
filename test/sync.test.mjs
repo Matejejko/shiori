@@ -297,3 +297,16 @@ test('covers stop at a refused login, "too many requests", maintenance or no ans
   assert.notEqual(err.kind, 'auth');
   assert.equal(puts, covers);
 });
+
+test('a big file gets more time than a small one: 1 s more per 20 KB, sent or expected back', async () => {
+  // every answer takes 150 ms; the plain deadline is 100 ms
+  const slow = (url, opts) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => resolve(new Response(opts.method === 'GET' ? 'x' : '', { status: opts.method === 'GET' ? 200 : 201 })), 150);
+    opts.signal.addEventListener('abort', () => { clearTimeout(t); reject(opts.signal.reason); });
+  });
+  const dav = new WebDav({ url: 'https://dav.test/', user: 'u', token: 't', fetch: slow, timeoutMs: 100 });
+  await assert.rejects(dav.put('small', 'x'), /^DavError: The server timed out \(PUT small\)$/);
+  await dav.put('big', 'é'.repeat(2000)); // 4,000 bytes: 100 ms + 4000 / 20 = 300 ms
+  await assert.rejects(dav.getText('small'), /timed out/);
+  assert.equal((await dav.getText('big', { size: 4000 })).text, 'x');
+});

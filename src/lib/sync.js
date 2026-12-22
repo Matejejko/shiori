@@ -155,7 +155,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     if (stats.attempts > 6) throw new DavError('gave up after repeated 412 conflicts', 412, 'conflict');
     let remote;
     try {
-      remote = await dav.getText(DOC);
+      remote = await dav.getText(DOC, { size: state.size || 5e6 }); // (a new device doesn't know it yet: up to 5 MB)
     } catch (err) {
       if (err.status === 409) await store.setSyncState({ dirsOk: false });
       throw err;
@@ -196,7 +196,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       // creating library.json at the same moment would clobber each other. Read it back; if
       // it is not what we wrote, go round again and merge with the winner via If-Match.
       // (Any remaining overwrite is healed on the next sync: local data is never discarded.)
-      const check = await dav.getText(DOC);
+      const check = await dav.getText(DOC, { size: bytes(body) });
       if (!check || check.text !== body) { stats.conflicts++; log('first write was overwritten by another device, re-merging'); continue; }
       res.etag = check.etag;
     }
