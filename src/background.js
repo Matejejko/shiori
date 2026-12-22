@@ -1251,6 +1251,8 @@ const handlers = {
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
     await store.setSyncState({ dirsOk: false, etag: null, authPaused: false });
+    updateBadge(); // it counts the release-check folder
+    refreshBoxes(); // and the boxes offer to move a series there
     return { cfg: next };
   },
   async testConnection({ cfg, token }) {

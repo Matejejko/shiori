@@ -456,7 +456,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#folderTabs button[data-folder=""]');
   });
 
-  await t.test('Sync settings without a server: release checks and their folder save', async () => {
+  await t.test('Sync settings without a server: release checks and their folder save, and the badge counts the new folder', async () => {
+    const unreadIn = (folder) => sw.evaluate(async (f) => [...(await self.shiori.store.loadLibrary()).entries.values()]
+      .filter((e) => e.folder === f && e.latest?.chap > e.progress?.chap).length, folder);
+    const [n1, n2] = [await unreadIn(1), await unreadIn(2)];
+    assert.notEqual(n1, n2, 'the test needs folders whose counts differ');
     const save = async (checks, folder) => {
       await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
       assert.equal(await app.inputValue('#settings [name=davUrl]'), '');
@@ -467,8 +471,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       const cfg = await sw.evaluate(() => self.shiori.store.getConfig());
       assert.deepEqual([cfg.releaseChecks, cfg.releaseFolder], [checks, folder]);
     };
+    const badgeIs = async (n) => {
+      let b;
+      for (let i = 0; i < 50 && b !== (n ? String(n) : ''); i++) { b = await sw.evaluate(() => chrome.action.getBadgeText({})); await new Promise((r) => setTimeout(r, 100)); }
+      assert.equal(b, n ? String(n) : '');
+    };
     await save(false, 2);
+    await badgeIs(n2);
     await save(true, 1);
+    await badgeIs(n1);
     await app.click('#folderTabs button[data-folder=""]');
   });
 
