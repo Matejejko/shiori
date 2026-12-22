@@ -523,6 +523,18 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await save(true, 1);
     await badgeIs(n1);
     await app.click('#folderTabs button[data-folder=""]');
+    // the popup lists them before their covers come (at 2,000 unread, waiting for all the covers took seconds)
+    await sw.evaluate(() => { self.shiori.realCovers = self.shiori.handlers.covers; self.shiori.handlers.covers = async (m) => { await new Promise((r) => setTimeout(r, 5000)); return self.shiori.realCovers(m); }; });
+    const pop = await ctx.newPage();
+    try {
+      await pop.goto(`${base}/src/popup/popup.html`);
+      await pop.waitForFunction((n) => document.querySelectorAll('#unread li .title').length === n, n1, { timeout: 4000 });
+      assert.equal(await pop.$$eval('#unread img.thumb', (l) => l.length), 0);
+      await pop.waitForFunction(() => document.querySelectorAll('#unread img.thumb').length > 0, null, { timeout: 12000 });
+    } finally {
+      await sw.evaluate(() => { self.shiori.handlers.covers = self.shiori.realCovers; });
+      await pop.close();
+    }
   });
 
   await t.test(`settings + sync writes Shiori/library.json to ${env ? env.name : 'the server'}`, { skip: !env && 'no WebDAV server configured (test/opencloud/start.sh)' }, async () => {

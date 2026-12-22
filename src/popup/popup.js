@@ -101,19 +101,28 @@ async function renderUnread(lib, cfg) {
   // only the release-check folder is checked for new chapters, so that is what this counts
   $('unreadCount').textContent = `in ${folderName(lib.labels, cfg.releaseFolder)}${list.length ? ` (${list.length})` : ''}`;
   if (!list.length) { ul.append(h('li', { class: 'muted small', text: 'Nothing new. Release checks run every 6 h.' })); return; }
-  const covers = await getCovers([...new Set(list.map((e) => e.img).filter(Boolean))]); // only the ones shown
+  // the rows first, their covers as they come (200 per message, top first): at 2,000 unread, waiting for all took seconds
+  const thumbs = new Map(); // cover key -> the empty thumbnails waiting for it
   for (const e of list) {
     const u = lib.urls[e.id] || {};
     const target = safeHttpUrl(u.next) || safeHttpUrl(u.series);
     const behind = e.latest.chap - e.progress.chap;
+    const thumb = cover(e, {});
+    if (e.img) thumbs.set(e.img, [...(thumbs.get(e.img) || []), thumb]);
     ul.append(h('li', {},
       h('a', { class: 'row item', href: target || undefined, on: { click: (ev) => { ev.preventDefault(); if (target) api.tabs.create({ url: target }); } } },
-        cover(e, covers),
+        thumb,
         h('span', { class: 'grow' },
           h('span', { class: 'title small', text: e.name }),
           h('span', { class: 'muted small block read', text: `${fmtChap(e.progress?.chap)} → ${fmtChap(e.latest.chap)}` })),
         behind > 0 && Number.isFinite(behind) ? h('span', { class: 'badge new', text: `+${fmtChap(behind)}` }) : null,
       )));
+  }
+  const keys = [...thumbs.keys()];
+  for (let i = 0; i < keys.length; i += 200) {
+    const part = keys.slice(i, i + 200);
+    const covers = await getCovers(part);
+    for (const k of part) if (covers[k]) for (const t of thumbs.get(k)) t.replaceWith(cover({ img: k }, covers));
   }
 }
 
