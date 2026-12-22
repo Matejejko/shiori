@@ -39,7 +39,8 @@ and keeps your library the same on every computer. No account, no server, no tra
 - 🌐 **Works on most manga sites.** Built-in support for 13 sites, and on other sites any page that looks
   like a manga series or chapter. [Which sites](docs/how-it-works.md#sites).
 - 🔒 **Your data stays yours.** You can export everything to one file, and your cloud keeps a backup from each
-  day you change something. Shiori also imports MangaPin exports without losing anything.
+  day you change something. Shiori also imports MangaPin exports, and shows you what will change before
+  anything does.
 
 <table>
 <tr>
