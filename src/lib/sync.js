@@ -2,7 +2,7 @@
 // Covers are content-addressed files /Shiori/covers/<bytes>-<md5>.webp, uploaded once.
 
 import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels, mergeSites } from './merge.js';
-import { coverKeyToFile, coverFileToKey, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
+import { coverKeyToFile, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
 import { md5 } from './md5.js';
 import { b64ToBytes, bytesToB64 } from './base64.js';
 import { DavError } from './webdav.js';
@@ -217,7 +217,6 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
 
   // one cover the server refuses must not stop the others: remember the first error, go on
   let coverErr = null;
-  const notUploaded = new Set();
   const got = []; // covers downloaded, stored 50 at a time: each store rewrites the list of all covers
   for (const key of needed) {
     const file = coverKeyToFile(key);
@@ -245,24 +244,14 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       }
     }
     } catch (err) {
-      if (localKeys.has(key)) notUploaded.add(key);
       // the library itself synced, so a refused cover is that file, not your login
       coverErr ||= err && err.kind === 'auth' ? new Error(`The server refused cover ${file} (HTTP ${err.status}); the rest synced.`) : err;
       log(`cover ${file} failed: ${err.message}`);
     }
   }
   await store.putCovers(got);
-  // remember which covers the server has (lets the UI show "missing everywhere")
-  const after = new Set(remoteFiles);
-  for (const key of needed) if (localKeys.has(key) && !notUploaded.has(key)) after.add(coverKeyToFile(key));
-  if (coverErr) {
-    await store.setSyncState({ remoteCovers: [...after].map(coverFileToKey).filter(Boolean) });
-    throw coverErr;
-  }
+  if (coverErr) throw coverErr;
 
-  await store.setSyncState({
-    lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart,
-    remoteCovers: [...after].map(coverFileToKey).filter(Boolean),
-  });
+  await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart });
   return stats;
 }

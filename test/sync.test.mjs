@@ -252,3 +252,21 @@ test('a new, empty device never creates library.json: one wrong 404 would empty 
   await syncOnce({ store: B, dav: dav() });
   assert.equal((await B.loadLibrary()).entries.size, plan.lib.entries.size);
 });
+
+// a library with covers on a fresh device (MemoryArea), and a WebDav whose fetch the test can bend
+async function coverDevice(fetchFor) {
+  const server = fakeDav();
+  const store = new Store(new MemoryArea());
+  const plan = planImport(await store.loadLibrary(), new Set(), exportFixtures()[0].text, 'replace');
+  await store.saveLibrary(plan.lib);
+  await store.putCovers(plan.covers);
+  const dav = new WebDav({ url: server.root, user: server.user, token: server.token, fetch: fetchFor(server) });
+  return { store, dav, covers: plan.covers.size };
+}
+
+test('the sync state keeps no list of the server\'s covers (nothing read it; at 5,000 series it was 250 KB, rewritten at every step)', async () => {
+  const { store, dav } = await coverDevice((server) => (url, opts) => server.fetch(url, opts));
+  await store.area.set({ sync: { remoteCovers: ['what an older version kept'] } });
+  await syncOnce({ store, dav });
+  assert.equal('remoteCovers' in (await store.area.get('sync')).sync, false);
+});

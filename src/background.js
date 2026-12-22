@@ -985,7 +985,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
 const handlers = {
   async state() {
     const [cfg, token, sync, lib, coverKeys] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys()]);
-    return { cfg, hasToken: !!token, sync: { ...sync, remoteCovers: undefined }, count: lib.entries.size, covers: coverKeys.length };
+    return { cfg, hasToken: !!token, sync, count: lib.entries.size, covers: coverKeys.length };
   },
   async currentTab({ tabId }) {
     const tab = await api.tabs.get(tabId);
