@@ -150,6 +150,36 @@ function scenarios(label, makeDav) {
     assert.equal(restore.lib.entries.size, fromDoc(snapText).entries.size);
   });
 
+  test(`[${label}] snapshots: a failed one shows in Status until one is taken; each kind keeps its own 14`, async (t) => {
+    const sdir = dir + '-snap2';
+    const dav = makeDav();
+    t.after(async () => { await dav.delete(sdir).catch(() => {}); });
+    const A = new Store(new MemoryArea());
+    const plan = planImport(await A.loadLibrary(), new Set(), fixture.text, 'replace');
+    await A.saveLibrary(plan.lib);
+    await syncOnce({ store: A, dav, dir: sdir });
+    const edit = async (chap) => { const lib = await A.loadLibrary(); setProgress(lib, lib.order[0], chap); await A.saveLibrary(lib); };
+    // the server refuses the copy (a full quota): sync goes on, Status says the undo is missing
+    const full = Object.create(dav);
+    full.put = (p, ...a) => (p.includes('/backups/') ? Promise.reject(new Error('The server answered HTTP 507 (PUT backups)')) : dav.put(p, ...a));
+    await edit(600); await syncOnce({ store: A, dav: full, dir: sdir });
+    assert.match((await A.getSyncState()).snapError, /507/);
+    await edit(601); await syncOnce({ store: A, dav, dir: sdir });
+    assert.equal((await A.getSyncState()).snapError, null);
+    // a day of imports doesn't push out the daily copies
+    for (let i = 1; i <= 15; i++) {
+      const d = String(i).padStart(2, '0');
+      await dav.put(`${sdir}/backups/library-2025-01-${d}.json`, '{}', { contentType: 'application/json' });
+      await dav.put(`${sdir}/backups/library-2025-02-${d}T10-00-00-000-before-import.json`, '{}', { contentType: 'application/json' });
+    }
+    await A.setSyncState({ snapNext: true });
+    await edit(602); await syncOnce({ store: A, dav, dir: sdir });
+    const names = ((await dav.propfind(`${sdir}/backups/`, 1)) || []).filter((x) => !x.self && !x.dir).map((x) => x.name);
+    assert.equal(names.filter((n) => n.endsWith('-before-import.json')).length, 14);
+    assert.equal(names.filter((n) => !n.endsWith('-before-import.json')).length, 14);
+    assert.ok(!names.includes('library-2025-01-01.json') && !names.includes('library-2025-01-02.json'));
+  });
+
   test(`[${label}] refuses to overwrite a non-Shiori library.json`, async (t) => {
     const d3 = dir + '-foreign';
     const dav = makeDav();

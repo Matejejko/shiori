@@ -36,6 +36,7 @@ export function renderStatus(st) {
     h('dt', { text: 'Last attempt' }), h('dd', { text: s.lastAttempt ? new Date(s.lastAttempt).toLocaleString() : 'never' }),
     h('dt', { text: 'Pending local changes' }), h('dd', { text: s.dirty ? 'yes' : 'no' }),
     s.lastError ? [h('dt', { text: 'Last error' }), h('dd', { class: 'err-text', text: s.lastError })] : null,
+    s.snapError ? [h('dt', { text: 'Server snapshots' }), h('dd', { class: 'err-text', text: `Today's copy failed, so the undo for a wrong delete or import is missing: ${s.snapError}` })] : null,
     s.authPaused ? [h('dt', { text: 'Automatic sync' }), h('dd', { class: 'err-text', text: 'Paused: the server refused the password. Fix it and Save, or press Sync now. (Repeated failed logins make servers lock out your whole connection.)' })] : null,
     s.lastStats ? [h('dt', { text: 'Last sync' }), h('dd', { text: `pushed: ${s.lastStats.pushed ? 'yes' : 'no'}, pulled ${s.lastStats.pulled} entries, covers ↑${s.lastStats.coversUp} ↓${s.lastStats.coversDown}, 412 retries ${s.lastStats.conflicts}` })] : null,
   ));

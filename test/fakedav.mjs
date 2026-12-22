@@ -52,7 +52,7 @@ export function fakeDav({ root = 'https://dav.test/remote.php/webdav/', user = '
       case 'DELETE':
         for (const k of [...files.keys()]) if (k === path || k.startsWith(path + '/')) files.delete(k);
         for (const d of [...dirs]) if (d === path || d.startsWith(path + '/')) dirs.delete(d);
-        return new Response('', { status: 204 });
+        return new Response(null, { status: 204 }); // a 204 has no body (fetch throws on one)
       case 'PROPFIND': {
         if (!dirs.has(path) && !files.has(path)) return new Response('', { status: 404 });
         const base = new URL(root).pathname;

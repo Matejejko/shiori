@@ -18,7 +18,7 @@ const OLDEST_READ = 3;
 const pathsFor = (dir = REMOTE_DIR) => ({ DIR: dir, DOC: `${dir}/library.json`, COVERS: `${dir}/covers`, BACKUPS: `${dir}/backups` });
 // Server-side snapshots of library.json (the undo for a final delete or a wrong replace import):
 // the server's copy is saved before the first overwrite of each day and before the push that
-// follows a replace import; the newest KEEP_SNAPSHOTS stay. Covers on the server are never
+// follows a replace import; the newest KEEP_SNAPSHOTS of each kind stay. Covers on the server are never
 // deleted, so a snapshot + /covers is a complete restore (Import -> Replace with the snapshot).
 export const KEEP_SNAPSHOTS = 14;
 const SNAP_RE = /^library-[0-9T:-]+(-before-import)?\.json$/;
@@ -114,16 +114,21 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const day = iso.slice(0, 10);
     if (!st.snapNext && st.snapDay === day) return;
     const name = st.snapNext ? `library-${iso.slice(0, 23).replace(/[:.]/g, '-')}-before-import.json` : `library-${day}.json`;
+    let taken = false;
     try {
       await dav.mkcol(BACKUPS);
       // another device may have taken today's snapshot already: that one is older, keep it
       if (st.snapNext || !(await dav.head(`${BACKUPS}/${name}`))) await dav.put(`${BACKUPS}/${name}`, text, { contentType: 'application/json' });
-      await store.setSyncState({ snapDay: day, snapNext: false }); // taken: a failing cleanup below must not repeat it
+      taken = true;
+      await store.setSyncState({ snapDay: day, snapNext: false, snapError: null }); // taken: a failing cleanup below must not repeat it
       const list = (await dav.propfind(BACKUPS + '/', 1)) || [];
-      const old = list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map((x) => x.name).sort().slice(0, -KEEP_SNAPSHOTS);
+      const names = list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map((x) => x.name);
+      // each kind on its own: a day of imports must not push out the daily copies
+      const old = [false, true].flatMap((imp) => names.filter((n) => n.endsWith('-before-import.json') === imp).sort().slice(0, -KEEP_SNAPSHOTS));
       for (const n of old) await dav.delete(`${BACKUPS}/${n}`);
     } catch (err) {
       log(`snapshot failed, sync continues: ${err.message}`); // a missing snapshot must never block sync
+      if (!taken) await store.setSyncState({ snapError: err.message }); // shown in Status: the undo is missing
     }
   }
   const state = await store.getSyncState();
