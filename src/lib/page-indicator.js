@@ -165,8 +165,10 @@ export function renderPageIndicator(info) {
   // act only while the box can be seen (a page could make it invisible over bait)
   const visible = () => {
     if (!st.host.isConnected || (st.host.checkVisibility && !st.host.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
-    const hs = getComputedStyle(st.host); // the page has no business cutting Shiori's own element away
-    if (hs.clipPath !== 'none' || (hs.maskImage || hs.webkitMaskImage || 'none') !== 'none') return false;
+    // the page has no business cutting, filtering or blending Shiori's own element (a filter on <html>, Dark
+    // Reader's, is not on it)
+    const hs = getComputedStyle(st.host);
+    if (hs.clipPath !== 'none' || (hs.maskImage || hs.webkitMaskImage || 'none') !== 'none' || hs.filter !== 'none' || hs.mixBlendMode !== 'normal') return false;
     let o = 1;
     for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) {
       const s = getComputedStyle(n);

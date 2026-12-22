@@ -347,16 +347,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await new Promise((r) => setTimeout(r, 1200));
     assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Read Seen Manga');
     await inBox((st, v) => st.set('folder', v), '3');
-    // a page that fades the box out (filter: opacity) or cuts it away over bait gets no click through it
-    for (const css of ['filter: opacity(0)', 'clip-path: inset(50%)']) {
+    // a page that fades the box out (filter: opacity), filters or blends it away, or cuts it away over bait
+    // gets no click through it
+    for (const css of ['filter: opacity(0)', 'filter: brightness(100)', 'mix-blend-mode: screen', 'clip-path: inset(50%)']) {
       await inBox((st, c) => { st.host.style.cssText = c; }, css);
       await inBox((st) => st.click('submit'));
       assert.match(await readIndicator(), /Hidden by the page/, css);
       await inBox((st) => { st.host.style.cssText = ''; });
     }
+    await rd.evaluate(() => { document.documentElement.style.filter = 'invert(0.9) hue-rotate(180deg)'; }); // Dark Reader's filter mode
     await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /Planned · read up toChapter 23.*Continue ch 24/); // the folder you pinned it to
+    await rd.evaluate(() => { document.documentElement.style.filter = ''; });
     const pr = await sw.evaluate((id) => self.shiori.handlers.pin({ tabId: id }), rdTab); // already pinned now
     const seenEntry = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), pr.id);
     assert.equal(seenEntry.progress.chap, 23);
