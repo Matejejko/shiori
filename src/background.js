@@ -69,10 +69,12 @@ api.alarms.onAlarm.addListener((a) => {
 
 let debounceTimer = null;
 function scheduleSync(ms = SYNC_DEBOUNCE_MS) {
+  // a release run saves a series every few seconds: one sync a minute then, not one per new chapter
+  if (releasesRunning) { if (debounceTimer) return; ms = 60e3; }
   clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => runSync('change'), ms);
+  debounceTimer = setTimeout(() => { debounceTimer = null; runSync('change'); }, ms);
   // backstop in case the worker is suspended before the timer fires (alarms have a 30s floor)
-  api.alarms.create('sync-debounce', { delayInMinutes: 0.5 });
+  api.alarms.create('sync-debounce', { delayInMinutes: Math.max(0.5, ms / 60e3) });
 }
 // the reading box on open manga pages follows changes made elsewhere (a correction, a release
 // check, a pin from the popup, a sync, your settings)
