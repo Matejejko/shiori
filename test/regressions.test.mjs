@@ -897,7 +897,7 @@ test('tracking: a chapter far past what is known is held (a page script can set 
   assert.equal(farRead(lib, 'https://arenascan.com/other-series-chapter-500/'), null); // not pinned
 });
 
-test('sync notices: a deleted series that came back, progress older than the pin; not normal reading', async () => {
+test('notices: a deleted series that came back, progress older than the pin (asked for by an import); not normal reading', async () => {
   const { surprises } = await import('../src/lib/library.js');
   const mk = (id, extra) => ({ siteId: 'arena', slug: 's' + id, name: 'N' + id, cLang: 'en', folder: 1, tags: [], ts: 100, createTs: 100, id, ...extra });
   const before = emptyLibrary();
@@ -909,11 +909,12 @@ test('sync notices: a deleted series that came back, progress older than the pin
   after.entries.set('Bbbbbbbbb2', mk('Bbbbbbbbb2', { createTs: 500, ts: 500, progress: { chap: 50, ts: 120 } })); // from a leftover copy
   after.entries.set('Ccccccccc3', mk('Ccccccccc3', {}));
   after.tombs.delete('Ccccccccc3');
-  assert.deepEqual(surprises(before, after), [
+  assert.deepEqual(surprises(before, after, { progress: true }), [
     { kind: 'progress', id: 'Bbbbbbbbb2', name: 'NBbbbbbbbb2', from: null, to: 50 },
     { kind: 'restored', id: 'Ccccccccc3', name: 'NCcccccccc3' },
   ]);
-  assert.deepEqual(surprises(before, after, { restored: false }).map((n) => n.kind), ['progress']);
+  assert.deepEqual(surprises(before, after, { restored: false, progress: true }).map((n) => n.kind), ['progress']);
+  assert.deepEqual(surprises(before, after).map((n) => n.kind), ['restored']); // what a sync asks for
 });
 
 test('sync notices come from the merge itself: your own restore while a sync runs is not one, the other PC\'s is', async () => {
@@ -942,6 +943,31 @@ test('sync notices come from the merge itself: your own restore while a sync run
   assert.deepEqual(await run(pc), []); // pushed now (a change during a sync goes out with the next one)
   // the other PC did not restore it: there it is a surprise
   assert.deepEqual((await run(other)).map((n) => [n.kind, n.id]), [['restored', id]]);
+});
+
+test('two PCs that pinned one series before they synced: the other PC\'s reading is no "older progress" notice', async () => {
+  const { surprises } = await import('../src/lib/library.js');
+  let clock = Date.UTC(2026, 11, 1, 12);
+  const now = () => clock;
+  const s = fakeDav({ clock: now });
+  const dev = () => ({ store: new Store(new MemoryArea()), dav: new WebDav({ url: s.root, user: s.user, token: s.token, fetch: s.fetch }) });
+  const A = dev(), B = dev(), found = [];
+  // the background's onMerge, as it is wired for a sync
+  const sync = (d) => syncOnce({ store: d.store, dav: d.dav, now, onMerge: (l, m) => found.push(...surprises(l, m)) });
+  const pin = (d, id, chap) => d.store.withLock(async () => {
+    const lib = await d.store.loadLibrary();
+    addEntry(lib, { siteId: 'arena', slug: 'some-series', name: 'Some Series', progress: chap == null ? undefined : { chap, ts: clock }, cLang: 'en', folder: 1, tags: [], ts: clock, createTs: clock, id }, clock);
+    await d.store.saveLibrary(lib);
+  });
+  await pin(A, 'AAAAAAAAAA', null);
+  clock += 60e3;
+  await A.store.withLock(async () => { const lib = await A.store.loadLibrary(); setProgress(lib, 'AAAAAAAAAA', 10, { now: clock }); await A.store.saveLibrary(lib); });
+  await sync(A);
+  clock += 60e3;
+  await pin(B, 'BBBBBBBBBB', 3); // not synced since: it pins the series again, on chapter 3's page
+  await sync(B);
+  assert.deepEqual([...(await B.store.loadLibrary()).entries.values()].map((e) => [e.id, e.progress?.chap]), [['AAAAAAAAAA', 10]]);
+  assert.deepEqual(found, []); // was: "Older progress came back … (was ch 3)", whose fix set both PCs back to 3
 });
 
 test('caught up: the next series is the first of the Unread list (same folder, newest release), not this one', async () => {

@@ -387,12 +387,15 @@ export function isUnread(e) {
 
 /**
  * What a sync or import changed that you may not expect, for a notice that stays until you act:
- * a series you deleted that came back (a backup restored on another device), and progress that
- * came back from a copy older than the series' pin (you deleted and re-pinned it; a leftover copy
- * still had the old chapter). Normal reading on another device is neither.
+ * a series you deleted that came back (a backup restored on another device), and, when asked
+ * (`progress`: an import), progress that came back from a copy older than the series' pin (you
+ * re-pinned it; an old export still had the old chapter). Normal reading on another device is
+ * neither: a sync doesn't ask, because there an "older" chapter is that reading (both PCs pinned the
+ * series before they synced: the copies fold into the later pin's time), and a fold doesn't keep which
+ * copy a chapter came from, so a deleted copy's can't be told from it.
  * @returns {{kind:'restored'|'progress', id:string, name:string, from?:number|null, to?:number}[]}
  */
-export function surprises(before, after, { restored = true } = {}) {
+export function surprises(before, after, { restored = true, progress = false } = {}) {
   const out = [];
   const was = new Map([...before.entries.values()].map((e) => [seriesKey(e), e]));
   for (const e of after.entries.values()) {
@@ -402,7 +405,7 @@ export function surprises(before, after, { restored = true } = {}) {
       continue;
     }
     const p = e.progress, from = typeof w.progress?.chap === 'number' ? w.progress.chap : null;
-    if (typeof p?.chap === 'number' && (from === null || p.chap > from) && typeof p.ts === 'number' && typeof e.createTs === 'number' && p.ts < e.createTs) {
+    if (progress && typeof p?.chap === 'number' && (from === null || p.chap > from) && typeof p.ts === 'number' && typeof e.createTs === 'number' && p.ts < e.createTs) {
       out.push({ kind: 'progress', id: e.id, name: String(e.name || e.slug), from, to: p.chap });
     }
   }

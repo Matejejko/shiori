@@ -1252,7 +1252,7 @@ const handlers = {
         await store.putCovers(plan.covers);
         await store.saveLibrary(plan.lib);
         // restores are in the dry run you just confirmed; old progress from the file is not
-        await addNotices(surprises(before, plan.lib, { restored: false })).catch(() => {});
+        await addNotices(surprises(before, plan.lib, { restored: false, progress: true })).catch(() => {});
       }
       if (apply) setTimeout(adopt, 0); // after this lock
       return { summary: plan.summary, applied: !!apply };

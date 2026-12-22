@@ -198,8 +198,8 @@ at the top right of the library page and the popup, in your accent colour, and s
 the change) or its fix:
 
 - **A deleted series came back** (a backup was imported on another device): **Delete it again**.
-- **Older progress came back**: a series you deleted and pinned again got its old chapter from a leftover
-  copy (an old export, a device that was offline): **Set back to ch N**.
+- **Older progress came back**: an import gave a series you pinned again its old chapter from the file
+  (an old export or backup): **Set back to ch N**.
 
 - **A site moved?** a built-in site stopped working and another domain of it shows your series:
   **Switch to …** (see Sites that move). × means not now: no notice for that domain for a week.
