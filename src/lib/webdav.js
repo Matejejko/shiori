@@ -130,12 +130,13 @@ export class WebDav {
   }
 
   /** PROPFIND; returns [{name, href, etag, size, dir}] for the children (Depth 1) or the item (Depth 0). */
-  async propfind(path, depth = 1) {
+  async propfind(path, depth = 1, { size } = {}) {
     const body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>';
     const res = await this.request('PROPFIND', path, {
       headers: { Depth: String(depth), 'Content-Type': 'application/xml; charset=utf-8' },
       body,
       okStatuses: [207, 404],
+      size, // the answer's expected size (a long listing gets more time)
     });
     if (res.status === 404) return null;
     return parseMultistatus(await res.text().catch((e) => { throw netError('PROPFIND', path, e); }), this.url(path));

@@ -397,3 +397,20 @@ test('a library.json the other device made much bigger still gets the time it ne
   await syncOnce({ store: busy, dav: slow });
   assert.equal((await busy.loadLibrary()).entries.size, 405);
 });
+
+test('the covers listing gets more time with more covers (5,000 are 2 MB, more than 30 s on a slow link)', async () => {
+  let slow = false;
+  const { store, dav, covers } = await coverDevice((server) => { const s = slowLink(server, 40); return (url, opts) => (slow ? s : server.fetch)(url, opts); });
+  await syncOnce({ store, dav }); // all covers up
+  // the plain deadline 200 ms (30 s for real), 40 bytes per ms: the listing of the 91 covers (23 KB) takes 0.6 s
+  slow = true;
+  dav.timeoutMs = 200;
+  const lib = await store.loadLibrary();
+  setProgress(lib, lib.order[0], 9999);
+  await store.saveLibrary(lib); // a change: the cover pass lists the server's covers
+  assert.equal((await store.getSyncState()).dirty, true);
+  const r = await syncOnce({ store, dav });
+  assert.ok(covers > 50);
+  assert.equal(r.coversUp + r.coversDown, 0);
+  assert.equal((await store.getSyncState()).coversOk, true);
+});

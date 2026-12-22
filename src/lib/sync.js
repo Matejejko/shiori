@@ -219,10 +219,11 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     return stats;
   }
   if (state.coversOk) await store.setSyncState({ coversOk: false }); // until this pass is through (a worker stopped mid-way)
-  const listing = await dav.propfind(COVERS + '/', 1);
+  const needed = referencedImgKeys([...merged.entries.values()]);
+  // the listing grows with the covers (~400 B each on OpenCloud): 5,000 of them are 2 MB, more than 30 s on a slow link
+  const listing = await dav.propfind(COVERS + '/', 1, { size: needed.length * 500 });
   if (listing === null) { await store.setSyncState({ dirsOk: false }); throw new DavError('covers folder missing on server', 404); }
   const remoteFiles = new Set(listing.filter((x) => !x.self && !x.dir).map((x) => x.name));
-  const needed = referencedImgKeys([...merged.entries.values()]);
   const localKeys = new Set(await store.coverKeys());
 
   // one cover the server refuses must not stop the others: remember the first error, go on
