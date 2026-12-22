@@ -1039,7 +1039,8 @@ const handlers = {
     return { url: tab.url, title: tab.title, entry, match, seen, site: match ? siteName(match.siteId) : null };
   },
   async pin({ tabId, name, folder }) {
-    const r = await pinTab(tabId, { name, folder });
+    // its cover can take two minutes (20 s per image that hangs), and the popup that asked is gone at your first click
+    const r = await keepingAlive(() => pinTab(tabId, { name, folder }));
     api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url), () => {});
     return r;
   },
@@ -1412,7 +1413,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
       if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed: open the form again.');
       if (msg.type === 'editFromPage') return editPage(msg.url, { folder, chap, replaceEnd: msg.finish === 'today' });
-      const r = await pinTab(tabId, { name: name || undefined, folder, chap, url: msg.url });
+      const r = await keepingAlive(() => pinTab(tabId, { name: name || undefined, folder, chap, url: msg.url })); // (see pin)
       if (r && r.already) throw new Error('Already pinned: use Edit.'); // your name/folder/chapter were not applied
       return r;
     })();
