@@ -333,8 +333,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // Pin opens the bigger form: name, folder, starting chapter (the chapter you reached)
     await inBox((st) => st.click('pin'));
     shown = await readIndicator();
-    assert.match(shown, /Pin to Shiori.*Name.*Folder.*Start at chapter.*Cancel.*Pin/);
-    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), '23');
+    assert.match(shown, /Pin to Shiori.*Name.*Folder.*Start at chapter \(23 if empty\).*Cancel.*Pin/);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), ''); // (a page can search field values)
     assert.deepEqual(await inBox((st) => [...st.root.querySelectorAll('[name=folder] option')].map((o) => o.textContent).slice(0, 5)), ['Reading', 'Hiatus', 'Planned', 'Completed', 'Dropped']);
     // typing in it never reaches the site's own keyboard shortcuts
     await rd.evaluate(() => { window.__keys = 0; document.addEventListener('keydown', () => { window.__keys++; }); });
@@ -409,6 +409,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual([edited.startTs, typeof edited.endTs], [moved.startTs, 'number'], 'into Completed: Finished is set, Started stays');
     for (let i = 0; i < 50 && !/Chapter 12/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /read up toChapter 12/);
+    // the Edit form names your chapter in its label, not in its field: a page can search field values
+    await inBox((st) => st.click('edit') || (st.click('expand'), st.click('edit')));
+    assert.match(await readIndicator(), /Read up to chapter \(now 12\)/);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), '');
+    assert.equal(await rd.evaluate(() => { getSelection().removeAllRanges(); return window.find('12', false, false, true); }), false);
+    await inBox((st) => st.click('submit')); // nothing typed: nothing changes
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal((await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id)).progress.chap, 12);
     // finished before: out of Completed keeps the date; back in, the box asks to keep it or use today
     const refinish = async (answer) => {
       await sw.evaluate((id) => self.shiori.handlers.edit({ id, patch: { folder: 1 } }), seenEntry.id);

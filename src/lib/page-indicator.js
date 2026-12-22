@@ -244,16 +244,20 @@ export function renderPageIndicator(info) {
     folder.name = 'folder';
     const current = kind === 'pin' ? info.pinFolder : info.folder;
     for (const [n, name] of folders) { const o = el('option'); o.textContent = String(name); /* (option text is not searchable) */ o.value = String(n); o.selected = n === current; folder.append(o); }
+    // a field's value can be searched by the page (window.find), a label can't: the field holds only the page's
+    // own chapter, yours is named in the label, and the field left empty keeps it (Pin: starts there)
     const chap = el('input');
     chap.name = 'chap'; chap.type = 'number'; chap.min = '0'; chap.step = 'any';
-    const startAt = [info.here, info.read].filter(has);
-    chap.value = kind === 'pin' ? (startAt.length ? String(Math.max(...startAt)) : '') : has(info.read) ? String(info.read) : '';
-    chap.placeholder = kind === 'pin' ? 'not started' : '';
-    if (kind === 'edit' && chap.value !== '') chap.required = true; // a chapter can be corrected, not removed
+    const yours = kind === 'pin' ? Math.max(...[info.here, info.read].filter(has)) : has(info.read) ? info.read : -Infinity;
+    const own = kind === 'pin' && has(info.here) && info.here === yours;
+    chap.value = own ? String(yours) : '';
+    const named = !own && Number.isFinite(yours);
+    chap.placeholder = named ? '' : 'not started';
     const name = el('input');
     name.name = 'name'; name.type = 'text'; name.maxLength = 300; name.placeholder = 'from the page';
     const row = el('div', 'two');
-    row.append(field('Folder', folder), field(kind === 'pin' ? 'Start at chapter' : 'Read up to chapter', chap));
+    const chapLabel = kind === 'pin' ? `Start at chapter${named ? ` (${ch(yours)} if empty)` : ''}` : `Read up to chapter${named ? ` (now ${ch(yours)})` : ''}`;
+    row.append(field('Folder', folder), field(chapLabel, chap));
     const acts = el('div', 'acts');
     // back to the small box, with what the background sent meanwhile; focus back on Pin / Edit
     const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.sig = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
@@ -278,7 +282,7 @@ export function renderPageIndicator(info) {
     let asking = false;
     const ok = button(kind === 'pin' ? 'Pin' : 'Save', 'btn', 'submit', () => {
       if (asking) return; // the question below is open (Enter in the chapter field)
-      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2", -3, or emptied in Edit: say so, don't guess
+      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2" or -3: say so, don't guess
       if (finished && folder.value !== folder0 && Number(folder.value) === finished.folder) {
         // finished before: keep that date or use today (the library's series window asks the same)
         asking = true;
