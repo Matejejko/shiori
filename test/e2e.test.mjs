@@ -1356,6 +1356,38 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
   });
 
+  await t.test('a check of one series (a pin, the series window, a far read) does not wait for a run of many', async () => {
+    // after a big import the first run takes an hour (1.5 s between requests to a site): here 3 answers of 2.5 s
+    await ctx.route('https://e2e-slow.example/**', async (r) => { await new Promise((res) => setTimeout(res, 2500)); await r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });
+    await ctx.route('https://e2e-quick.example/**', (r) => r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }));
+    const ids = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const base = lib.entries.get(lib.order[0]), out = [];
+      for (const [host, n] of [['e2e-slow.example', 3], ['e2e-quick.example', 1]]) {
+        for (let i = 0; i < n; i++) {
+          const id = `Q${host[4]}${i}xxxxxxx`.slice(0, 10);
+          lib.entries.set(id, { ...base, id, siteId: host, slug: `/manga/s${i}`, url: `https://${host}/manga/s${i}`, name: `${host} ${i}`, img: undefined });
+          lib.order.push(id); out.push(id);
+        }
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }));
+    const r = await sw.evaluate(async (ids) => {
+      const run = self.shiori.runReleaseChecks({ ids: ids.slice(0, 3), force: true });
+      await new Promise((res) => setTimeout(res, 300));
+      const t0 = Date.now();
+      const one = await self.shiori.runReleaseChecks({ ids: [ids[3]], force: true });
+      const took = Date.now() - t0;
+      const many = await run;
+      const { relchk = {} } = await chrome.storage.local.get('relchk');
+      return { took, one: one.checked, many: many.checked, noted: ids.filter((i) => relchk[i]).length };
+    }, ids);
+    assert.ok(r.took < 2000, `the one series waited ${r.took} ms`);
+    assert.deepEqual([r.one, r.many, r.noted], [1, 3, 4]); // and each run kept the other's check times
+    await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
+  });
+
   await t.test('the chapters pages list are remembered within a budget: session storage is shared with Undo', async () => {
     const r = await sw.evaluate(async () => {
       const chaps = (n, k) => Array.from({ length: n }, (_, i) => ({ chap: i + 1, url: `https://e2e.example/${k}/${i + 1}` }));

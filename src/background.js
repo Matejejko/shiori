@@ -73,7 +73,7 @@ api.alarms.onAlarm.addListener((a) => {
 let debounceTimer = null;
 function scheduleSync(ms = SYNC_DEBOUNCE_MS) {
   // a release run saves a series every few seconds: one sync a minute then, not one per new chapter
-  if (releasesRunning) { if (debounceTimer) return; ms = 60e3; }
+  if (runsGoing) { if (debounceTimer) return; ms = 60e3; }
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => { debounceTimer = null; runSync('change'); }, ms);
   // backstop in case the worker is suspended before the timer fires (alarms have a 30s floor)
@@ -521,7 +521,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 // ---------------------------------------------------------------------------------------
 // release checks
 
-let releasesRunning = null;
+let releasesRunning = null, runsGoing = 0;
 let upload = { id: null, parts: [] }, exported = { id: null, text: '' }; // files on their way in and out, in parts (handlers importPart, exportPart)
 const lastHit = new Map(); // host -> ts
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -559,9 +559,10 @@ async function fetchText(req, siteId = null) {
   const host = new URL(req.url).host;
   // whatever built the address (a synced site domain, an imported series): never this machine or the home network
   if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
-  const wait = (lastHit.get(host) || 0) + HOST_GAP_MS - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastHit.set(host, Date.now());
+  // its turn is taken before the wait: a check asked for during a run takes the next one, not the same moment
+  const at = Math.max(Date.now(), (lastHit.get(host) || 0) + HOST_GAP_MS);
+  lastHit.set(host, at);
+  if (at > Date.now()) await sleep(at - Date.now());
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 25000);
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
@@ -599,9 +600,29 @@ async function checkOne(entry) {
   });
 }
 
+// check times and errors: a run and a check asked for meanwhile write them, one change at a time
+let relWrites = Promise.resolve();
+function noteChecks(change) {
+  const run = relWrites.then(async () => {
+    const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']);
+    change(relchk, relerr);
+    await api.storage.local.set({ relchk, relerr });
+  });
+  relWrites = run.catch(() => {});
+  return run;
+}
+
 function runReleaseChecks({ ids = null, force = false }) {
-  if (releasesRunning) return ids ? releasesRunning.then(() => runReleaseChecks({ ids, force })) : releasesRunning;
-  releasesRunning = keepingAlive(async () => { // (a check of two slow requests would be cut off between them)
+  // series asked for by name (a pin's first check, the series window, a far read waiting to be saved): at once,
+  // beside a run, which can take an hour after a big import (1.5 s between two requests to a site)
+  if (ids) return releaseRun({ ids, force });
+  if (!releasesRunning) releasesRunning = releaseRun({ force }).finally(() => { releasesRunning = null; });
+  return releasesRunning;
+}
+
+function releaseRun({ ids = null, force = false }) {
+  runsGoing++;
+  return keepingAlive(async () => { // (a check of two slow requests would be cut off between them)
     await sitesReady;
     const cfg = await store.getConfig();
     if (!cfg.releaseChecks && !force) return { skipped: true };
@@ -612,13 +633,12 @@ function runReleaseChecks({ ids = null, force = false }) {
       : dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined });
     const results = [];
     const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
-    movedTo.clear();
+    if (!ids) movedTo.clear();
     for (const e of due) {
       const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
       if (st.stop) continue; // its series wait for the next run (no check time, no error: they stay due)
       // its check time goes first: a series whose check kills the worker must not come first in every later run
-      relchk[e.id] = Date.now();
-      await api.storage.local.set({ relchk });
+      await noteChecks((chk) => { chk[e.id] = Date.now(); });
       let r;
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
@@ -628,11 +648,9 @@ function runReleaseChecks({ ids = null, force = false }) {
       // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
       if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
-      relchk[e.id] = Date.now(); // and again after: the check confirms the newest chapter it found ("caught up")
-      const errs = (await api.storage.local.get('relerr')).relerr || {};
-      if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
-      await api.storage.local.set({ relchk, relerr: errs }); // persisted per entry: a killed worker resumes next tick
-      broadcast({ type: 'releases', done: results.length, total: due.length });
+      // and again after: the check confirms the newest chapter it found ("caught up"). Per entry: a killed worker resumes next tick
+      await noteChecks((chk, errs) => { chk[e.id] = Date.now(); if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id]; });
+      if (!ids) broadcast({ type: 'releases', done: results.length, total: due.length }); // (the library page's Check all)
     }
     // how each site did (this device), and where a site that seems gone went
     await updateHealth((all) => {
@@ -643,14 +661,11 @@ function runReleaseChecks({ ids = null, force = false }) {
     });
     for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
     // forget check times and errors of series that are gone
-    const errs = (await api.storage.local.get('relerr')).relerr || {};
     const live = (await store.loadLibrary()).entries;
-    for (const m of [relchk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id];
-    await api.storage.local.set({ relchk, relerr: errs });
+    await noteChecks((chk, errs) => { for (const m of [chk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id]; });
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
-  }).finally(() => { releasesRunning = null; });
-  return releasesRunning;
+  }).finally(() => { runsGoing--; });
 }
 
 // ---------------------------------------------------------------------------------------
