@@ -593,6 +593,9 @@ function runReleaseChecks({ ids = null, force = false }) {
     for (const e of due) {
       const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
       if (st.stop) continue; // its series wait for the next run (no check time, no error: they stay due)
+      // its check time goes first: a series whose check kills the worker must not come first in every later run
+      relchk[e.id] = Date.now();
+      await api.storage.local.set({ relchk });
       let r;
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
@@ -602,10 +605,11 @@ function runReleaseChecks({ ids = null, force = false }) {
       // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
       if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
-      relchk[e.id] = Date.now();
       const errs = (await api.storage.local.get('relerr')).relerr || {};
-      if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
-      await api.storage.local.set({ relchk, relerr: errs }); // persisted per entry: a killed worker resumes next tick
+      if (r.error || errs[e.id]) { // persisted per entry: a killed worker resumes next tick
+        if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
+        await api.storage.local.set({ relerr: errs });
+      }
       broadcast({ type: 'releases', done: results.length, total: due.length });
     }
     // how each site did (this device), and where a site that seems gone went
