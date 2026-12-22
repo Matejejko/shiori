@@ -7,6 +7,13 @@ import { $, confirmBox, state } from './shared.js';
 // import / export
 
 let fileText = null, runs = 0;
+const PART = 8 * 1024 * 1024; // characters per message: one message holds at most 64 MiB
+// the file goes to the background in parts first (a big MangaPin export is more than one message holds)
+async function importFile(opts) {
+  const id = crypto.randomUUID(), n = Math.max(1, Math.ceil(fileText.length / PART));
+  for (let i = 0; i < n; i++) await send('importPart', { id, i, part: fileText.slice(i * PART, (i + 1) * PART) });
+  return send('importFile', { ...opts, upload: id, parts: n });
+}
 async function dryRun() {
   const box = clear($('summary'));
   const run = ++runs; // only the latest dry run may show (a Replace one syncs first and comes back late)
@@ -15,7 +22,7 @@ async function dryRun() {
   const source = document.querySelector('input[name=source]:checked').value;
   box.append(h('p', { class: 'muted', text: 'Analysing…' }));
   let r;
-  try { r = await send('importFile', { text: fileText, mode, source, apply: false }); }
+  try { r = await importFile({ mode, source, apply: false }); }
   catch (e) { if (run === runs) clear(box).append(h('p', { class: 'err-text', text: 'Cannot import: ' + e.message })); return; }
   if (run !== runs) return;
   const s = r.summary;
@@ -54,7 +61,7 @@ async function dryRun() {
           mode === 'replace' ? 'Replace library' : 'Import'))) return;
         ev.target.disabled = true;
         try {
-          await send('importFile', { text: fileText, mode, source, apply: true, planId: s.planId });
+          await importFile({ mode, source, apply: true, planId: s.planId });
           clear(box).append(h('p', { class: 'ok-text', text: `Imported. Library now has ${(await send('state')).count} entries.` }));
           fileText = null; $('file').value = ''; // switching Merge/Replace must not re-offer the same file
           state.covers = {};
@@ -77,12 +84,15 @@ for (const r of document.querySelectorAll('input[name=mode], input[name=source]'
 $('export').addEventListener('click', async () => {
   $('exportMsg').textContent = 'Building…';
   try {
-    const { name, text } = await send('exportFile');
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const { name, size } = await send('exportFile');
+    const parts = [];
+    for (let from = 0; from < size; from += PART) parts.push(await send('exportPart', { from, to: Math.min(size, from + PART) }));
+    if (parts.reduce((n, p) => n + p.length, 0) !== size) throw new Error('Export was interrupted: try again.');
+    const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }));
     const a = h('a', { attrs: { download: name } });
     a.href = url;
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    $('exportMsg').textContent = `${name} (${(text.length / 1024 / 1024).toFixed(2)} MB)`;
+    $('exportMsg').textContent = `${name} (${(size / 1024 / 1024).toFixed(2)} MB)`;
   } catch (e) { $('exportMsg').textContent = e.message; }
 });

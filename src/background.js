@@ -499,6 +499,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 // release checks
 
 let releasesRunning = null;
+let upload = { id: null, parts: [] }, exported = ''; // files on their way in and out, in parts (handlers importPart, exportPart)
 const lastHit = new Map(); // host -> ts
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1136,7 +1137,19 @@ const handlers = {
     const m = await store.getCovers(keys || []);
     return Object.fromEntries(m);
   },
-  async importFile({ text, mode, source, apply, planId }) {
+  // a file sent by the page in parts (one message holds at most 64 MiB; a big MangaPin export is more)
+  async importPart({ id, i, part }) {
+    if (i === 0) upload = { id, parts: [] };
+    if (upload.id !== id || upload.parts.length !== i || typeof part !== 'string') throw new Error('The file did not arrive whole: try again.');
+    upload.parts.push(part);
+    return true;
+  },
+  async importFile({ text, upload: id, parts, mode, source, apply, planId }) {
+    if (id !== undefined) {
+      if (upload.id !== id || upload.parts.length !== parts) throw new Error('The file did not arrive whole: try again.');
+      text = upload.parts.join('');
+      upload = { id: null, parts: [] };
+    }
     mode = mode === 'replace' ? 'replace' : 'merge';
     source = source === 'mangapin' ? 'mangapin' : 'shiori';
     // Replace decides which series exist on every device: pull the server first so series
@@ -1168,10 +1181,15 @@ const handlers = {
   async exportFile() {
     const lib = await store.loadLibrary();
     const covers = await store.getCovers(await store.coverKeys());
-    const text = exportBackup(lib, (k) => covers.get(k));
+    exported = exportBackup(lib, (k) => covers.get(k));
     await api.storage.local.set({ backupDue: Date.now() + BACKUP_EVERY_MS }); // a backup now: the next reminder in 30 days
     await editNotices((list) => list.filter((n) => n.kind !== 'backup')); // and done, however you got to Export
-    return { name: exportFileName(), text };
+    return { name: exportFileName(), size: exported.length }; // the page reads it with exportPart
+  },
+  exportPart({ from, to }) {
+    const part = exported.slice(from, to);
+    if (to >= exported.length) exported = ''; // read to the end: free it
+    return part;
   },
   async saveSettings({ cfg, token }) {
     cfg = { ...(cfg || {}) };

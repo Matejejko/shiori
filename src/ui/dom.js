@@ -73,6 +73,14 @@ export async function send(type, payload = {}) {
   return res.result;
 }
 
+/** Covers by key, 200 per message: one message holds at most 64 MiB (about 3,000 covers). */
+export async function getCovers(keys) {
+  const out = {};
+  // a chunk that fails (an absurd cover) only loses its own covers
+  for (let i = 0; i < keys.length; i += 200) Object.assign(out, await send('covers', { keys: keys.slice(i, i + 200) }).catch(() => ({})));
+  return out;
+}
+
 export function fmtChap(c) {
   if (typeof c !== 'number' || !Number.isFinite(c)) return '–';
   return Number.isInteger(c) ? String(c) : String(Math.round(c * 100) / 100);

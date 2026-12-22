@@ -1113,7 +1113,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       for (let i = 0; i < 3 && !(r && r.ok); i++) r = await sync();
       assert.equal(r.ok, true, JSON.stringify(r));
       const [x, y] = await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order.slice(0, 2));
-      const { text: backup } = await sw.evaluate(() => self.shiori.handlers.exportFile());
+      const backup = await sw.evaluate(async () => { const { size } = await self.shiori.handlers.exportFile(); return self.shiori.handlers.exportPart({ from: 0, to: size }); });
       await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), x);
       assert.equal((await sync()).ok, true);
       // the other device restores it from that backup (Replace)
@@ -1181,6 +1181,28 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const n = await pop.evaluate(() => new Promise((done) => { let n = 0; chrome.runtime.onMessage.addListener(() => { n++; }); setTimeout(() => done(n), 1000); }));
     await pop.close();
     assert.ok(n < 20, `${n} messages in a second`);
+  });
+
+  await t.test('a big file goes in parts (one message holds at most 64 MiB): it arrives whole, or says it did not', async () => {
+    const r = await sw.evaluate(async () => {
+      const h = self.shiori.handlers;
+      const { size } = await h.exportFile(), third = Math.ceil(size / 3), parts = [];
+      for (let from = 0; from < size; from += third) parts.push(await h.exportPart({ from, to: Math.min(size, from + third) }));
+      const text = parts.join('');
+      for (let i = 0; i < 3; i++) await h.importPart({ id: 'a', i, part: text.slice(i * third, (i + 1) * third) });
+      const inParts = await h.importFile({ upload: 'a', parts: 3, mode: 'merge', source: 'shiori', apply: false });
+      const inOne = await h.importFile({ text, mode: 'merge', source: 'shiori', apply: false });
+      const errs = [];
+      await h.importPart({ id: 'b', i: 0, part: text.slice(0, third) });
+      await h.importPart({ id: 'c', i: 1, part: 'x' }).catch((e) => errs.push(e.message)); // another file's part
+      await h.importFile({ upload: 'b', parts: 3, mode: 'merge', source: 'shiori', apply: false }).catch((e) => errs.push(e.message)); // one missing
+      return { parts: parts.length, same: text.length === size && !!JSON.parse(text).library, entries: inParts.summary.fileEntries, plans: [inParts.summary.planId, inOne.summary.planId], errs };
+    });
+    assert.equal(r.parts, 3);
+    assert.ok(r.same, 'an export read in parts is the whole export');
+    assert.ok(r.entries > 0);
+    assert.equal(r.plans[0], r.plans[1], 'a backup sent in parts plans the same import as one sent whole');
+    assert.deepEqual(r.errs, ['The file did not arrive whole: try again.', 'The file did not arrive whole: try again.']);
   });
 
   await t.test('no console errors on extension pages', () => {

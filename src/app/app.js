@@ -1,6 +1,6 @@
 // The library page: tabs, loading the library from the background, the sync pill, live updates.
 // Each tab is its own module (grid, editor, stats-view, io-view, settings-view).
-import { api, h, clear, send, syncSummary, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
 import { renderFilters, renderGrid } from './grid.js';
@@ -56,7 +56,7 @@ export async function load() {
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);
   const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];
-  if (keys.length) Object.assign(state.covers, await send('covers', { keys }));
+  if (keys.length) Object.assign(state.covers, await getCovers(keys));
   renderSyncPill();
   renderFilters();
   renderFolderTabs();

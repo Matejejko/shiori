@@ -1,4 +1,4 @@
-import { api, h, clear, send, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import { folderChoices } from '../lib/labels.js';
 
@@ -101,7 +101,7 @@ async function renderUnread(lib, cfg) {
   // only the release-check folder is checked for new chapters, so that is what this counts
   $('unreadCount').textContent = `in ${folderName(lib.labels, cfg.releaseFolder)}${list.length ? ` (${list.length})` : ''}`;
   if (!list.length) { ul.append(h('li', { class: 'muted small', text: 'Nothing new. Release checks run every 6 h.' })); return; }
-  const covers = await send('covers', { keys: [...new Set(list.map((e) => e.img).filter(Boolean))] }); // only the ones shown
+  const covers = await getCovers([...new Set(list.map((e) => e.img).filter(Boolean))]); // only the ones shown
   for (const e of list) {
     const u = lib.urls[e.id] || {};
     const target = safeHttpUrl(u.next) || safeHttpUrl(u.series);
