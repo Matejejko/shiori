@@ -561,7 +561,7 @@ async function fetchText(req, siteId = null) {
   if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
   // its turn is taken before the wait: a check asked for during a run takes the next one, not the same moment.
   // On the monotonic clock: a wall clock set back an hour (NTP, by hand) put the site's next turn an hour away
-  const now = performance.now(), at = Math.max(now, (lastHit.get(host) || 0) + HOST_GAP_MS);
+  const now = performance.now(), at = Math.max(now, (lastHit.get(host) ?? -Infinity) + HOST_GAP_MS); // (that clock starts with the worker)
   lastHit.set(host, at);
   if (at > now) await sleep(at - now);
   const ctrl = new AbortController();
