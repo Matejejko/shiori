@@ -456,6 +456,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#folderTabs button[data-folder=""]');
   });
 
+  await t.test('Sync settings without a server: release checks and their folder save', async () => {
+    const save = async (checks, folder) => {
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+      assert.equal(await app.inputValue('#settings [name=davUrl]'), '');
+      await app.setChecked('#settings [name=releaseChecks]', checks);
+      await app.selectOption('#settings [name=releaseFolder]', String(folder));
+      await app.click('#settings button[type=submit]');
+      await app.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
+      const cfg = await sw.evaluate(() => self.shiori.store.getConfig());
+      assert.deepEqual([cfg.releaseChecks, cfg.releaseFolder], [checks, folder]);
+    };
+    await save(false, 2);
+    await save(true, 1);
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test(`settings + sync writes Shiori/library.json to ${env ? env.name : 'the server'}`, { skip: !env && 'no WebDAV server configured (test/opencloud/start.sh)' }, async () => {
     const dav = new WebDav(env);
     await dav.delete('Shiori').catch(() => {});

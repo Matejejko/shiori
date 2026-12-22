@@ -101,9 +101,9 @@
         </div>
         <p class="muted small">Works with OpenCloud, Nextcloud and other WebDAV servers. Not with Google Drive, Dropbox or OneDrive. Help explains what goes where.</p>
         <label>Server address (WebDAV)
-          <input name="davUrl" type="url" placeholder="https://your-server (Shiori finds the folder) or the full WebDAV address" required>
+          <input name="davUrl" type="url" placeholder="https://your-server (Shiori finds the folder) or the full WebDAV address">
         </label>
-        <label>Username <input name="user" type="text" required autocomplete="username"></label>
+        <label>Username <input name="user" type="text" autocomplete="username"></label>
         <label>App password / app token <input name="token" type="password" autocomplete="new-password" placeholder="(unchanged)"></label>
         <p class="muted small">Make one in your cloud's settings (OpenCloud: Settings → App Tokens; Nextcloud: Settings → Security → Devices &amp; sessions). It stays in this browser only: never synced, never exported. Your library goes in a <code>Shiori</code> folder on the server.</p>
         <label class="check"><input name="autoSync" type="checkbox"> Sync automatically (5 s after a change, every 15 min)</label>

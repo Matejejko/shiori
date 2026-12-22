@@ -71,7 +71,9 @@ $('settings').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const { cfg, token } = formCfg();
   const msg = $('settingsMsg');
-  if (!safeHttpUrl(cfg.davUrl)) { msg.textContent = 'URL must be http(s)'; msg.className = 'small err-text'; return; }
+  // no server is fine (release checks and their folder are here too); a server needs a username
+  const bad = !cfg.davUrl ? '' : !safeHttpUrl(cfg.davUrl) ? 'URL must be http(s)' : !cfg.user ? 'Enter your username on this server' : '';
+  if (bad) { msg.textContent = bad; msg.className = 'small err-text'; return; }
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
   try { ({ cfg: saved } = await send('saveSettings', { cfg, token: token || undefined })); }
