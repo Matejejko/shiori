@@ -218,6 +218,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   // one cover the server refuses must not stop the others: remember the first error, go on
   let coverErr = null;
   const notUploaded = new Set();
+  const got = []; // covers downloaded, stored 50 at a time: each store rewrites the list of all covers
   for (const key of needed) {
     const file = coverKeyToFile(key);
     if (!file) continue; // not a local:<bytes>:<md5>.webp key (e.g. a plain URL) — nothing to sync
@@ -236,7 +237,8 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       const bytes = await dav.getBytes(`${COVERS}/${file}`);
       const p = parseCoverKey(key);
       if (bytes && bytes.length === p.bytes && md5(bytes) === p.md5) {
-        await store.putCovers([[key, bytesToB64(bytes)]]);
+        got.push([key, bytesToB64(bytes)]);
+        if (got.length >= 50) await store.putCovers(got.splice(0));
         stats.coversDown++;
       } else {
         log(`cover ${file} on server does not match its name — ignored`);
@@ -249,6 +251,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       log(`cover ${file} failed: ${err.message}`);
     }
   }
+  await store.putCovers(got);
   // remember which covers the server has (lets the UI show "missing everywhere")
   const after = new Set(remoteFiles);
   for (const key of needed) if (localKeys.has(key) && !notUploaded.has(key)) after.add(coverKeyToFile(key));

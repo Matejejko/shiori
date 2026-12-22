@@ -45,9 +45,14 @@ function scenarios(label, makeDav) {
     assert.equal(s1.coversUp, plan.covers.size);
 
     // desktop starts empty and pulls everything, covers included: every entry byte for byte
+    let coverWrites = 0;
+    const putCovers = B.putCovers.bind(B);
+    B.putCovers = (c) => { coverWrites++; return putCovers(c); };
     const s2 = await syncOnce({ store: B, dav: davB, dir, log });
     assert.equal(s2.pushed, false);
     assert.equal(s2.coversDown, plan.covers.size);
+    assert.ok(coverWrites <= Math.ceil(plan.covers.size / 50) + 1, `${coverWrites} writes for ${plan.covers.size} covers: each rewrites the list of all covers`);
+    B.putCovers = putCovers;
     assert.equal(await storeContent(B), mangapinContent(fixture.text));
 
     // nothing to do on either side now
