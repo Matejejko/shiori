@@ -81,12 +81,13 @@ $('file').addEventListener('change', async () => {
 });
 for (const r of document.querySelectorAll('input[name=mode], input[name=source]')) r.addEventListener('change', dryRun);
 
-$('export').addEventListener('click', async () => {
+$('export').addEventListener('click', async (ev) => {
   $('exportMsg').textContent = 'Building…';
+  ev.currentTarget.disabled = true;
   try {
-    const { name, size } = await send('exportFile');
+    const { id, name, size } = await send('exportFile');
     const parts = [];
-    for (let from = 0; from < size; from += PART) parts.push(await send('exportPart', { from, to: Math.min(size, from + PART) }));
+    for (let from = 0; from < size; from += PART) parts.push(await send('exportPart', { id, from, to: Math.min(size, from + PART) }));
     if (parts.reduce((n, p) => n + p.length, 0) !== size) throw new Error('Export was interrupted: try again.');
     const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }));
     const a = h('a', { attrs: { download: name } });
@@ -94,5 +95,5 @@ $('export').addEventListener('click', async () => {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     $('exportMsg').textContent = `${name} (${(size / 1024 / 1024).toFixed(2)} MB)`;
-  } catch (e) { $('exportMsg').textContent = e.message; }
+  } catch (e) { $('exportMsg').textContent = e.message; } finally { $('export').disabled = false; }
 });

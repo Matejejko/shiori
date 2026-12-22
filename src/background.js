@@ -505,7 +505,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 // release checks
 
 let releasesRunning = null;
-let upload = { id: null, parts: [] }, exported = ''; // files on their way in and out, in parts (handlers importPart, exportPart)
+let upload = { id: null, parts: [] }, exported = { id: null, text: '' }; // files on their way in and out, in parts (handlers importPart, exportPart)
 const lastHit = new Map(); // host -> ts
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1219,14 +1219,16 @@ const handlers = {
   async exportFile() {
     const lib = await store.loadLibrary();
     const covers = await store.getCovers(await store.coverKeys());
-    exported = exportBackup(lib, (k) => covers.get(k));
+    const id = crypto.randomUUID(); // another export (a second page, a double click) replaces this one
+    exported = { id, text: exportBackup(lib, (k) => covers.get(k)) };
     await api.storage.local.set({ backupDue: Date.now() + BACKUP_EVERY_MS }); // a backup now: the next reminder in 30 days
     await editNotices((list) => list.filter((n) => n.kind !== 'backup')); // and done, however you got to Export
-    return { name: exportFileName(), size: exported.length }; // the page reads it with exportPart
+    return { id, name: exportFileName(), size: exported.text.length }; // the page reads it with exportPart
   },
-  exportPart({ from, to }) {
-    const part = exported.slice(from, to);
-    if (to >= exported.length) exported = ''; // read to the end: free it
+  exportPart({ id, from, to }) {
+    if (id !== exported.id) throw new Error('Export was interrupted: try again.');
+    const part = exported.text.slice(from, to);
+    if (to >= exported.text.length) exported = { id: null, text: '' }; // read to the end: free it
     return part;
   },
   async saveSettings({ cfg, token }) {
