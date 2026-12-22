@@ -52,7 +52,9 @@ function renderFolderTabs() {
 // data
 
 export async function load() {
+  const seq = state.prefsSeq;
   const [st, lib] = await Promise.all([send('state'), send('library')]);
+  if (seq !== state.prefsSeq) st.cfg = state.st.cfg; // a setting picked meanwhile: what this load read is older
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);
   const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];

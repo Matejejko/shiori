@@ -644,6 +644,20 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light only');
     assert.equal(await app.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(243, 236, 226)');
     await cfgIs({ theme: 'light' });
+    // a reload on its way when you pick read the settings from before: landing after the pick, it must not undo it
+    await sw.evaluate(() => {
+      const h = self.shiori.handlers;
+      self.shiori.real = { library: h.library }; self.shiori.asked = 0;
+      h.library = async (m) => { self.shiori.asked++; await new Promise((r) => setTimeout(r, 1500)); return self.shiori.real.library(m); };
+      chrome.runtime.sendMessage({ type: 'changed', what: 'library' }).catch(() => {});
+    });
+    await sw.evaluate(() => new Promise((done) => { const t = setInterval(() => { if (self.shiori.asked) { clearInterval(t); done(); } }, 20); }));
+    await app.waitForTimeout(300); // its settings have been read; its library is still on the way
+    await app.check('#prefs input[name=theme][value=dark]');
+    await cfgIs({ theme: 'dark' });
+    await app.waitForTimeout(2000);
+    assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), 'dark', 'the pick outlives the reload that was on its way');
+    await sw.evaluate(() => Object.assign(self.shiori.handlers, self.shiori.real));
     // back to the defaults for the tests after this one
     await app.check('#prefs input[name=theme][value=auto]');
     await app.check('#prefs input[name=accent][value=""]');

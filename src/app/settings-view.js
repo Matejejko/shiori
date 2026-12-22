@@ -138,7 +138,10 @@ prefsForm().addEventListener('change', async () => {
   const pick = (n) => f.querySelector(`input[name=${n}]:checked`)?.value;
   const prefs = { pageIndicator: f.pageIndicator.checked, boxNextUp: f.boxNextUp.checked, boxHover: f.boxHover.checked, theme: pick('theme'), accent: pick('accent'), boxMode: pick('boxMode'), boxSide: pick('boxSide') };
   $('boxHoverRow').hidden = prefs.boxMode !== 'compact';
-  applyTheme({ ...state.st.cfg, ...prefs }); // at once; saved just below
+  // at once, saved just below; a load already on its way read the settings from before this pick (app.js load)
+  const was = state.st.cfg;
+  state.st.cfg = { ...was, ...prefs }; state.prefsSeq = (state.prefsSeq || 0) + 1;
+  applyTheme(state.st.cfg);
   try {
     const cfg = (await send('savePrefs', { prefs })).cfg;
     // "Saved." only when the background really stored it (an old background still running after
@@ -150,7 +153,7 @@ prefsForm().addEventListener('change', async () => {
     applyTheme(cfg);
     msg.textContent = 'Saved.'; msg.className = 'small ok-text';
   } catch (e) {
-    applyTheme(state.st.cfg); renderPrefs(); // back to what is really saved
+    state.st.cfg = was; applyTheme(was); renderPrefs(); // back to what is really saved
     msg.textContent = e.message; msg.className = 'small err-text';
   }
 });
