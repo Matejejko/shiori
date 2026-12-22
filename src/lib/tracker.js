@@ -173,6 +173,9 @@ export function seriesOf(url) {
   let u;
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  // no manga address is this long, and the chapter-tail pattern takes the square of the length: a page
+  // sets its own address (replaceState) and would freeze the background with a megabyte of "-ch1"
+  if (u.pathname.length > 2048) return null;
   // generic site: like MangaPin's local sites, the slug is the series path on that host
   const slug = u.pathname.replace(GENERIC_CHAPTER_TAIL, '').replace(/\/+$/, '') || '/';
   return { siteId: u.hostname, slug, chap: genericChapter(u.pathname), generic: true };

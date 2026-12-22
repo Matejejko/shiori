@@ -8,7 +8,7 @@ import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
 import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
-import { locate } from '../src/lib/tracker.js';
+import { locate, seriesOf } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
 import { fakeDav } from './fakedav.mjs';
@@ -1209,4 +1209,16 @@ test('a request the background could not finish (the browser stopped it) says to
     const { send } = await import('../src/ui/dom.js?interrupted'); // (its own copy: dom.js reads the browser API when it loads)
     await assert.rejects(send('checkReleases'), /^Error: Interrupted: try again\.$/);
   } finally { delete globalThis.chrome; }
+});
+
+test('a page that sets a huge address of its own (replaceState) can\'t freeze the background', () => {
+  // the chapter-tail pattern takes the square of the length: 128 KB of "-ch1" took ~3 s here, 2 MB ~11 min
+  const huge = 'https://evil.example/' + '-ch1'.repeat(32000) + '/x';
+  const t0 = performance.now();
+  assert.equal(seriesOf(huge), null);
+  assert.ok(performance.now() - t0 < 500, `took ${Math.round(performance.now() - t0)} ms`);
+  // a long real address (a title in Japanese, percent-encoded) is still a series and its chapter
+  const s = seriesOf(`https://example.com/manga/${encodeURIComponent('進撃の巨人'.repeat(25))}/chapter-12/`);
+  assert.equal(s.chap, 12);
+  assert.ok(s.slug.startsWith('/manga/%E9%80%B2'));
 });
