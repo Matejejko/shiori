@@ -458,6 +458,23 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     };
     assert.equal(await refinish('keepend'), edited.endTs);
     assert.ok(await refinish('newend') > edited.endTs, 'Use today replaces it');
+    // three tabs with a box: a library change redraws them from one library load, not one each
+    const more = [await ctx.newPage(), await ctx.newPage()];
+    for (const p of more) await p.goto('https://arenascan.com/manga/e2e-seen/');
+    for (let i = 0; i < 50 && (await sw.evaluate(async () => (await chrome.storage.session.get('boxTabs')).boxTabs?.length || 0)) < 3; i++) await new Promise((r) => setTimeout(r, 100));
+    const loads = await sw.evaluate(async (id) => {
+      const store = self.shiori.store, real = store.withLock;
+      let n = 0;
+      store.withLock = function (fn, ...a) { if (String(fn).includes('cfg.pageIndicator')) n++; return real.call(this, fn, ...a); };
+      try {
+        const score = (await store.getEntry(id)).score === 2 ? 3 : 2; // a change, whatever it was
+        await self.shiori.handlers.edit({ id, patch: { score } });
+        await new Promise((r) => setTimeout(r, 1500));
+      } finally { store.withLock = real; }
+      return n;
+    }, seenEntry.id);
+    assert.ok(loads >= 1 && loads < 3, `${loads} library loads for 3 boxes`);
+    for (const p of more) await p.close();
     // the site's own in-page navigation to its main page: no box left behind
     await rd.evaluate(() => history.pushState({}, '', '/'));
     for (let i = 0; i < 30 && shown; i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }

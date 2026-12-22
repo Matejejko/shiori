@@ -86,7 +86,10 @@ function refreshBoxes() {
   clearTimeout(boxRefresh);
   boxRefresh = setTimeout(async () => {
     await boxTabsReady;
-    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false), () => { boxTabs.delete(tabId); saveBoxTabs(); });
+    if (!boxTabs.size) return;
+    // one library load for all the boxes: one each made 10 manga tabs cost 10 loads per save (~1 s at 5,000 series)
+    const got = await boxData().catch(() => undefined);
+    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false, got), () => { boxTabs.delete(tabId); saveBoxTabs(); });
   }, 500);
 }
 store.onChange = (what, lib) => {
@@ -259,14 +262,17 @@ const boxTabs = new Set(); // tabs showing the box: an in-page navigation to a p
 // kept in session storage: the worker sleeps after ~30 s idle and would forget the boxes it must update
 const boxTabsReady = api.storage.session.get('boxTabs').then(({ boxTabs: ids = [] }) => { for (const id of ids) boxTabs.add(id); }, () => {});
 const saveBoxTabs = () => api.storage.session.set({ boxTabs: [...boxTabs] }).catch(() => {});
-async function showIndicator(tabId, url, again = true) {
+// what a box is drawn from (null: boxes are off); the library read whole, under the lock
+const boxData = () => store.withLock(async () => {
+  const cfg = await store.getConfig();
+  return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
+});
+
+async function showIndicator(tabId, url, again = true, loaded = undefined) {
   try {
     await sitesReady;
     await learnFromPage(tabId, url);
-    const got = await store.withLock(async () => {
-      const cfg = await store.getConfig();
-      return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
-    });
+    const got = loaded !== undefined ? loaded : await boxData(); // (refreshBoxes loads it once for every tab)
     const { info, page, retry } = got ? await boxInfo(tabId, url, got.lib) : {};
     await boxTabsReady;
     if (!info) {
