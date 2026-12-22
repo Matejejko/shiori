@@ -7,6 +7,7 @@ const KIND = {
   down: 'is not answering', moved: 'sends Shiori elsewhere (a "we moved" page or another site)',
   blocked: 'answers new-chapter checks with a bot check', missing: 'says your series are not there (404)',
   error: 'answers with an error', layout: 'shows no chapter list Shiori can read (its page changed?)',
+  busy: 'asks Shiori to slow down (too many requests)',
 };
 
 // tone: the card's colour; pill: its status in a word or two

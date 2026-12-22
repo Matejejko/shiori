@@ -557,6 +557,7 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.equal(failKind({ requested: series, res: res('https://elsewhere.example/', 200, true), text: '' }), 'moved');
   assert.equal(failKind({ requested: series, res: res(series, 403), text: '<title>Just a moment...</title>' }), 'blocked');
   assert.equal(failKind({ requested: series, res: res(series, 404), text: '' }), 'missing');
+  assert.equal(failKind({ requested: series, res: res(series, 429), text: '' }), 'busy'); // too many requests: stop asking it this run
   assert.equal(failKind({ requested: series, res: res(series, 200), text: '<html>' }), null);
   // a redirect within the site to the series' current address is no move
   assert.equal(failKind({ requested: 'https://x.example/comics/a-domain-story/', res: res('https://x.example/comics/0123456789-a-domain-story/', 200, true), text: '' }), null);

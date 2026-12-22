@@ -532,6 +532,7 @@ async function fetchText(req, siteId = null) {
       const kind = failKind({ requested: req.url, res, text });
       if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
       if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
+      if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
       if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     }
     return text;
@@ -567,11 +568,16 @@ function runReleaseChecks({ ids = null, force = false }) {
     const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
     movedTo.clear();
     for (const e of due) {
+      const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
+      if (st.stop) continue; // its series wait for the next run (no check time, no error: they stay due)
       let r;
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
-      const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null };
       if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok++;
+      st.inRow = r.error && SITE_GONE.has(r.kind) ? st.inRow + 1 : 0;
+      // a site that refuses Shiori (429, a bot check) or has stopped answering is not asked again this run:
+      // a dead site costs 25 s per series, and every other site's series wait behind it
+      if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
       relchk[e.id] = Date.now();
       const errs = (await api.storage.local.get('relerr')).relerr || {};

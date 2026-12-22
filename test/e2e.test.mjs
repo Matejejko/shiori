@@ -1183,6 +1183,32 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(n < 20, `${n} messages in a second`);
   });
 
+  await t.test('release checks stop asking a site that says "too many requests" or has stopped answering; its series wait', async () => {
+    const hits = { busy: 0, gone: 0 };
+    await ctx.route('https://e2e-busy.example/**', (r) => { hits.busy++; r.fulfill({ status: 429, contentType: 'text/html', body: '<title>Too many requests</title>' }); });
+    await ctx.route('https://e2e-gone.example/**', (r) => { hits.gone++; r.abort('connectionrefused'); });
+    const ids = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const base = lib.entries.get(lib.order[0]), out = [];
+      for (const [host, n] of [['e2e-busy.example', 3], ['e2e-gone.example', 5]]) {
+        for (let i = 0; i < n; i++) {
+          const id = `Bk${host[4]}${i}xxxxxx`.slice(0, 10);
+          lib.entries.set(id, { ...base, id, siteId: host, slug: `/manga/s${i}`, url: `https://${host}/manga/s${i}`, name: `${host} ${i}`, img: undefined });
+          lib.order.push(id); out.push(id);
+        }
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }));
+    const r = await sw.evaluate((x) => self.shiori.runReleaseChecks({ ids: x, force: true }), ids);
+    assert.deepEqual(hits, { busy: 1, gone: 3 }, 'one 429, three refused connections in a row: then no more');
+    assert.equal(r.checked, 4);
+    assert.match(r.errors.find((e) => e.id === ids[0]).error, /e2e-busy\.example asks Shiori to slow down \(HTTP 429\)/);
+    const { relchk = {} } = await sw.evaluate(() => chrome.storage.local.get('relchk'));
+    assert.deepEqual(ids.map((i) => !!relchk[i]), [true, false, false, true, true, true, false, false], 'the others stay due for the next run');
+    await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
+  });
+
   await t.test('a big file goes in parts (one message holds at most 64 MiB): it arrives whole, or says it did not', async () => {
     const r = await sw.evaluate(async () => {
       const h = self.shiori.handlers;

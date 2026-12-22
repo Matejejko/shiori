@@ -19,7 +19,8 @@ const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 /**
  * Why a fetch failed, from the response (or none: not answering).
  * down: no answer (DNS, connection, timeout) · moved: sent to another domain or to a "we moved" page ·
- * blocked: a bot check (works in your browser) · missing: 404/410 · error: the site's own error (5xx).
+ * blocked: a bot check (works in your browser) · busy: too many requests (429) · missing: 404/410 ·
+ * error: the site's own error (5xx).
  */
 export function failKind({ requested, res, text } = {}) {
   if (!res) return 'down';
@@ -31,6 +32,7 @@ export function failKind({ requested, res, text } = {}) {
     if (/(^|\/)(domain[-_]?(move|moved|change)|moved|new[-_]?domains?|domains)(\/|\.|$)/i.test(to.pathname)) return 'moved';
   }
   if (text !== undefined && isBlockedPage(text)) return 'blocked';
+  if (res.status === 429) return 'busy';
   if (res.status === 404 || res.status === 410) return 'missing';
   if (res.status >= 500) return 'error';
   return null; // it answered: anything wrong is the page itself (layout)
