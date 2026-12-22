@@ -86,7 +86,7 @@ function refreshBoxes() {
 }
 store.onChange = (what, lib) => {
   if (lib) setSiteHosts(lib.sites);
-  updateBadge();
+  updateBadge(lib);
   if (what === 'library') scheduleSync();
   broadcast({ type: 'changed', what });
   refreshBoxes();
@@ -129,9 +129,9 @@ async function remindBackup(now = Date.now()) {
   if (backupDue) await addNotices([{ kind: 'backup' }]);
 }
 
-async function updateBadge() {
+async function updateBadge(saved) {
   try {
-    const lib = await store.loadLibrary();
+    const lib = saved || await store.loadLibrary(); // a save hands its library: no second read of it
     const cfg = await store.getConfig();
     let n = 0;
     for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e)) n++;
