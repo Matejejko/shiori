@@ -137,7 +137,7 @@ export async function findDomains(siteId, { entries, pages = [], listed = [], fe
  */
 export function iconLinks(html, base) {
   const found = [];
-  for (const tag of String(html || '').match(/<link\b[^>]*>/gi) || []) {
+  for (const tag of String(html || '').match(/<link\b[^<>]*>/gi) || []) {
     const attr = (n) => (tag.match(new RegExp(`\\b${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')) || []).slice(1).find((v) => v !== undefined);
     const rel = (attr('rel') || '').toLowerCase();
     if (!/\bicon\b|apple-touch-icon/.test(rel)) continue;

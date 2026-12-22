@@ -271,3 +271,18 @@ test('covers for series without one: per-site source, the series\' own image, ht
   const vx = { siteId: 'vortex', slug: 'a-space-marine-got-a-status-window' };
   assert.equal(coverFromResponse(vx, t('vortex-post-api.json'), coverSource(vx)), 'https://storage.vortexscans.org/upload/series/featured/4/0e4535c6-25fa-4b45-8819-a32375461e2f.png');
 });
+
+test('a page of unclosed tags does not stall the worker: cover, icon and locked-chapter lookups stay linear', async () => {
+  const { coverFromResponse } = await import('../src/lib/adapters.js');
+  const { iconLinks } = await import('../src/lib/sitehealth.js');
+  const evil = (tag) => `<${tag} `.repeat(50000); // ~300 KB, no tag ever closed
+  const t = performance.now();
+  assert.equal(coverFromResponse({ siteId: 'nosuchsite' }, evil('meta') + evil('img'), 'https://x.example/'), null);
+  assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, evil('script'), 'https://comix.to/'), null);
+  assert.deepEqual(iconLinks(evil('link'), 'https://x.example/').filter((u) => !u.endsWith('/favicon.ico')), []);
+  getAdapter('thunder').list.parse({ slug: 'x' }, '<li data-num="1"><a '.repeat(15000), { url: 'https://x.example/' }, {}, { extractChapterLinks: () => [] });
+  const ms = performance.now() - t;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+  // and real tags still match
+  assert.equal(coverFromResponse({ siteId: 'nosuchsite' }, '<meta property="og:image" content="/c.webp">', 'https://x.example/s/'), 'https://x.example/c.webp');
+});

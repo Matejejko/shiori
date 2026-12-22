@@ -52,7 +52,7 @@ const json = (text) => { try { return JSON.parse(text); } catch { return null; }
 // Comix: the series page embeds its data (incl. the poster) as JSON; the "detail" query is this
 // series (the others are recommendations).
 function comixPoster(html) {
-  const m = /<script[^>]*id="initial-data"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  const m = /<script[^<>]*id="initial-data"[^<>]*>([\s\S]*?)<\/script>/.exec(html);
   const d = m && json(m[1]);
   for (const [k, q] of Object.entries(d?.queries || {})) if (k.includes('"detail"')) return q?.poster?.large || q?.poster?.medium || null;
   return null;
@@ -130,7 +130,7 @@ export const SITES = {
       requests: (e, a) => [{ url: `https://${a.host}/comics/${encodeURIComponent(stripThemesiaId(e.slug))}/` }],
       // coin-locked chapters: no link in the list, but the "New Chapter" button still points at the newest
       parse: (e, text, req, ctx, h) => {
-        const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^>]*lockedChapterModal/g)].map((m) => Number(m[1])));
+        const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^<>]*lockedChapterModal/g)].map((m) => Number(m[1])));
         return { chapters: h.extractChapterLinks(e, text, req.url).filter((c) => !locked.has(c.chap)), complete: true };
       },
     },
