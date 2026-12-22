@@ -356,6 +356,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     shown = await readIndicator();
     assert.match(shown, /Pin to Shiori.*Name.*Folder.*Start at chapter \(23 if empty\).*Cancel.*Pin/);
     assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), ''); // (a page can search field values)
+    // and placeholders: the hints are in the labels, drawn from data-t like all the box's text
+    assert.equal(await inBox((st) => [...st.root.querySelectorAll('input')].filter((n) => n.placeholder).length), 0);
+    assert.equal(await rd.evaluate(() => window.find('from the page')), false);
     assert.deepEqual(await inBox((st) => [...st.root.querySelectorAll('[name=folder] option')].map((o) => o.textContent).slice(0, 5)), ['Reading', 'Hiatus', 'Planned', 'Completed', 'Dropped']);
     // typing in it never reaches the site's own keyboard shortcuts
     await rd.evaluate(() => { window.__keys = 0; document.addEventListener('keydown', () => { window.__keys++; }); });
