@@ -79,7 +79,10 @@ function welcome() {
     h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }));
 }
 
-for (const id of ['q', 'fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventListener('input', renderGrid);
+for (const id of ['fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventListener('input', renderGrid);
+// a big library takes a good part of a second to draw: search once typing pauses, not on every letter
+let typing = null;
+$('q').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(renderGrid, 150); });
 $('checkAll').addEventListener('click', async () => {
   if ($('checkAll').getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
   $('checkAll').setAttribute('aria-disabled', 'true'); $('checkAll').textContent = 'Checking…';

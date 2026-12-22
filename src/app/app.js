@@ -59,8 +59,7 @@ export async function load() {
   if (keys.length) Object.assign(state.covers, await getCovers(keys));
   renderSyncPill();
   renderFilters();
-  renderFolderTabs();
-  renderGrid();
+  renderFolderTabs(); // draws the grid too (showTab), when the library is in front
   renderNotices();
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
