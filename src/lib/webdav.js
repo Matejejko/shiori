@@ -50,7 +50,10 @@ export class WebDav {
   async request(method, path, { headers = {}, body, okStatuses, size = 0 } = {}) {
     // one deadline for the whole exchange, body included: a connection that stalls mid-download
     // must not keep the sync waiting forever. A big file gets 1 s more per 20 KB, sent or expected back
-    // (`size`): a 2.6 MB library.json still goes through a 0.2 Mbit/s link
+    // (`size`): a 2.6 MB library.json still goes through a 0.2 Mbit/s link.
+    // shortcut: so a stall is noticed only at that deadline ("Syncing…" 80 s for a 1 MB library.json, 4.7 min for a new
+    // device's first read, which allows 5 MB; nothing is lost, the sync fails and retries). A deadline for the answer's
+    // headers and then one per piece of its body would notice it in 30 s: worth it once stalls are reported
     const ms = this.timeoutMs + Math.ceil(Math.max(size, typeof body === 'string' ? new Blob([body]).size : body?.byteLength || 0) / 20);
     let res;
     for (let i = 0; ; i++) {
