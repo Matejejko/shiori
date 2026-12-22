@@ -503,6 +503,29 @@ let upload = { id: null, parts: [] }, exported = ''; // files on their way in an
 const lastHit = new Map(); // host -> ts
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// what a site sends is read up to 10 MB: a series page is well under one, and reading and parsing a 100 MB
+// page took 20 s of the worker per series. A page that stalls or is cut off counts as not answering.
+const PAGE_MAX = 10 * 1024 * 1024;
+async function readPage(res, host) {
+  const fail = (msg, kind) => Object.assign(new Error(msg), { kind });
+  const tooBig = () => fail(`${host} sent a page of over 10 MB, which is no series page`, 'error');
+  if (Number(res.headers.get('content-length')) > PAGE_MAX) throw tooBig();
+  if (!res.body) return '';
+  const reader = res.body.getReader(), dec = new TextDecoder(); // UTF-8, as res.text()
+  let text = '', size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + dec.decode();
+      if ((size += value.length) > PAGE_MAX) { reader.cancel().catch(() => {}); throw tooBig(); }
+      text += dec.decode(value, { stream: true });
+    }
+  } catch (err) {
+    if (err.kind) throw err;
+    throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'the connection dropped'})`, 'down');
+  }
+}
+
 /**
  * Fetch a site's page or API for a release check or a lookup. A failure says why (err.kind, see
  * sitehealth.failKind). A site that sends Shiori on to another of its own domains just works there
@@ -525,7 +548,7 @@ async function fetchText(req, siteId = null) {
     // browser's disk cache, where a virus scanner may flag a page it never showed you
     try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
-    const text = await res.text();
+    const text = await readPage(res, host);
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
     if (to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname)) movedTo.set(siteId, to.hostname);
     else {
@@ -574,9 +597,9 @@ function runReleaseChecks({ ids = null, force = false }) {
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
       if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok++;
-      st.inRow = r.error && SITE_GONE.has(r.kind) ? st.inRow + 1 : 0;
-      // a site that refuses Shiori (429, a bot check) or has stopped answering is not asked again this run:
-      // a dead site costs 25 s per series, and every other site's series wait behind it
+      st.inRow = r.error && (SITE_GONE.has(r.kind) || r.kind === 'error') ? st.inRow + 1 : 0;
+      // a site that refuses Shiori (429, a bot check), has stopped answering or fails (5xx) 3 times in a row is
+      // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
       if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
       relchk[e.id] = Date.now();

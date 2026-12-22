@@ -32,7 +32,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers);
     // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
     // resolves names itself, it does load the page)
-    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1'],
+    // e2e-drop/e2e-big.example: a site on this machine that cuts its pages off or sends too much
+    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1'],
   });
   const consoleErrors = [];
   const watch = (p, label) => {
@@ -1183,29 +1184,50 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(n < 20, `${n} messages in a second`);
   });
 
-  await t.test('release checks stop asking a site that says "too many requests" or has stopped answering; its series wait', async () => {
-    const hits = { busy: 0, gone: 0 };
+  await t.test('release checks stop asking a site that says "too many requests", has stopped answering or fails; its series wait', async () => {
+    const hits = { busy: 0, gone: 0, err: 0, drop: 0, big: 0, huge: 0 };
     await ctx.route('https://e2e-busy.example/**', (r) => { hits.busy++; r.fulfill({ status: 429, contentType: 'text/html', body: '<title>Too many requests</title>' }); });
     await ctx.route('https://e2e-gone.example/**', (r) => { hits.gone++; r.abort('connectionrefused'); });
-    const ids = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+    await ctx.route('https://e2e-err.example/**', (r) => { hits.err++; r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Service unavailable</title>' }); });
+    await ctx.route('https://e2e-huge.example/**', (r) => { hits.huge++; r.fulfill({ status: 200, contentType: 'text/html', body: 'x'.repeat(11 * 1024 * 1024) }); });
+    // a page cut off after its first bytes, and one that streams on past 10 MB (no length said up front)
+    const site = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      if (req.headers.host.startsWith('e2e-drop')) { hits.drop++; res.write('<!doctype html><a href="/manga/s0/chapter-1">1</a>'); setTimeout(() => res.destroy(), 50); return; }
+      hits.big++;
+      const mb = '<p>' + 'x'.repeat(1024 * 1024) + '</p>';
+      for (let i = 0; i < 11; i++) res.write(mb);
+      res.end();
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    t.after(() => site.close());
+    const local = (host, i) => `http://${host}:${site.address().port}/manga/s${i}`;
+    const ids = await sw.evaluate(async (local) => self.shiori.store.withLock(async () => {
       const lib = await self.shiori.store.loadLibrary();
       const base = lib.entries.get(lib.order[0]), out = [];
-      for (const [host, n] of [['e2e-busy.example', 3], ['e2e-gone.example', 5]]) {
+      for (const [host, n] of [['e2e-busy.example', 3], ['e2e-gone.example', 5], ['e2e-err.example', 4], ['e2e-drop.example', 4], ['e2e-big.example', 2], ['e2e-huge.example', 1]]) {
         for (let i = 0; i < n; i++) {
-          const id = `Bk${host[4]}${i}xxxxxx`.slice(0, 10);
-          lib.entries.set(id, { ...base, id, siteId: host, slug: `/manga/s${i}`, url: `https://${host}/manga/s${i}`, name: `${host} ${i}`, img: undefined });
+          const id = `Bk${host[4]}${host[5]}${i}xxxxx`.slice(0, 10);
+          const url = local[host] ? local[host].replace('/s0', `/s${i}`) : `https://${host}/manga/s${i}`;
+          lib.entries.set(id, { ...base, id, siteId: host, slug: local[host] ? url : `/manga/s${i}`, url, name: `${host} ${i}`, img: undefined });
           lib.order.push(id); out.push(id);
         }
       }
       await self.shiori.store.saveLibrary(lib);
       return out;
-    }));
+    }), { 'e2e-drop.example': local('e2e-drop.example', 0), 'e2e-big.example': local('e2e-big.example', 0) });
     const r = await sw.evaluate((x) => self.shiori.runReleaseChecks({ ids: x, force: true }), ids);
-    assert.deepEqual(hits, { busy: 1, gone: 3 }, 'one 429, three refused connections in a row: then no more');
-    assert.equal(r.checked, 4);
-    assert.match(r.errors.find((e) => e.id === ids[0]).error, /e2e-busy\.example asks Shiori to slow down \(HTTP 429\)/);
+    assert.deepEqual(hits, { busy: 1, gone: 3, err: 3, drop: 3, big: 2, huge: 1 }, 'one 429; three refused connections, 5xx or cut-off pages in a row: then no more');
+    assert.equal(r.checked, 13);
+    const error = (i) => r.errors.find((e) => e.id === ids[i]).error;
+    assert.match(error(0), /e2e-busy\.example asks Shiori to slow down \(HTTP 429\)/);
+    assert.match(error(8), /HTTP 503 from e2e-err\.example/);
+    assert.match(error(12), /e2e-drop\.example:\d+ is not answering \(the connection dropped\)/);
+    assert.match(error(16), /e2e-big\.example:\d+ sent a page of over 10 MB/);
+    assert.match(error(18), /e2e-huge\.example sent a page of over 10 MB/);
     const { relchk = {} } = await sw.evaluate(() => chrome.storage.local.get('relchk'));
-    assert.deepEqual(ids.map((i) => !!relchk[i]), [true, false, false, true, true, true, false, false], 'the others stay due for the next run');
+    assert.deepEqual(ids.map((i) => !!relchk[i]), [true, false, false, true, true, true, false, false,
+      true, true, true, false, true, true, true, false, true, true, true], 'the others stay due for the next run');
     await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
   });
 

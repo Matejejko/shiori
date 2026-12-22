@@ -380,5 +380,6 @@ valir): a series shows them as new when they are free to read, and *next* never 
 
 Release checks run for the folder chosen in ☰ → Sync settings (default: Reading), each series at most
 every 6 h, 1.5 s apart per host. A site that answers with a bot challenge or "too many requests" (429),
-or doesn't answer 3 times in a row, is not asked again in that run: the series that failed says why
-("check failed"), and the site's other series wait for the next run.
+or 3 times in a row doesn't answer, cuts its page off or fails with its own error (5xx), is not asked again
+in that run: the series that failed says why ("check failed"), and the site's other series wait for the
+next run. Shiori reads at most 10 MB of a page (a series page is far smaller).
