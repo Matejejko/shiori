@@ -1338,7 +1338,10 @@ const handlers = {
           if (!/^-?\d+$/.test(k)) continue;
           const n = String(want[k] ?? '').slice(0, 60);
           if (n === (was[k] ?? '')) continue;
-          next[kind][k] = { name: n, ts: now }; // '' = removed (syncs as a removal)
+          // '' = removed (syncs as a removal). Later than the name it replaces, which another PC may have
+          // stamped with a clock ahead of this one's: the next sync would undo yours
+          const t = next[kind][k]?.ts;
+          next[kind][k] = { name: n, ts: Math.max(now, typeof t === 'number' ? t + 1 : 0) };
         }
       }
       lib.labels = next;

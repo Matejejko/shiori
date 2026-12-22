@@ -778,6 +778,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.check('#prefs input[name=pageIndicator]');
     await cfgIs({ pageIndicator: true });
     await app.click('#folderTabs button[data-folder=""]');
+    // a folder name you save wins over the one it replaced, also one another PC stamped with its clock ahead
+    const named = await sw.evaluate(async () => {
+      const store = self.shiori.store;
+      const set = (v) => store.withLock(async () => { const lib = await store.loadLibrary(); lib.labels = { ...lib.labels, folder: { ...lib.labels?.folder, 1: v } }; await store.saveLibrary(lib); });
+      const orig = (await store.loadLibrary()).labels?.folder?.[1];
+      const ahead = Date.now() + 9 * 60e3; // (sync allows 10 min either way)
+      await set({ name: 'From the other PC', ts: ahead });
+      await self.shiori.handlers.saveLabels({ labels: { folder: { 1: 'Mine' } }, base: { folder: { 1: 'From the other PC' } } });
+      const l = (await store.loadLibrary()).labels.folder[1];
+      await set(orig);
+      return { name: l.name, wins: l.ts > ahead };
+    });
+    assert.deepEqual(named, { name: 'Mine', wins: true }, 'the next sync would undo the rename');
   });
 
   await t.test('reading box: a small tab while reading (next chapter one click away), full or on the left when set', async () => {
