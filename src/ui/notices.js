@@ -22,6 +22,7 @@ function openPage(tab) {
 }
 
 let shown = null; // the list on screen: every library change redraws the page, and the same notices must not be read out again
+const refused = new Map(); // nid -> why its fix was refused (the background keeps the notice): said until it goes
 export async function renderNotices() {
   let box = document.getElementById('notices');
   if (!box) { box = h('div', { id: 'notices', attrs: { 'aria-live': 'polite' } }); document.body.append(box); shown = null; }
@@ -34,7 +35,7 @@ export async function renderNotices() {
     const t = noticeText(n);
     const act = (a) => async (ev) => {
       for (const b of ev.currentTarget.closest('.notice').querySelectorAll('button')) b.disabled = true;
-      await send('notice', { nid: n.nid, act: a }).catch(() => {});
+      await send('notice', { nid: n.nid, act: a }).catch((e) => refused.set(n.nid, e.message));
       if (a === 'fix' && t.page) openPage(t.page);
       shown = null; // its buttons are disabled: draw it again even if it is still there
       await renderNotices();
@@ -43,6 +44,7 @@ export async function renderNotices() {
       h('div', { class: 'grow' },
         h('strong', { text: t.title }),
         h('p', { class: 'small', text: t.body }),
+        refused.has(n.nid) ? h('p', { class: 'small err-text', text: refused.get(n.nid) }) : null,
         h('button', { type: 'button', text: t.fix, on: { click: act('fix') } })),
       h('button', { type: 'button', class: 'x', text: '×', attrs: { 'aria-label': 'Dismiss this notice' }, on: { click: act('dismiss') } }));
   }));

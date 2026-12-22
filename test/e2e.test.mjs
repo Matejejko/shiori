@@ -1096,6 +1096,17 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForFunction(() => !document.querySelector('#notices .notice'));
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);
     assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
+    // a fix the background refuses (you read on since the notice) says why, and the notice stays
+    await sw.evaluate(async (id) => {
+      await chrome.storage.local.set({ notices: [{ kind: 'progress', id, name: 'Test series', from: 1, to: 49, nid: 'n2', at: Date.now() }] });
+      chrome.runtime.sendMessage({ type: 'noticesChanged' }).catch(() => {});
+    }, id);
+    await app.waitForSelector('#notices .notice');
+    await app.click('#notices .notice button:not(.x)');
+    await app.waitForFunction(() => /Progress changed since this notice: set it in the series window/.test(document.querySelector('#notices')?.textContent || ''), null, { timeout: 5000 });
+    assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);
+    await app.click('#notices .notice button.x');
+    await app.waitForFunction(() => !document.querySelector('#notices .notice'));
   });
 
   await t.test('without sync, a notice asks for a backup: a week after the first series, then every 30 days; its button opens Import / Export', async () => {
