@@ -8,7 +8,7 @@ is tracked, and how each site is read. Building or testing Shiori: [development.
 All network requests come from the background worker. A sync reads `Shiori/library.json`, merges it with
 the library in this browser, and writes it back with `If-Match` (the server refuses the write if another
 device wrote in between; Shiori then reads again and merges again). It runs 5 s after a change and every
-15 min. What is on the server, in `/Shiori/`:
+15 min; while a release check is running, at most once a minute. What is on the server, in `/Shiori/`:
 
 - `library.json` — entries + tombstones + labels + merge metadata (`format: shiori-library`, `version`).
   A device that meets a newer `version` stops syncing and asks to be updated instead of rewriting it.
