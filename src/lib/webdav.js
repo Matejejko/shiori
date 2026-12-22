@@ -71,6 +71,10 @@ export class WebDav {
       await new Promise((r) => setTimeout(r, 250 * 2 ** i));
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
+    // sent on to another server: the browser leaves the password behind, so its "no" there is no password problem
+    if (res.redirected && new URL(res.url).origin !== new URL(this.root).origin) {
+      throw new DavError(`The server sends Shiori on to ${new URL(res.url).origin}: enter that address in Sync settings (${method} ${path || '/'})`, res.status, 'http');
+    }
     if (res.status === 401 || res.status === 403) {
       throw new DavError(`The server refused this username and app password: check both (${res.status}, ${method} ${path || '/'})`, res.status, 'auth');
     }

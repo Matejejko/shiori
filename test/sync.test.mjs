@@ -204,6 +204,16 @@ function scenarios(label, makeDav) {
   });
 }
 
+test('a WebDAV address that sends Shiori on to another server says so, instead of blaming the password', async (t) => {
+  const { createServer } = await import('node:http');
+  const listen = (fn) => new Promise((r) => { const s = createServer(fn).listen(0, '127.0.0.1', () => r(s)); });
+  const there = await listen((req, res) => { res.writeHead(401); res.end(); }); // the password never arrives there
+  const here = await listen((req, res) => { res.writeHead(308, { location: `http://localhost:${there.address().port}/real/` }); res.end(); });
+  t.after(() => { here.close(); there.close(); });
+  const dav = new WebDav({ url: `http://127.0.0.1:${here.address().port}/port/`, user: 'u', token: 't' });
+  await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'http' && /^The server sends Shiori on to http:\/\/localhost:\d+: enter that address/.test(e.message));
+});
+
 // --- in-process fake (always) ---
 {
   const server = fakeDav();
