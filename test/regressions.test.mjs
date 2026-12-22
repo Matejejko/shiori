@@ -1222,3 +1222,15 @@ test('a page that sets a huge address of its own (replaceState) can\'t freeze th
   assert.equal(s.chap, 12);
   assert.ok(s.slug.startsWith('/manga/%E9%80%B2'));
 });
+
+test('the reading box names only generic fonts: a page\'s own fonts apply in it, and would learn the names it draws', () => {
+  // a page that defines "Segoe UI" (or any named family) per character sees which characters the box draws
+  const src = readFileSync(new URL('../src/lib/page-indicator.js', import.meta.url), 'utf8');
+  const GENERIC = new Set(['system-ui', 'sans-serif', 'serif', 'monospace', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math']);
+  const decls = [...src.matchAll(/font(?:-family)?\s*:\s*([^;}]+)/g)].map((m) => m[1].trim()).filter((v) => v !== 'inherit');
+  assert.ok(decls.length >= 1);
+  for (const v of decls) {
+    const families = v.replace(/^.*?\d+(?:\.\d+)?px(?:\/[\d.]+)?\s+/, '').split(',').map((f) => f.trim());
+    for (const f of families) assert.ok(GENERIC.has(f), `the box names the font ${f}`);
+  }
+});

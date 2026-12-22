@@ -93,8 +93,9 @@ export function renderPageIndicator(info) {
       --ac: ${ac}; --acink: ${accent || !dark ? '#fff' : hex(def.darkInk)};
       /* the ribbon and focus ring: a chosen dark accent is lifted to show on the dark box */
       --acmark: ${dark && accent ? `color-mix(in srgb, ${accent} 55%, #ece8e1)` : 'var(--ac)'};
-      /* 12px on phones (and below 900px wide); bigger screens below */
-      font: 500 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+      /* 12px on phones (and below 900px wide); bigger screens below. Generic families only: the page's own
+         fonts apply in here too, and one named "Segoe UI" per character would learn the names the box draws */
+      font: 500 12px/1.3 system-ui, sans-serif;
       position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
       border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); }
     .anim { animation: shiori-in .15s ease-out; }
