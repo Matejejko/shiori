@@ -20,6 +20,10 @@ device wrote in between; Shiori then reads again and merges again). It runs 5 s 
 
 Each device drops covers that no series uses any more (deleted series); the server keeps them all.
 
+When nothing changed here or on the server, a sync is one `HEAD` of `library.json`. The full file is read
+at least hourly anyway, and the `covers/` folder is listed only then, after a change, or after covers that
+did not all go through.
+
 A bare server address (`https://cloud.example.com`) is looked up as `/remote.php/webdav/`, then
 `/dav/files/<user>/` (OpenCloud, Nextcloud, ownCloud); any other address is used as given.
 

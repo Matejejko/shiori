@@ -142,13 +142,13 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     await store.setSyncState({ dirsOk: true });
   }
 
-  let merged;
+  let merged, unchanged = false;
   // Cheap no-op check: nothing changed locally and the server still has what we last saw. The ETag
   // alone is not enough: Nextcloud (35, verified) can keep it for a different file written in the same
   // second, so the size must match too, and a full read happens at least hourly whatever HEAD says.
   if (!state.dirty && state.etag && now() - (state.readAt || 0) < FULL_READ_MS) {
     const head = await dav.head(DOC);
-    if (head && head.etag === state.etag && (!head.size || !state.size || head.size === state.size)) merged = await store.loadLibrary();
+    if (head && head.etag === state.etag && (!head.size || !state.size || head.size === state.size)) { merged = await store.loadLibrary(); unchanged = true; }
   }
   while (!merged) {
     stats.attempts++;
@@ -209,6 +209,13 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   await store.setSyncState({ syncedSeq: seqAtStart });
 
   // ---- covers ---------------------------------------------------------------------------
+  // nothing changed on either side since a cover pass that went through: no cover to move either (a new
+  // cover comes with a change to its series; one another device uploads late comes with the hourly full read)
+  if (unchanged && state.coversOk) {
+    await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats });
+    return stats;
+  }
+  if (state.coversOk) await store.setSyncState({ coversOk: false }); // until this pass is through (a worker stopped mid-way)
   const listing = await dav.propfind(COVERS + '/', 1);
   if (listing === null) { await store.setSyncState({ dirsOk: false }); throw new DavError('covers folder missing on server', 404); }
   const remoteFiles = new Set(listing.filter((x) => !x.self && !x.dir).map((x) => x.name));
@@ -255,6 +262,6 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   await store.putCovers(got);
   if (coverErr) throw coverErr;
 
-  await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart });
+  await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart, coversOk: true });
   return stats;
 }

@@ -298,6 +298,24 @@ test('covers stop at a refused login, "too many requests", maintenance or no ans
   assert.equal(puts, covers);
 });
 
+test('a sync with nothing changed on either side is one HEAD: covers are listed again only after a cover pass that failed', async () => {
+  const methods = [];
+  let fail = true;
+  const { store, dav } = await coverDevice((server) => async (url, opts) => {
+    methods.push(opts.method);
+    if (fail && opts.method === 'PUT' && url.includes('/covers/')) return new Response('', { status: 500 });
+    return server.fetch(url, opts);
+  });
+  await assert.rejects(syncOnce({ store, dav }), /HTTP 500/); // the library went up, the covers did not
+  fail = false;
+  methods.length = 0;
+  const retry = await syncOnce({ store, dav }); // nothing changed, but the covers are still to go
+  assert.ok(methods.includes('PROPFIND') && retry.coversUp > 0, methods.join());
+  methods.length = 0;
+  await syncOnce({ store, dav });
+  assert.deepEqual(methods, ['HEAD']);
+});
+
 test('a big file gets more time than a small one: 1 s more per 20 KB, sent or expected back', async () => {
   // every answer takes 150 ms; the plain deadline is 100 ms
   const slow = (url, opts) => new Promise((resolve, reject) => {
@@ -309,4 +327,27 @@ test('a big file gets more time than a small one: 1 s more per 20 KB, sent or ex
   await dav.put('big', 'é'.repeat(2000)); // 4,000 bytes: 100 ms + 4000 / 20 = 300 ms
   await assert.rejects(dav.getText('small'), /timed out/);
   assert.equal((await dav.getText('big', { size: 4000 })).text, 'x');
+});
+
+test('a cover pass the worker never finishes is done again by the next sync, even with nothing changed', async () => {
+  const methods = [];
+  let stop = false;
+  const { store, dav } = await coverDevice((server) => (url, opts) => {
+    methods.push(opts.method);
+    if (stop && opts.method === 'PROPFIND') return new Promise(() => {}); // the worker is stopped here
+    return server.fetch(url, opts);
+  });
+  await syncOnce({ store, dav }); // all up, covers included
+  const lib = await store.loadLibrary();
+  setProgress(lib, lib.order[0], 99);
+  await store.saveLibrary(lib);
+  stop = true;
+  methods.length = 0;
+  syncOnce({ store, dav }); // the change goes up; the cover pass after it never ends
+  for (let i = 0; i < 200 && !methods.includes('PROPFIND'); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(methods.includes('PROPFIND'));
+  stop = false;
+  methods.length = 0;
+  await syncOnce({ store, dav });
+  assert.ok(methods.includes('PROPFIND'), `the covers are listed again: ${methods.join()}`);
 });
