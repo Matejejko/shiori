@@ -147,6 +147,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#folderTabs button[data-folder=""]');
   });
 
+  await t.test('a library page that opens draws its grid once', async () => {
+    const pg = await ctx.newPage();
+    await pg.addInitScript(() => {
+      window.__added = 0;
+      new MutationObserver((recs) => { for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && n.classList.contains('tile')) window.__added++; })
+        .observe(document, { childList: true, subtree: true });
+    });
+    await pg.goto(`${base}/src/app/app.html`);
+    await pg.waitForSelector('#grid .tile', { state: 'attached' });
+    await new Promise((r) => setTimeout(r, 1000)); // (a second draw comes right after the first)
+    const [added, shown] = await pg.evaluate(() => [window.__added, document.querySelectorAll('#grid .tile').length]);
+    assert.ok(shown > 0);
+    assert.equal(added, shown, 'each tile drawn once');
+    await pg.close();
+  });
+
   await t.test('export through the UI is a Shiori backup holding every imported entry and cover', async () => {
     await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
     const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#export')]);

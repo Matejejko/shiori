@@ -113,4 +113,5 @@ api.runtime.onMessage.addListener((m) => {
 // the tab you left (or the one the popup asks for): read before load() shows the library and saves that
 let lastTab = 'library', lastFolder = '';
 try { lastTab = localStorage.getItem('shiori.tab') || 'library'; lastFolder = localStorage.getItem('shiori.folder') || ''; } catch { /* ignore */ }
-load().then(() => showTab(lastTab, lastFolder)).catch((e) => { clear($('grid')).append(h('p', { class: 'err-text', text: 'Error: ' + e.message })); });
+state.folder = lastFolder; // load() draws the library with it (renderFolderTabs): once, not again after
+load().then(() => { if (lastTab !== 'library') showTab(lastTab, lastFolder); }).catch((e) => { clear($('grid')).append(h('p', { class: 'err-text', text: 'Error: ' + e.message })); });
