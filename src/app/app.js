@@ -86,16 +86,27 @@ $('syncNow').addEventListener('click', async () => {
   if (r && r.ok === false) { $('sync').textContent = 'Sync failed: ' + r.error; $('sync').title = r.error; }
   announce(r && r.ok === false ? 'Sync failed: ' + r.error : $('sync').title);
 });
-let reloadTimer = null;
+// a change (a sync, a release check that found a chapter) redraws the page, at most once per 3× what a redraw
+// costs: a release run changes a series every 1.5 s, and redrawing thousands of tiles each time froze the page
+let reloadTimer = null, loading = false, again = false, loadMs = 0;
+function reload() {
+  if (loading) { again = true; return; } // one more once this one is done
+  if (reloadTimer) return;
+  reloadTimer = setTimeout(async () => {
+    reloadTimer = null; loading = true;
+    const t = performance.now();
+    await load().catch(() => {});
+    loadMs = performance.now() - t; loading = false;
+    if (again) { again = false; reload(); }
+  }, Math.max(300, 3 * loadMs));
+}
 api.runtime.onMessage.addListener((m) => {
   // progress of "Check releases": one series at a time, politely spaced per site, so it can take minutes
   const checking = $('checkAll').getAttribute('aria-disabled'); // Check releases is busy (grid.js)
   if (m && m.type === 'releases' && checking) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
   if (m && m.type === 'coverProgress' && checking) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
   if (m && m.type === 'noticesChanged') renderNotices();
-  if (!m || (m.type !== 'changed' && m.type !== 'sync')) return;
-  clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => load().catch(() => {}), 300);
+  if (m && (m.type === 'changed' || m.type === 'sync')) reload();
 });
 
 // the tab you left (or the one the popup asks for): read before load() shows the library and saves that
