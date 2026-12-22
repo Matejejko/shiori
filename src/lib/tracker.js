@@ -8,6 +8,10 @@ import { withField } from './mangapin.js';
 const CHAP_IN_PATH = /(?:^|[/_-])(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)(\d{1,5}(?:[.-]\d{1,2})?)(?=$|[/?#_.-])/i;
 
 const bareHost = (h) => h.replace(/^www\./, '');
+// no manga address has a path this long: a page sets its own (replaceState), and a megabyte of "-ch1"
+// froze the background (the chapter-tail pattern takes the square of the length, and a site's address is
+// parsed again for each of its pinned series). seriesOf and locate both refuse it
+const MAX_PATH = 2048;
 
 /** Chapter number from a URL path for generic sites ("chapter-10-5" -> 10.5). */
 export function genericChapter(path) {
@@ -61,6 +65,9 @@ export function locator(lib) {
     return hosts.get(host);
   };
   return (url) => {
+    let long = false;
+    try { long = new URL(url).pathname.length > MAX_PATH; } catch { /* not an address: nothing below matches it */ }
+    if (long) return { entry: null, match: null };
     const match = matchUrl(url);
     if (match) {
       const { keys, list } = site(match.siteId);
@@ -173,9 +180,7 @@ export function seriesOf(url) {
   let u;
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-  // no manga address is this long, and the chapter-tail pattern takes the square of the length: a page
-  // sets its own address (replaceState) and would freeze the background with a megabyte of "-ch1"
-  if (u.pathname.length > 2048) return null;
+  if (u.pathname.length > MAX_PATH) return null; // (see MAX_PATH)
   // generic site: like MangaPin's local sites, the slug is the series path on that host
   const slug = u.pathname.replace(GENERIC_CHAPTER_TAIL, '').replace(/\/+$/, '') || '/';
   return { siteId: u.hostname, slug, chap: genericChapter(u.pathname), generic: true };

@@ -1247,6 +1247,13 @@ test('a page that sets a huge address of its own (replaceState) can\'t freeze th
   const s = seriesOf(`https://example.com/manga/${encodeURIComponent('進撃の巨人'.repeat(25))}/chapter-12/`);
   assert.equal(s.chap, 12);
   assert.ok(s.slug.startsWith('/manga/%E9%80%B2'));
+  // on a site whose chapter addresses need the series to parse (Arena), each pinned series parsed it again
+  const lib = emptyLibrary();
+  for (let i = 0; i < 200; i++) addEntry(lib, { siteId: 'arena', slug: `some-series-title-${i}`, name: 'x', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: `Arena${String(i).padStart(5, '0')}` }, 1);
+  const t1 = performance.now();
+  assert.deepEqual(locate(lib, 'https://arenascan.com/' + '-ch1'.repeat(256000)), { entry: null, match: null });
+  assert.ok(performance.now() - t1 < 500, `took ${Math.round(performance.now() - t1)} ms`); // was ~1.5 s per address
+  assert.equal(locate(lib, 'https://arenascan.com/some-series-title-7-12/').entry.id, 'Arena00007');
 });
 
 test('the reading box names only generic fonts: a page\'s own fonts apply in it, and would learn the names it draws', () => {
