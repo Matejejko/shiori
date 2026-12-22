@@ -317,9 +317,11 @@ async function showIndicator(tabId, url, again = true) {
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
 // chapter (comix: none at the end of one group's run, even when another group has it); Next comes from
-// here then. The newest LISTED_MAX series are kept.
+// here then. The newest LISTED_MAX series are kept, and at most 20,000 chapters in all: session storage
+// holds 10 MB, and Undo and the background tabs keep theirs there too. A list of [key, chapters], newest
+// last: storage keeps a list's order, but Chromium hands an object back with its keys sorted.
 const LISTED_MAX = 30;
-const listedAll = async () => (await api.storage.session.get('listed').catch(() => ({}))).listed || {};
+const listedAll = async () => { const l = (await api.storage.session.get('listed').catch(() => ({}))).listed; return new Map(Array.isArray(l) ? l : []); };
 const listedKey = (url) => { const s = seriesOf(url); return s && s.slug !== '/' ? seriesKey(s) : null; }; // the same before and after pinning
 /** Add this page's chapters of the series to what is remembered (`had`); no write when nothing is new. */
 async function rememberListed(key, mine, had) {
@@ -327,10 +329,12 @@ async function rememberListed(key, mine, had) {
   const add = [...new Map(mine.filter((c) => !known.has(c.url)).map((c) => [c.url, c])).values()];
   if (!key || !add.length) return;
   const all = await listedAll();
-  const merged = [...add, ...(Array.isArray(all[key]) ? all[key] : [])].slice(0, 3000);
-  delete all[key]; all[key] = merged;
-  for (const k of Object.keys(all).slice(0, -LISTED_MAX)) delete all[k];
-  await api.storage.session.set({ listed: all }).catch(() => {});
+  const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : [])].slice(0, 3000);
+  all.delete(key); all.set(key, merged);
+  const keep = [];
+  let room = 20000;
+  for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.length; }
+  await api.storage.session.set({ listed: keep }).catch(() => {});
 }
 /** The series page of this page's series (where its whole chapter list is). */
 function seriesPageOf(lib, url) {
@@ -352,7 +356,7 @@ async function findNext(tabId, url, lib, info, page = null) {
   let found = null;
   const mine = async () => found || (found = seriesChapters(lib, url, await scan()));
   const key = listedKey(url);
-  const listed = key ? ((await listedAll())[key] || []).filter((c) => c && num(c.chap) && http(c.url)) : [];
+  const listed = key ? ((await listedAll()).get(key) || []).filter((c) => c && num(c.chap) && http(c.url)) : [];
   const use = (t) => { if (t) { info.nextUrl = t.url; info.nextChap = t.chap; } };
   if (num(info.here)) {
     // a chapter page: the chapter after this one, also when you read further before (re-reading ch 8
@@ -1373,4 +1377,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup, checkUpdate, newer, addNotices };
+globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed };

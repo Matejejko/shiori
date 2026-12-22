@@ -1231,6 +1231,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
   });
 
+  await t.test('the chapters pages list are remembered within a budget: session storage is shared with Undo', async () => {
+    const r = await sw.evaluate(async () => {
+      const chaps = (n, k) => Array.from({ length: n }, (_, i) => ({ chap: i + 1, url: `https://e2e.example/${k}/${i + 1}` }));
+      // oldest first: b0, a1, b2 … a9. The names alternate, so a list sorted by name can't pass for one by age
+      const listed = [];
+      for (let s = 0; s < 10; s++) listed.push([`${'ba'[s % 2]}${s}`, chaps(3000, s)]);
+      await chrome.storage.session.set({ listed });
+      await self.shiori.rememberListed('new', chaps(5, 'new'), []);
+      await self.shiori.rememberListed('a5', chaps(1, 'a5-more'), []); // seen again: the newest now
+      const all = (await chrome.storage.session.get('listed')).listed;
+      await chrome.storage.session.remove('listed');
+      return all.map(([k, list]) => `${k}:${list.length}`);
+    });
+    assert.deepEqual(r, ['a3:3000', 'b4:3000', 'b6:3000', 'a7:3000', 'b8:3000', 'a9:3000', 'new:5', 'a5:3000'], 'the newest series, about 20,000 chapters in all');
+  });
+
   await t.test('a big file goes in parts (one message holds at most 64 MiB): it arrives whole, or says it did not', async () => {
     const r = await sw.evaluate(async () => {
       const h = self.shiori.handlers;
