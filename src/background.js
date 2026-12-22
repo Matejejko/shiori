@@ -710,7 +710,7 @@ function noteVisit(siteId) {
 const ICON_KEEP_MS = 30 * 86400e3, ICON_RETRY_MS = 86400e3;
 let iconRun = null;
 function fetchIcons(list) {
-  iconRun ||= (async () => {
+  iconRun ||= keepingAlive(async () => { // (a site that doesn't answer takes 35 s: no icon after it, ever, without)
     if (!(await store.getConfig()).releaseChecks) return; // the switch that keeps Shiori off the sites
     const { siteIcons = {} } = await api.storage.local.get('siteIcons');
     for (const { siteId, host, link: home } of list) {
@@ -724,7 +724,7 @@ function fetchIcons(list) {
       await api.storage.local.set({ siteIcons });
       if (img) broadcast({ type: 'siteIcon', siteId, img });
     }
-  })().finally(() => { iconRun = null; });
+  }).finally(() => { iconRun = null; });
   return iconRun;
 }
 
