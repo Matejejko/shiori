@@ -1388,6 +1388,31 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
   });
 
+  await t.test('a clock set back an hour does not hold back the next request to a site for an hour', async () => {
+    let hits = 0;
+    await ctx.route('https://e2e-clock.example/**', (r) => { hits++; return r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });
+    const id = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const base = lib.entries.get(lib.order[0]), id = 'Qclockxxxx';
+      lib.entries.set(id, { ...base, id, siteId: 'e2e-clock.example', slug: '/manga/c', url: 'https://e2e-clock.example/manga/c', name: 'clock', img: undefined });
+      lib.order.push(id);
+      await self.shiori.store.saveLibrary(lib);
+      return id;
+    }));
+    const took = await sw.evaluate(async (id) => {
+      await self.shiori.runReleaseChecks({ ids: [id], force: true });
+      const real = Date.now;
+      Date.now = () => real() - 3600e3; // NTP, or you, set the clock back
+      try {
+        const t0 = performance.now();
+        await Promise.race([self.shiori.runReleaseChecks({ ids: [id], force: true }), new Promise((r) => setTimeout(r, 6000))]);
+        return performance.now() - t0;
+      } finally { Date.now = real; }
+    }, id);
+    assert.ok(took < 5000 && hits === 2, `the second request came after ${Math.round(took)} ms (${hits} requests)`);
+    await sw.evaluate(async (i) => self.shiori.handlers.remove({ id: i }).catch(() => {}), id);
+  });
+
   await t.test('the chapters pages list are remembered within a budget: session storage is shared with Undo', async () => {
     const r = await sw.evaluate(async () => {
       const chaps = (n, k) => Array.from({ length: n }, (_, i) => ({ chap: i + 1, url: `https://e2e.example/${k}/${i + 1}` }));

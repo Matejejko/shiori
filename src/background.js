@@ -523,7 +523,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 
 let releasesRunning = null, runsGoing = 0;
 let upload = { id: null, parts: [] }, exported = { id: null, text: '' }; // files on their way in and out, in parts (handlers importPart, exportPart)
-const lastHit = new Map(); // host -> ts
+const lastHit = new Map(); // host -> its next turn (performance.now)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // what a site sends is read up to 10 MB: a series page is well under one, and reading and parsing a 100 MB
@@ -559,10 +559,11 @@ async function fetchText(req, siteId = null) {
   const host = new URL(req.url).host;
   // whatever built the address (a synced site domain, an imported series): never this machine or the home network
   if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
-  // its turn is taken before the wait: a check asked for during a run takes the next one, not the same moment
-  const at = Math.max(Date.now(), (lastHit.get(host) || 0) + HOST_GAP_MS);
+  // its turn is taken before the wait: a check asked for during a run takes the next one, not the same moment.
+  // On the monotonic clock: a wall clock set back an hour (NTP, by hand) put the site's next turn an hour away
+  const now = performance.now(), at = Math.max(now, (lastHit.get(host) || 0) + HOST_GAP_MS);
   lastHit.set(host, at);
-  if (at > Date.now()) await sleep(at - Date.now());
+  if (at > now) await sleep(at - now);
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 25000);
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
