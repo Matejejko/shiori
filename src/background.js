@@ -155,6 +155,13 @@ async function davFromSettings() {
   return new WebDav({ url: cfg.davUrl, user: cfg.user, token });
 }
 
+// Chrome stops a worker that has called no extension API for 30 s, and waiting on a fetch doesn't count: long
+// network work calls one every 20 s
+function keepingAlive(work) {
+  const t = setInterval(() => api.runtime.getPlatformInfo().catch(() => {}), 20e3);
+  return work().finally(() => clearInterval(t));
+}
+
 function runSync(reason) {
   if (syncRunning) return syncRunning;
   Promise.resolve(api.alarms.clear('sync-debounce')).catch(() => {}); // the 5-s timer got here first: no second round
@@ -175,7 +182,8 @@ function runSync(reason) {
     broadcast({ type: 'sync', running: true });
     const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
     try {
-      const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
+      // (a new device's covers at 0.6 s each, or one big upload on a slow link, would be cut off every time)
+      const stats = await keepingAlive(() => syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) }));
       await store.setSyncState({ running: false, authPaused: false });
       await adopt();
       return { ok: true, stats };
@@ -584,7 +592,7 @@ async function checkOne(entry) {
 
 function runReleaseChecks({ ids = null, force = false }) {
   if (releasesRunning) return ids ? releasesRunning.then(() => runReleaseChecks({ ids, force })) : releasesRunning;
-  releasesRunning = (async () => {
+  releasesRunning = keepingAlive(async () => { // (a check of two slow requests would be cut off between them)
     await sitesReady;
     const cfg = await store.getConfig();
     if (!cfg.releaseChecks && !force) return { skipped: true };
@@ -632,7 +640,7 @@ function runReleaseChecks({ ids = null, force = false }) {
     await api.storage.local.set({ relchk, relerr: errs });
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
-  })().finally(() => { releasesRunning = null; });
+  }).finally(() => { releasesRunning = null; });
   return releasesRunning;
 }
 
@@ -743,12 +751,12 @@ async function lookAround(siteId, { manual = false } = {}) {
   if (!manual && h0.looked && Date.now() - h0.looked < 12 * 3600e3) return null;
   await updateHealth((all) => { (all[siteId] ||= {}).looked = Date.now(); });
   const lib = await store.loadLibrary();
-  const found = await findDomains(siteId, {
+  const found = await keepingAlive(async () => findDomains(siteId, { // (a few domains that hang take minutes)
     entries: [...lib.entries.values()],
     pages: [...(a.domainPages || []), ...(h0.fail?.to ? [h0.fail.to] : [])],
     listed: [...(movedTo.has(siteId) ? [movedTo.get(siteId)] : []), ...(await listedHosts(siteId))],
     fetchText,
-  });
+  }));
   let notice = null;
   await updateHealth((all) => { const h = all[siteId] ||= {}; h.found = found; notice = moveNotice(siteId, h); });
   if (notice) await addNotices([notice]);
