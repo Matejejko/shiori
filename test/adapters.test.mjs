@@ -296,6 +296,7 @@ test('a page of unclosed tags does not stall the worker: Weeb Central\'s chapter
   const { chapters } = wc.list.parse({ slug: 'x' }, link('A') + '<'.repeat(300000) + link('B') + 'Chapter 2</a>', { url: 'https://weebcentral.com/' }, {}, {});
   assert.deepEqual(chapters.map((c) => c.chap), [2]);
   assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, '<script id="initial-data">'.repeat(40000), 'https://comix.ws/'), null);
+  assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, '<script ' + 'id="initial-data"'.repeat(20000), 'https://comix.ws/'), null); // one tag never closed: 9.4 s
   const ms = performance.now() - t;
   assert.ok(ms < 1000, `${Math.round(ms)} ms`);
   // and real pages still read

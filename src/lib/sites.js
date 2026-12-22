@@ -53,11 +53,15 @@ const json = (text) => { try { return JSON.parse(text); } catch { return null; }
 // series (the others are recommendations).
 function comixPoster(html) {
   html = String(html);
-  // the end found once (a lazy match up to it rescans the rest of the page for every unclosed opening)
-  const m = /<script[^<>]*id="initial-data"[^<>]*>/.exec(html);
-  const end = m ? html.indexOf('</script>', m.index + m[0].length) : -1;
-  const d = end >= 0 && json(html.slice(m.index + m[0].length, end));
-  for (const [k, q] of Object.entries(d?.queries || {})) if (k.includes('"detail"')) return q?.poster?.large || q?.poster?.medium || null;
+  // tag by tag, as metaImage does, and the end found once: one pattern across the page, or a lazy match up to
+  // the end, rescans the rest of the page for every unclosed opening (the square of its length)
+  for (const m of html.matchAll(/<script\b[^<>]*>/gi)) {
+    if (!/\bid="initial-data"/.test(m[0])) continue;
+    const from = m.index + m[0].length, end = html.indexOf('</script>', from);
+    const d = end >= 0 && json(html.slice(from, end));
+    for (const [k, q] of Object.entries(d?.queries || {})) if (k.includes('"detail"')) return q?.poster?.large || q?.poster?.medium || null;
+    return null;
+  }
   return null;
 }
 
