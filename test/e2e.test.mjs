@@ -1379,6 +1379,29 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((m) => self.shiori.handlers.savePrefs({ prefs: { boxMode: m || 'compact' } }), boxMode);
   });
 
+  await t.test('a cover lookup is noted before it is made: one the browser stops does not come first in every later run', async () => {
+    // only the series pinned in the last step has no cover and no recent try (the others are marked tried just now)
+    const cid = await sw.evaluate(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const id = [...lib.entries.values()].find((e) => e.name === 'Caught Up Series' && !e.img)?.id;
+      const { coverTry = {} } = await chrome.storage.local.get('coverTry');
+      for (const e of lib.entries.values()) if (!e.img && e.id !== id) coverTry[e.id] = Date.now();
+      delete coverTry[id];
+      await chrome.storage.local.set({ coverTry });
+      return id;
+    });
+    assert.ok(cid, 'the series pinned in the last step, without a cover');
+    assert.equal((await sw.evaluate(() => self.shiori.store.getConfig())).releaseChecks, true, 'release checks on (the settings step), so lookups run');
+    let noted = null;
+    await ctx.route(/^https:\/\/arenascan\.com\/.*e2e-caught/, async (r) => {
+      noted ??= await sw.evaluate(async (x) => !!((await chrome.storage.local.get('coverTry')).coverTry || {})[x], cid);
+      return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Caught Up Series</title><h1>Caught Up Series</h1>' });
+    });
+    await sw.evaluate(() => self.shiori.fillMissingCovers());
+    await ctx.unroute(/^https:\/\/arenascan\.com\/.*e2e-caught/);
+    assert.equal(noted, true, 'the try was saved before the series page was asked');
+  });
+
   await t.test('no console errors on extension pages', () => {
     assert.deepEqual(consoleErrors.filter((e) => !/net::ERR_|Failed to load resource/.test(e)), []);
   });

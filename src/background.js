@@ -818,7 +818,14 @@ async function findCover(id, { ifMissing = false } = {}) {
 const COVER_RETRY_MS = 7 * 86400e3; // a site that had no cover for a series is asked again after a week
 const COVERS_PER_RUN = 5;
 /** After release checks: a few series without any cover (here or on the server) get one looked up. */
-async function fillMissingCovers({ manual = false } = {}) {
+// one run at a time: two alarm ticks during one long release run would look the same series up twice
+let coversRunning = Promise.resolve();
+function fillMissingCovers(opts) {
+  const run = coversRunning.then(() => keepingAlive(() => fillCovers(opts)));
+  coversRunning = run.catch(() => {});
+  return run;
+}
+async function fillCovers({ manual = false } = {}) {
   if (!manual && !(await store.getConfig()).releaseChecks) return 0; // the same switch keeps Shiori off the sites
   const lib = await store.loadLibrary();
   const { coverTry = {} } = await api.storage.local.get('coverTry');
@@ -830,6 +837,7 @@ async function fillMissingCovers({ manual = false } = {}) {
   let found = 0;
   for (const e of todo) {
     coverTry[e.id] = now;
+    await api.storage.local.set({ coverTry }); // first: a lookup that kills the worker must not come first in every later run
     broadcast({ type: 'coverProgress', done: found, total: todo.length });
     try { await findCover(e.id, { ifMissing: true }); delete coverTry[e.id]; found++; } catch (err) { console.info('[shiori covers]', e.name, err.message); }
   }
@@ -1402,4 +1410,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed };
+globalThis.shiori = { store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed };
