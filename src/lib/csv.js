@@ -41,16 +41,16 @@ export function libraryCsv(lib) {
 export function parseCsv(input) {
   let s = String(input);
   if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
-  const end = s.search(/[\r\n]/), head = end < 0 ? s : s.slice(0, end);
+  const end = s.search(/[\r\n]/), head = (end < 0 ? s : s.slice(0, end)).replace(/"[^"]*"/g, ''); // a separator in quotes doesn't count
   const delim = [',', ';', '\t'].map((d) => [d, head.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
   const rows = [];
-  let row = [], field = '', quoted = false;
+  let row = [], field = '', quoted = false, opened = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quoted) {
       if (c !== '"') field += c;
       else if (s[i + 1] === '"') { field += '"'; i++; } else quoted = false;
-    } else if (c === '"' && field === '') quoted = true;
+    } else if (c === '"' && field === '') { quoted = true; opened = rows.length + 1; }
     else if (c === delim) { row.push(field); field = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && s[i + 1] === '\n') i++;
@@ -58,6 +58,8 @@ export function parseCsv(input) {
       if (rows.length > MAX_ROWS + 1) throw new Error(`this file has more than ${MAX_ROWS} rows: import it in parts`);
     } else field += c;
   }
+  // (else every row after it would be one cell, silently)
+  if (quoted) throw new Error(`row ${opened} opens a quote (") that is never closed: close it in the file and import it again`);
   if (field !== '' || row.length) { row.push(field); rows.push(row); }
   return { rows, delim };
 }

@@ -17,9 +17,10 @@ test('CSV parser: quotes, "" inside them, line breaks inside them, CRLF, a BOM; 
   assert.deepEqual(parseCsv('\ufeffa,b,c\r\n"x, ""y""",,"two\r\nlines"\r\nlast,row,').rows, [['a', 'b', 'c'], ['x, "y"', '', 'two\r\nlines'], ['last', 'row', '']]);
   assert.deepEqual(parseCsv('Name;URL\nA, B;https://x.example/a\n'), { rows: [['Name', 'URL'], ['A, B', 'https://x.example/a']], delim: ';' });
   assert.equal(parseCsv('Name\tURL\tChapter\nA\tu\t3').delim, '\t');
-  assert.deepEqual(parseCsv('a,b\n"never closed,x\ny').rows, [['a', 'b'], ['never closed,x\ny']], 'an unclosed quote runs to the end, no hang');
+  assert.equal(parseCsv('"Name, title";URL\nA;https://x.example/a').delim, ';', 'a comma in a quoted header name is no separator');
+  assert.throws(() => parseCsv('a,b\nfine,row\n"never closed,x\ny'), /^Error: row 3 opens a quote \("\) that is never closed/, 'not every row after it read as one cell');
   const t = performance.now();
-  parseCsv('a,b\n"' + 'x'.repeat(5e6)); // 5 MB in one unclosed quote
+  assert.throws(() => parseCsv('a,b\n"' + 'x'.repeat(5e6)), /never closed/); // 5 MB in one unclosed quote: no hang
   assert.ok(performance.now() - t < 2000);
   assert.throws(() => parseCsv('a\n' + 'r\n'.repeat(MAX_ROWS + 1)), /more than 20000 rows/);
 });
