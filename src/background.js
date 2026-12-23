@@ -1053,13 +1053,10 @@ async function addByUrl({ url, name: typed, folder, chap }) {
   if (!s || s.slug === '/') throw new Error(match?.kind === 'chapter' ? 'Shiori can\'t tell the series from this chapter\'s address: paste the address of its series page.' : 'That address is not a series or chapter page.');
   const { siteId } = s;
   let name = typed ? typedName(typed) : '';
-  // a series page on a site Shiori doesn't know: the page is read for where it keeps its chapters too
-  const look = !getAdapter(siteId) && typeof s.chap !== 'number';
+  // read also with a name typed: a page that doesn't exist is no series, and on a site Shiori doesn't know a series page says where its chapters are
   let html = null, why = '';
-  if (!name || look) {
-    try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
-  }
-  const slug = html && look ? chapterSeries(s, html, u.href) : s.slug;
+  try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
+  const slug = html && !getAdapter(siteId) && typeof s.chap !== 'number' ? chapterSeries(s, html, u.href) : s.slug;
   const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
   if (!name) {
     try { if (html) name = pageName(htmlTitles(html), siteId, u.href, chapterPage); } catch (e) { why = e.message; }

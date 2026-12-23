@@ -1717,6 +1717,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       // the name the page shows: not the commented-out heading, no control characters
       '/manga/plain-name': '<!doctype html><!-- <h1>Old Theme Name</h1> --><title>T</title><h1>Plain\u0001 Na&#150;me\u202e</h1>',
     };
+    await ctx.route('https://arenascan.com/manga/**', (r) => r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' }));
     await ctx.route(`${site}/**`, async (r) => {
       const page = Object.entries(pages).find(([p]) => new URL(r.request().url()).pathname.startsWith(p));
       if (page?.[0] === '/manga/slow-series') await new Promise((res) => setTimeout(res, 2000)); // time to press Esc
@@ -1787,6 +1788,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.fill('#addForm [name=name]', 'No Such Series');
       await app.click('#addForm button[type=submit]');
       await app.waitForFunction(() => /That page doesn't exist \(HTTP 404/.test(document.querySelector('#addErr').textContent));
+      await app.evaluate(() => { document.querySelector('#addErr').textContent = ''; });
+      await app.fill('#addForm [name=url]', 'https://arenascan.com/manga/no-such-series-e2e/'); // also on a site Shiori knows
+      await app.click('#addForm button[type=submit]');
+      await app.waitForFunction(() => /That page doesn't exist \(HTTP 404/.test(document.querySelector('#addErr').textContent));
       await app.fill('#addForm [name=name]', '');
       await app.fill('#addForm [name=url]', `${site}/manga/gone-series`); // a page that can't be read (403): the name is asked for
       await app.click('#addForm button[type=submit]');
@@ -1803,6 +1808,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     } finally {
       await app.evaluate(() => document.querySelector('#addSeries').open && document.querySelector('#addSeries').close());
       await ctx.unroute(`${site}/**`);
+      await ctx.unroute('https://arenascan.com/manga/**');
       await sw.evaluate(async (ids) => { for (const id of ids) await self.shiori.handlers.remove({ id }); }, (await ours()).map((e) => e.id));
     }
   });
