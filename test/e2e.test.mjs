@@ -33,10 +33,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
     // resolves names itself, it does load the page)
     // e2e-drop/e2e-big.example: a site on this machine that cuts its pages off or sends too much
+    // e2e-redirect.example: a site on this machine that sends Shiori on to the home network
     // everything else: nowhere (no proxy either), but this machine and the WebDAV server of the sync tests. The
     // extension checks series and finds covers by itself: run with a real export, it would ask the real sites
     args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--no-proxy-server',
-      `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
+      `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP e2e-redirect.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
   });
   const consoleErrors = [];
   const watch = (p, label) => {
@@ -1811,6 +1812,70 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await ctx.unroute('https://arenascan.com/manga/**');
       await sw.evaluate(async (ids) => { for (const id of ids) await self.shiori.handlers.remove({ id }); }, (await ours()).map((e) => e.id));
     }
+  });
+
+  await t.test('the home network: a site that sends Shiori there gets no request through, an answer from there is not read, a sync server there is still asked', async () => {
+    const hits = { lan: [], site: [], dav: [] };
+    const serve = (fn) => new Promise((r) => { const s = createServer(fn); s.listen(0, '127.0.0.1', () => r(s)); });
+    // a router on the home network
+    const lan = await serve((req, res) => { hits.lan.push(req.url); res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>Router admin</title>'); });
+    // a manga site (a public name, on this machine by the launch rules) that sends every address on to the router
+    const site = await serve((req, res) => { hits.site.push(req.url); res.writeHead(302, { Location: `http://127.0.0.1:${lan.address().port}/admin` }); res.end(); });
+    // a sync server on the home network
+    const dav = await serve((req, res) => { hits.dav.push(req.method); res.writeHead(404); res.end(); });
+    const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync']));
+    const rules = () => sw.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
+    const tryAdd = async () => {
+      await app.click('#addOpen');
+      await app.fill('#addForm [name=url]', `http://e2e-redirect.example:${site.address().port}/manga/router-series`);
+      await app.click('#addForm button[type=submit]');
+      await app.waitForSelector('#addErr:not([hidden])');
+      const err = await app.textContent('#addErr');
+      await app.click('#addForm button[value=cancel]');
+      return err;
+    };
+    try {
+      // what Chrome stops is what Shiori calls the home network (privateUrl)
+      const { privateUrl } = await import('../src/lib/cover.js');
+      const urls = ['http://127.0.0.1:8080/x', 'http://0x7f.1/', 'https://10.1.2.3/', 'https://192.168.0.1/', 'http://169.254.169.254/latest/meta-data/', 'https://172.16.0.1/',
+        'https://172.31.255.255/', 'https://172.32.0.1/', 'https://100.64.0.1/', 'https://100.128.0.1/', 'https://0.0.0.0/', 'http://[::1]:3000/', 'http://[fd00::1]/', 'http://localhost:1/',
+        'http://router/', 'http://router./admin', 'https://nas.local/', 'https://NAS.Local./x', 'https://a.b.home.arpa/', 'https://x.fritz.box/', 'https://myfritz.box/', 'https://speedport.ip/',
+        'https://user:pw@192.168.1.1/', 'https://comix.to/', 'https://example.com/a.local/', 'https://127.0.0.1.nip.io/', 'https://local.example.com/', 'https://manga.box/',
+        'https://example.com/?u=http://192.168.1.1/', 'https://fritz.box.example.com/', 'https://192.168.1.1.example.com/'];
+      const matched = await sw.evaluate((urls) => Promise.all(urls.map(async (url) => (await chrome.declarativeNetRequest.testMatchOutcome({ url, type: 'xmlhttprequest', initiator: `chrome-extension://${chrome.runtime.id}` })).matchedRules.map((m) => m.ruleId))), urls);
+      const blocks = (await rules()).filter((r) => r.action.type === 'block').map((r) => r.id);
+      assert.equal(blocks.length, 3, 'the rules are set');
+      assert.deepEqual(urls.filter((u, i) => (matched[i].length > 0 && matched[i].every((id) => blocks.includes(id))) !== privateUrl(u)), []);
+      // Add series on that site: the site is asked, the router never
+      assert.match(await tryAdd(), /couldn't read the series name from that page \(e2e-redirect\.example:\d+ is not answering/);
+      assert.ok(hits.site.length > 0, 'the site was asked');
+      assert.deepEqual(hits.lan, [], 'the router got no request');
+      // without the rules (as in Firefox): the router gets the request, but what it answers is not read
+      const set = await rules();
+      await sw.evaluate((ids) => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ids }), set.map((r) => r.id));
+      try {
+        assert.match(await tryAdd(), /sends Shiori to this machine or the home network \(127\.0\.0\.1:\d+\): Shiori doesn't read it/);
+        assert.deepEqual(hits.lan, ['/admin']);
+      } finally {
+        await sw.evaluate((add) => chrome.declarativeNetRequest.updateSessionRules({ addRules: add }), set);
+      }
+      // a sync server on the home network: Save asks it, and the router still gets nothing
+      hits.lan.length = 0;
+      await sw.evaluate((url) => self.shiori.handlers.saveSettings({ cfg: { davUrl: url, user: 'u', autoSync: false }, token: 'app-password' }), `http://127.0.0.1:${dav.address().port}/`);
+      assert.ok(hits.dav.includes('PROPFIND'), JSON.stringify(hits.dav));
+      assert.match(await tryAdd(), /is not answering/);
+      assert.deepEqual(hits.lan, []);
+    } finally {
+      await app.evaluate(() => document.querySelector('#addSeries').open && document.querySelector('#addSeries').close());
+      await sw.evaluate(async (k) => { await chrome.storage.local.remove(['cfg', 'secret', 'sync'].filter((x) => !(x in k))); await chrome.storage.local.set(k); }, kept);
+      for (const s of [lan, site, dav]) s.close();
+    }
+    // the rules follow the settings however they are written: the server saved before is the one let through again
+    const allowed = async () => (await rules()).filter((r) => r.action.type === 'allow').map((r) => r.condition.urlFilter);
+    const want = kept.cfg?.davUrl ? [`|${new URL(kept.cfg.davUrl).origin}/`] : [];
+    for (let i = 0; i < 50 && JSON.stringify(await allowed()) !== JSON.stringify(want); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(await allowed(), want);
+    assert.ok(!(await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].some((e) => e.name === 'Router admin'))));
   });
 
   await t.test('Trash: Delete keeps a series 30 days; Restore brings it back with its chapter and cover; Empty trash deletes for good', async () => {

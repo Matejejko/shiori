@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, trashEntry, restoreEntry, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
-import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
+import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
@@ -24,11 +24,22 @@ const api = globalThis.browser ?? globalThis.chrome;
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
 const store = new Store(api.storage.local);
+// Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
+// server: browser rules (cover.js guardRules), set before anything is asked.
+// shortcut: Chromium only; Firefox keeps the checks in fetchText and fetchImage until the rules are tested there
+const guarding = !!api.declarativeNetRequest?.updateSessionRules && api.runtime.getURL('/').startsWith('chrome-extension:');
+let guard = Promise.resolve();
+const setGuard = (...syncUrls) => (guarding ? (guard = guard
+  .then(() => api.declarativeNetRequest.updateSessionRules({ removeRuleIds: GUARD_IDS, addRules: guardRules(api.runtime.id, syncUrls) }))
+  .catch((e) => console.warn('[shiori guard]', e))) : guard);
+// another sync server, by Save or anything else that writes the settings: it is the one let through
+api.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.cfg && ch.cfg.newValue?.davUrl !== ch.cfg.oldValue?.davUrl) setGuard(ch.cfg.newValue?.davUrl); });
 // the domain each built-in site is used on (synced, Settings → Sites): every address Shiori builds or
 // recognises follows it, so page and tracking work waits for it after the worker wakes
 const sitesReady = Promise.all([
   store.loadLibrary().then((l) => setSiteHosts(l.sites), () => {}),
   api.storage.local.get('chapterIds').then((o) => setLearntChapters(o.chapterIds), () => {}), // see learnFromPage
+  store.getConfig().then((c) => setGuard(c.davUrl), () => setGuard()), // and all work waits for the rules above
 ]);
 // series pinned on a site before it was built in (stored by host name) move to the built-in site:
 // on start, and after a sync or import brings such series in
@@ -1367,6 +1378,7 @@ const handlers = {
     if (cfg.davUrl) new WebDav({ url: cfg.davUrl, user: cfg.user || 'x', token: 'x' }); // throws for http:// etc.
     // a bare server address: store the WebDAV folder it actually serves (when the server says so)
     const tok = token || (await store.getToken());
+    await setGuard(saved.davUrl, cfg.davUrl); // the server typed is asked before it is saved
     if (cfg.davUrl && tok && /^https?:\/\/[^/]+\/?$/i.test(cfg.davUrl)) {
       try { cfg.davUrl = await findDavRoot({ url: cfg.davUrl, user: cfg.user, token: tok }); } catch { /* saved as typed; Test connection explains */ }
     }
@@ -1392,6 +1404,7 @@ const handlers = {
     const tok = token || savedToken;
     try {
       const user = (cfg && cfg.user) || saved.user;
+      await setGuard(saved.davUrl, url); // the server typed: let through while it is tried (until the next Save)
       const found = await findDavRoot({ url, user, token: tok });
       const dav = new WebDav({ url: found, user, token: tok });
       const lib = await dav.head('Shiori/library.json');
