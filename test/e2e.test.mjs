@@ -1618,6 +1618,41 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(noted, true, 'the try was saved before the series page was asked');
   });
 
+  await t.test('a far read keeps its Save button after Chrome stops the background and the box is redrawn', async () => {
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const e = await sw.evaluate((i) => self.shiori.store.getEntry(i), id);
+    const far = Math.floor(Math.max(e.progress.chap, e.latest?.chap ?? 0)) + 30;
+    const pg = await ctx.newPage();
+    await pg.bringToFront();
+    await pg.goto(`https://arenascan.com/e2e-pin-test-chapter-${far}/`);
+    const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+    const box = () => sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => {
+      const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+    } }))[0].result, tabId);
+    let text = null;
+    for (let i = 0; i < 150 && !/Save ch/.test(text || ''); i++) { text = await box(); await pg.waitForTimeout(100); }
+    assert.match(text, new RegExp(`not saved.*Save ch ${far}`));
+    // Chrome stops the background ~30 s after its last call, and what it held in memory is gone
+    const before = text, cdp = await ctx.newCDPSession(pg);
+    await sw.evaluate(() => { self.e2eBeforeStop = true; });
+    const stopped = new Promise((res) => cdp.on('ServiceWorker.workerVersionUpdated', (ev) => {
+      if (ev.versions.some((v) => v.scriptURL.startsWith('chrome-extension://') && v.runningStatus === 'stopped')) res();
+    }));
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.stopAllWorkers');
+    await Promise.race([stopped, new Promise((r) => setTimeout(r, 5000))]);
+    await cdp.detach();
+    // a library change (a sync, an edit) starts it again and redraws the box. (Playwright keeps the same
+    // worker object, and its calls wait for the worker to run: a mark left in it tells that it started anew.)
+    await app.evaluate(([i, name]) => chrome.runtime.sendMessage({ type: 'edit', id: i, patch: { name } }), [id, 'Far, after a stop']);
+    assert.equal(await sw.evaluate(() => self.e2eBeforeStop), undefined, 'the background stopped and started again');
+    for (let i = 0; i < 100 && (text === before || text === null); i++) { text = await box(); await pg.waitForTimeout(100); }
+    assert.match(text, new RegExp(`not saved.*Save ch ${far}`), `was: ${JSON.stringify(text)}, the small tab without Save (the read was held in the stopped background's memory)`);
+    assert.match(text, /Far, after a stop/); // the redraw for the edit
+    await sw.evaluate(([i, name]) => self.shiori.handlers.edit({ id: i, patch: { name } }), [id, e.name]);
+    await pg.close();
+  });
+
   await t.test('no console errors on extension pages', () => {
     assert.deepEqual(consoleErrors.filter((e) => !/net::ERR_|Failed to load resource/.test(e)), []);
   });

@@ -289,7 +289,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
     info.folders = folderChoices(got.lib.labels, [...got.lib.entries.values()]);
     info.pinFolder = got.cfg.releaseFolder;
     if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
-    const h = held.get(tabId);
+    const h = await getHeld(tabId);
     if (h && h.url === url) {
       if (farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known };
       else return trackTab(tabId, url); // a later release check found it (or it was saved meanwhile): save it, like the first check would have
@@ -433,7 +433,11 @@ const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)
 const DWELL_MS = 5000;
 const dwell = new Map(); // tabId -> {timer, key}
 const stopDwell = (tabId) => { clearTimeout(dwell.get(tabId)?.timer); dwell.delete(tabId); };
-const held = new Map(); // tabId -> {url, id, chap, known}: a read far past what is known, not saved
+// a read far past what is known, not saved: {url, id, chap, known}, in session storage (the worker sleeps after
+// ~30 s idle: a box redrawn after that lost its Save button)
+const heldKey = (tabId) => `held:${tabId}`;
+const getHeld = async (tabId) => (await api.storage.session.get(heldKey(tabId)).catch(() => ({})))[heldKey(tabId)] || null;
+const setHeld = (tabId, v) => (v ? api.storage.session.set({ [heldKey(tabId)]: v }) : api.storage.session.remove(heldKey(tabId))).catch(() => {});
 // The page a tab shows that has not been read in front yet, in session storage: a background tab can
 // wait far longer than the worker stays awake (~30 s idle). One key per tab: no read-modify-write races.
 const waitKey = (tabId) => `waiting:${tabId}`;
@@ -506,7 +510,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
     }
     return null;
   });
-  if (far) held.set(tabId, { url, ...far }); else if (held.get(tabId)?.url === url) held.delete(tabId);
+  if (far) await setHeld(tabId, { url, ...far }); else if ((await getHeld(tabId))?.url === url) await setHeld(tabId, null);
   if (saved || keep || u) await setUndo(tabId, saved || keep); // a new save replaces (or a page clears) the old undo
   await showIndicator(tabId, url);
   if (!far) return;
@@ -514,9 +518,9 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   if (!(await store.getConfig()).releaseChecks) return; // you turned site checks off: Save ch N in the box decides
   await runReleaseChecks({ ids: [far.id], force: true }).catch(() => {});
   const still = farRead(await store.loadLibrary(), url);
-  if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
+  if (!still && (await getHeld(tabId))?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); held.delete(tabId); stopDwell(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -1388,11 +1392,11 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'confirmRead') {
       (async () => {
-        let h = held.get(tabId);
+        let h = await getHeld(tabId);
         if (h && h.url !== sender.tab.url) h = null; // held on a page this tab has left
         const u = (await undoAll())[tabId];
         if (!h && u && u.undone && u.url === sender.tab.url) h = { url: u.url }; // Save after Undo
-        // the worker slept since the read was held (the map is gone): the box's page, if it is still this tab's and still far
+        // nothing held for it (not yet, or the browser restarted since): the box's page, if it is still this tab's and still far
         if (!h && typeof msg.url === 'string' && msg.url === sender.tab.url.split('#')[0] && farRead(await store.loadLibrary(), msg.url)) h = { url: sender.tab.url };
         if (!h || h.url !== sender.tab.url) throw new Error('Nothing to save here.');
         await trackTab(tabId, h.url, { confirmed: true });
