@@ -8,11 +8,12 @@ import { renderLabels, renderPrefs, renderSettings, renderStatus } from './setti
 import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
+import { renderTrash } from './trash-view.js';
 
 // ---------------------------------------------------------------------------------------
 // tabs
 
-const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites'];
+const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites', 'trash'];
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
 export function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
@@ -32,6 +33,7 @@ export function showTab(name, folder) {
   if (name === 'prefs') { renderPrefs(); renderLabels(); }
   if (name === 'stats') renderStats();
   if (name === 'sites') renderSites();
+  if (name === 'trash') renderTrash();
 }
 $('folderTabs').addEventListener('click', (ev) => { const b = ev.target.closest('.tab'); if (b) showTab('library', b.dataset.folder); });
 for (const b of $('settingsNav').querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -66,6 +68,7 @@ export async function load() {
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
   if (!$('tab-sites').hidden) renderSites();
+  if (!$('tab-trash').hidden) renderTrash();
 }
 
 let pillWas = null;

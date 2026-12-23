@@ -1746,6 +1746,36 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
+  await t.test('Trash: Delete keeps a series 30 days; Restore brings it back with its chapter and cover; Empty trash deletes for good', async () => {
+    await sw.evaluate(() => self.shiori.handlers.purgeTrash()); // what earlier steps cleaned up
+    const x = await sw.evaluate(async () => { const l = await self.shiori.store.loadLibrary(); const keys = new Set(await self.shiori.store.coverKeys()); return [...l.entries.values()].find((e) => keys.has(e.img) && typeof e.progress?.chap === 'number'); });
+    await app.click('#folderTabs button[data-folder=""]');
+    await app.click(`#grid .tile[data-id="${x.id}"]`);
+    await app.click('#edit .edit-toggle');
+    await app.click('#edit button.danger');
+    await app.waitForSelector('dialog#confirm[open]');
+    assert.match(await app.textContent('#confirm .c-body'), /^It stays in Trash for 30 days/);
+    await app.click('#confirm .c-ok');
+    await app.waitForFunction((id) => !document.querySelector(`#grid .tile[data-id="${id}"]`), x.id);
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=trash]');
+    await app.waitForSelector('#trash .trash-item');
+    assert.equal(await app.textContent('#trash .trash-item strong'), x.name);
+    assert.match(await app.textContent('#trash .trash-item'), /Deleted just now · 30 days left/);
+    await app.click('#trash .trash-item button:text-is("Restore")');
+    await app.waitForSelector('#trash p.muted');
+    const back = await sw.evaluate(async (name) => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.name === name), x.name);
+    assert.deepEqual([back.progress.chap, back.img, back.folder, back.tags], [x.progress.chap, x.img, x.folder, x.tags]);
+    assert.ok(await sw.evaluate((img) => self.shiori.store.getCover(img), x.img), 'its cover is here');
+    await sw.evaluate((id) => self.shiori.handlers.remove({ id }), back.id);
+    await app.waitForSelector('#trash .trash-item'); // the page follows the library
+    await app.click('#emptyTrash');
+    await app.waitForSelector('dialog#confirm[open]');
+    await app.click('#confirm .c-ok');
+    await app.waitForSelector('#trash p.muted');
+    assert.equal(await sw.evaluate(async (id) => (await self.shiori.store.loadLibrary()).trash[id].e, back.id), undefined);
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('no console errors on extension pages', () => {
     assert.deepEqual(consoleErrors.filter((e) => !/net::ERR_|Failed to load resource/.test(e)), []);
   });

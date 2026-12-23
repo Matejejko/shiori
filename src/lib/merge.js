@@ -31,7 +31,7 @@
 // progress frontier events, restore time (the only thing that beats an older tombstone). It lives
 // in Shiori's storage and library.json, next to the entries (never inside them).
 
-import { withField } from './mangapin.js';
+import { withField, usableEntry } from './mangapin.js';
 import { slugKey, getAdapter } from './adapters.js';
 import { SEEN_MAX, SEEN_TTL } from './tracker.js';
 
@@ -280,6 +280,30 @@ export function mergeSites(a, b) {
   return Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
 }
 
+/**
+ * The trash ({ oldId: {at, e} }): series you deleted, as they were, for 30 days after `at`; a series you
+ * restored or deleted for good becomes {at, gone}, so a device that has not heard of that yet can't bring
+ * it back. Per id: gone wins, else the later delete. Every device drops what is 30 days old by its own clock.
+ */
+export const TRASH_MS = 30 * 86400e3;
+export function mergeTrash(a, b, now = Date.now()) {
+  const out = new Map();
+  for (const src of [a, b]) {
+    if (!isObj(src)) continue;
+    for (const [id, v] of Object.entries(src)) {
+      if (id === '__proto__' || !isObj(v) || typeof v.at !== 'number' || !(v.at > now - TRASH_MS)) continue;
+      const gone = typeof v.gone === 'number' ? v.gone : null;
+      if (gone === null && !(usableEntry(v.e) && v.e.id === id)) continue; // crafted: neither a series nor a marker
+      const item = gone === null ? { at: v.at, e: v.e } : { at: v.at, gone };
+      const o = out.get(id);
+      if (!o) { out.set(id, item); continue; }
+      if (o.gone !== undefined || item.gone !== undefined) out.set(id, { at: Math.max(o.at, item.at), gone: Math.max(o.gone ?? NEG, item.gone ?? NEG) });
+      else if ((cmp(item.at, o.at) || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
+    }
+  }
+  return Object.fromEntries([...out].sort((x, y) => cmp(x[0], y[0])));
+}
+
 export function mergeLabels(a = emptyLabels(), b = emptyLabels()) {
   const out = emptyLabels();
   for (const kind of ['folder']) {
@@ -323,6 +347,8 @@ export function mergeLibraries(base, other) {
   }
   const folds = new Set([...(base.folds || []), ...(other.folds || [])]);
   dedupeSeries(entries, meta, tombs, dead, folds);
+  const trash = mergeTrash(base.trash, other.trash);
+  for (const [id, v] of Object.entries(trash)) if (v.e && entries.has(id)) trash[id] = { at: v.at, gone: v.at }; // live again (a replace import): not in the trash
   const [first, second] = num(other.layoutTs) > num(base.layoutTs) ? [other, base] : [base, other];
   const order = [];
   const placed = new Set();
@@ -330,7 +356,7 @@ export function mergeLibraries(base, other) {
     if (entries.has(id) && !placed.has(id)) { placed.add(id); order.push(id); }
   }
   return {
-    order, entries, meta, tombs, folds, labels: mergeLabels(base.labels, other.labels), days: mergeDays(base.days, other.days), seen: mergeSeen(base.seen, other.seen), sites: mergeSites(base.sites, other.sites),
+    order, entries, meta, tombs, folds, trash, labels: mergeLabels(base.labels, other.labels), days: mergeDays(base.days, other.days), seen: mergeSeen(base.seen, other.seen), sites: mergeSites(base.sites, other.sites),
     layoutTs: Math.max(num(base.layoutTs), num(other.layoutTs), 0),
   };
 }
@@ -391,5 +417,6 @@ export function libraryFingerprint(lib) {
     d: mergeDays(lib.days, {}),
     s: mergeSeen(lib.seen, {}),
     h: mergeSites(lib.sites, {}),
+    x: mergeTrash(lib.trash, {}),
   });
 }

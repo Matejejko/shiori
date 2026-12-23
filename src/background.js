@@ -5,7 +5,7 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, deleteEntry, trashEntry, restoreEntry, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
@@ -1167,9 +1167,30 @@ const handlers = {
   async remove({ id }) {
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      const ok = deleteEntry(lib, id);
+      const ok = trashEntry(lib, id);
       if (ok) await store.saveLibrary(lib);
       return { ok };
+    });
+  },
+  async trash() {
+    const lib = await store.loadLibrary();
+    return Object.entries(lib.trash).filter(([, t]) => t.e).map(([id, { at, e }]) => ({ id, at, name: e.name, siteId: e.siteId, chap: e.progress?.chap, folder: e.folder }))
+      .sort((a, b) => b.at - a.at);
+  },
+  async restore({ id }) {
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary();
+      const fresh = restoreEntry(lib, id);
+      await store.saveLibrary(lib);
+      return { id: fresh };
+    });
+  },
+  async purgeTrash({ id } = {}) {
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary();
+      purgeTrash(lib, id ? [id] : undefined);
+      await store.saveLibrary(lib);
+      return {};
     });
   },
   async library() {

@@ -27,6 +27,7 @@
       <button type="button" data-tab="io">Import / Export</button>
       <button type="button" data-tab="prefs">Settings</button>
       <button type="button" data-tab="sites">Sites</button>
+      <button type="button" data-tab="trash">Trash</button>
     </div>
   </header>
 
@@ -37,6 +38,7 @@
       <button type="button" data-tab="io" class="tab">Import / Export</button>
       <button type="button" data-tab="prefs" class="tab">Settings</button>
       <button type="button" data-tab="sites" class="tab">Sites</button>
+      <button type="button" data-tab="trash" class="tab">Trash</button>
     </nav>
     <section id="tab-library" class="pane">
       <div class="toolbar">
@@ -71,6 +73,14 @@
     <section id="tab-sites" class="pane" hidden>
       <p class="muted small">The sites you have series on, as this device sees them. When a built-in site stops working, Shiori looks for its new domain (its own domain list, its "we moved" page, Shiori's sites.json) and opens a few of your series there; if they show, you get a notice to switch. The domain you pick is synced.</p>
       <div id="sites" class="sites"></div>
+    </section>
+
+    <section id="tab-trash" class="pane" hidden>
+      <div class="row spread">
+        <p class="muted small">Series you delete wait here for 30 days, on all your synced computers. Restore brings one back with its chapter, folder, tags, score and cover.</p>
+        <button id="emptyTrash" type="button" class="danger quiet" hidden>Empty trash</button>
+      </div>
+      <div id="trash" class="trash"></div>
     </section>
 
     <section id="tab-stats" class="pane" hidden>

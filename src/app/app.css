@@ -415,3 +415,13 @@ dialog#syncHelp[open] { display: flex; flex-direction: column; }
 .help-dl dt { font-weight: 600; margin-top: var(--s2); }
 .help-dl dd { margin: 0; color: var(--ink-2); }
 .diag { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+
+/* Settings → Trash */
+#tab-trash > .row { justify-content: space-between; align-items: flex-start; margin-bottom: var(--s4); }
+#tab-trash > .row p { margin: 0; max-width: 60ch; }
+#tab-trash > .row button { flex-shrink: 0; white-space: nowrap; }
+.trash { display: grid; gap: var(--s3); }
+.trash-item { display: flex; gap: var(--s4); align-items: center; justify-content: space-between; flex-wrap: wrap; padding: var(--s4); }
+.trash-meta { display: grid; gap: 2px; min-width: 0; }
+.trash-meta strong { overflow-wrap: anywhere; }
+.trash-meta p { margin: 0; }

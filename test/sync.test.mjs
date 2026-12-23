@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce, fromDoc } from '../src/lib/sync.js';
-import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry } from '../src/lib/library.js';
+import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
 import { libraryFingerprint } from '../src/lib/merge.js';
 import { fakeDav } from './fakedav.mjs';
 import { exportFixtures, davEnv, storeContent, mangapinContent } from './helpers.mjs';
@@ -183,6 +183,47 @@ function scenarios(label, makeDav) {
     assert.equal(names.filter((n) => n.endsWith('-before-import.json')).length, 14);
     assert.equal(names.filter((n) => !n.endsWith('-before-import.json')).length, 14);
     assert.ok(!names.includes('library-2025-01-01.json') && !names.includes('library-2025-01-02.json'));
+  });
+
+  test(`[${label}] trash: a series deleted on one computer waits in the other's trash, comes back there with its cover; Delete now empties both`, async (t) => {
+    const d4 = dir + '-trash';
+    const davA = makeDav(), davB = makeDav();
+    t.after(async () => { await davA.delete(d4).catch(() => {}); });
+    const A = new Store(new MemoryArea()), B = new Store(new MemoryArea());
+    const sync = (S, dav) => syncOnce({ store: S, dav, dir: d4 });
+    const plan = planImport(await A.loadLibrary(), new Set(), fixture.text, 'replace');
+    await A.saveLibrary(plan.lib); await A.putCovers(plan.covers);
+    await sync(A, davA); await sync(B, davB);
+
+    let a = await A.loadLibrary();
+    const x = [...a.entries.values()].find((e) => typeof e.img === 'string' && plan.covers.has(e.img) && typeof e.progress?.chap === 'number');
+    assert.ok(x, 'the fixture has a series with a cover and a chapter');
+    assert.equal(trashEntry(a, x.id), true); await A.saveLibrary(a);
+    assert.ok((await A.coverKeys()).includes(x.img), 'its cover stays while it is in the trash');
+    await sync(A, davA); await sync(B, davB);
+    let b = await B.loadLibrary();
+    assert.equal(b.entries.has(x.id), false);
+    assert.deepEqual(b.trash[x.id].e, x, 'in the other computer\'s trash, as it was');
+    assert.ok((await B.coverKeys()).includes(x.img));
+
+    const fresh = restoreEntry(b, x.id); await B.saveLibrary(b);
+    await sync(B, davB); await sync(A, davA);
+    a = await A.loadLibrary();
+    assert.deepEqual({ ...a.entries.get(fresh), id: x.id, ts: x.ts }, x, 'back with everything it had, under a new id');
+    assert.ok(a.tombs.has(x.id));
+    assert.deepEqual(Object.keys(a.trash[x.id]).sort(), ['at', 'gone'], 'and out of the trash here too');
+    assert.ok((await A.coverKeys()).includes(x.img));
+
+    const y = [...a.entries.values()].find((e) => e.id !== fresh);
+    trashEntry(a, y.id); await A.saveLibrary(a);
+    await sync(A, davA); await sync(B, davB);
+    b = await B.loadLibrary();
+    assert.ok(b.trash[y.id].e);
+    purgeTrash(b); await B.saveLibrary(b);
+    await sync(B, davB); await sync(A, davA);
+    a = await A.loadLibrary();
+    assert.deepEqual([a.trash[y.id].e, a.entries.has(y.id)], [undefined, false], 'Delete now: gone from every trash');
+    assert.equal(libraryFingerprint(a), libraryFingerprint(await B.loadLibrary()));
   });
 
   test(`[${label}] refuses to overwrite a non-Shiori library.json`, async (t) => {

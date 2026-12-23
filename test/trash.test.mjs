@@ -1,0 +1,107 @@
+// The trash: series you deleted wait 30 days, on every synced computer (merge.mergeTrash, library trash/restore/purge).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeTrash, mergeLibraries, libraryFingerprint, TRASH_MS } from '../src/lib/merge.js';
+import { emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash, editEntry } from '../src/lib/library.js';
+import { docOf, libFromDoc, LIB_VERSION } from '../src/lib/sync.js';
+import { Store, MemoryArea } from '../src/lib/store.js';
+
+const NOW = Date.now();
+const entry = (id, slug, more = {}) => ({ id, siteId: 'arena', slug, name: `Series ${slug}`, folder: 1, progress: { chap: 4, ts: NOW - 5e6 }, ts: NOW - 5e6, img: `local:10:${'a'.repeat(30)}${id.charCodeAt(0).toString(16)}.webp`, ...more });
+const lib = (...es) => { const l = emptyLibrary(); for (const e of es) addEntry(l, e, e.ts); return l; };
+const clone = (l) => ({ ...l, entries: new Map(l.entries), meta: new Map(l.meta), tombs: new Map(l.tombs), order: [...l.order], trash: { ...l.trash } });
+
+test('mergeTrash: union by id; "gone" beats the series either way round; the later delete wins; 30 days, then out; junk is dropped', () => {
+  const e1 = entry('AAAAAAAAA1', 'one'), e2 = entry('AAAAAAAAA2', 'two');
+  const a = { [e1.id]: { at: NOW - 1000, e: e1 }, [e2.id]: { at: NOW - 3000, e: e2 } };
+  const b = { [e2.id]: { at: NOW - 3000, gone: NOW - 10 }, BBBBBBBBB1: { at: NOW - TRASH_MS - 1, e: entry('BBBBBBBBB1', 'old') } };
+  const m = mergeTrash(a, b, NOW);
+  assert.deepEqual(m, mergeTrash(b, a, NOW), 'the same on every computer');
+  assert.deepEqual(Object.keys(m), [e1.id, e2.id], 'sorted; the 31-day-old one is out');
+  assert.deepEqual(m[e2.id], { at: NOW - 3000, gone: NOW - 10 });
+  assert.deepEqual(m[e1.id].e, e1);
+  const later = { ...e1, name: 'deleted again' };
+  assert.equal(mergeTrash(a, { [e1.id]: { at: NOW - 5, e: later } }, NOW)[e1.id].e.name, 'deleted again');
+  const junk = { ...JSON.parse(`{"__proto__": {"at": ${NOW}, "gone": 1}}`), x: null, y: { at: 'soon', e: e1 }, [e1.id]: { at: NOW, e: { ...e1, id: 'other' } }, z: { at: NOW, e: [] } };
+  assert.ok(Object.hasOwn(junk, '__proto__'), 'as a crafted file has it');
+  assert.deepEqual(mergeTrash(junk, {}, NOW), {});
+});
+
+test('delete → trash → restore: everything comes back under a new id; refused when the series is in the library again', () => {
+  const x = entry('XXXXXXXXX1', 'kept', { tags: ['Drama'], score: 8, startTs: NOW - 9e6 });
+  const l = lib(x, entry('YYYYYYYYY1', 'other'));
+  assert.equal(trashEntry(l, x.id, NOW - 100), true);
+  assert.deepEqual([l.entries.has(x.id), l.tombs.has(x.id), l.trash[x.id]], [false, true, { at: NOW - 100, e: x }]);
+  const id = restoreEntry(clone(l), x.id, NOW);
+  assert.notEqual(id, x.id);
+  const r = clone(l);
+  const fresh = restoreEntry(r, x.id, NOW);
+  assert.deepEqual({ ...r.entries.get(fresh), id: x.id, ts: x.ts }, x);
+  assert.ok(r.entries.get(fresh).ts >= NOW, 'a change of now: it syncs');
+  assert.deepEqual(r.trash[x.id], { at: NOW - 100, gone: NOW });
+  assert.throws(() => restoreEntry(r, x.id, NOW), /no longer in the trash/);
+  const again = clone(l);
+  addEntry(again, entry('ZZZZZZZZZ1', 'kept', { name: 'Pinned again' }), NOW);
+  assert.throws(() => restoreEntry(again, x.id, NOW), /“Pinned again” is already in your library/);
+  purgeTrash(again, [x.id], NOW);
+  assert.deepEqual(again.trash[x.id], { at: NOW - 100, gone: NOW });
+});
+
+test('two computers: a restore on one takes it out of the other\'s trash; a delete there does not bring the old copy back', () => {
+  const x = entry('XXXXXXXXX1', 'kept'), y = entry('YYYYYYYYY1', 'other');
+  const A = lib(x, y), B = lib(x, y);
+  trashEntry(A, x.id, NOW - 1000);
+  const B1 = mergeLibraries(B, A);
+  assert.deepEqual([B1.entries.has(x.id), B1.trash[x.id]?.e?.id], [false, x.id]);
+  const fresh = restoreEntry(B1, x.id, NOW - 500);
+  const A1 = mergeLibraries(A, B1), B2 = mergeLibraries(B1, A);
+  assert.equal(libraryFingerprint(A1), libraryFingerprint(B2));
+  assert.deepEqual([A1.entries.has(fresh), A1.entries.has(x.id), A1.trash[x.id].gone], [true, false, NOW - 500]);
+  // both computers restore it while apart: one series remains
+  const C = mergeLibraries(B, A);
+  restoreEntry(C, x.id, NOW - 400);
+  const all = mergeLibraries(B1, C);
+  assert.equal([...all.entries.values()].filter((e) => e.slug === 'kept').length, 1);
+  // edited on B while A deleted it: deleted (as before the trash); the trash keeps A's copy to restore
+  const Bedit = lib(x, y);
+  editEntry(Bedit, x.id, { name: 'renamed on B' }, NOW - 900);
+  const M = mergeLibraries(Bedit, A);
+  assert.deepEqual([M.entries.has(x.id), M.trash[x.id].e.name], [false, x.name]);
+});
+
+test('a series in the trash that is live again (a replace import restored its id) leaves the trash', () => {
+  const x = entry('XXXXXXXXX1', 'kept');
+  const A = lib(x);
+  trashEntry(A, x.id, NOW - 1000);
+  const back = lib(x);
+  back.meta.set(x.id, { ...back.meta.get(x.id), rs: NOW }); // restored after the delete
+  const m = mergeLibraries(A, back);
+  assert.deepEqual([m.entries.has(x.id), m.trash[x.id].e, typeof m.trash[x.id].gone], [true, undefined, 'number']);
+});
+
+test('the trash changes the fingerprint (a Delete now syncs), is in library.json (format 5), and is kept by the store with its covers', async () => {
+  const x = entry('XXXXXXXXX1', 'kept');
+  const l = lib(x, entry('YYYYYYYYY1', 'other'));
+  trashEntry(l, x.id, NOW - 1000);
+  const before = libraryFingerprint(l);
+  const p = clone(l); purgeTrash(p, undefined, NOW);
+  assert.notEqual(libraryFingerprint(p), before);
+
+  const doc = docOf(l, NOW);
+  assert.equal(doc.version, 5);
+  assert.equal(LIB_VERSION, 5, 'a Shiori of format 4 refuses this file ("written by a newer Shiori"), so it can\'t drop the trash');
+  assert.deepEqual(libFromDoc(JSON.parse(JSON.stringify(doc))).trash, l.trash);
+  assert.deepEqual(libFromDoc({ ...doc, version: 4, trash: undefined }).trash, {}, 'a format 4 file still reads');
+  assert.throws(() => libFromDoc({ ...doc, version: 6 }), /newer Shiori/);
+
+  const S = new Store(new MemoryArea());
+  const cover = 'x'.repeat(16);
+  await S.putCovers([[x.img, cover], [l.entries.get('YYYYYYYYY1').img, cover]]);
+  await S.saveLibrary(l);
+  assert.deepEqual((await S.loadLibrary()).trash, l.trash);
+  assert.ok((await S.coverKeys()).includes(x.img), 'a cover only the trash uses stays');
+  const gone = await S.loadLibrary(); purgeTrash(gone, undefined, NOW); await S.saveLibrary(gone);
+  assert.equal((await S.coverKeys()).includes(x.img), false, 'emptied: its cover goes');
+  const old = await S.loadLibrary(); old.trash = { [x.id]: { at: NOW - TRASH_MS - 1, e: x } }; await S.saveLibrary(old);
+  assert.deepEqual((await S.loadLibrary()).trash, {}, 'past 30 days: out at the next load');
+});

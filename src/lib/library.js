@@ -1,7 +1,7 @@
 // Pure library operations: import planning (dry run + apply), backup export, local edits.
 
 import { referencedImgKeys, verifyCover, withField, ID_RE } from './mangapin.js';
-import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey } from './merge.js';
+import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash } from './merge.js';
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl } from './adapters.js';
@@ -9,7 +9,7 @@ import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
 
 export function emptyLibrary() {
-  return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, layoutTs: 0 };
+  return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, trash: {}, layoutTs: 0 };
 }
 
 const BACKUP_FORMAT = 'shiori-backup';
@@ -18,7 +18,7 @@ export const BACKUP_VERSION = 1;
 /** Shiori backup: the library exactly as it syncs (incl. edit times and deletes) + its covers. */
 export function exportBackup(lib, coverData, now = Date.now()) {
   const covers = {};
-  for (const k of referencedImgKeys([...lib.entries.values()])) { const v = coverData(k); if (typeof v === 'string') covers[k] = v; }
+  for (const k of referencedImgKeys([...lib.entries.values(), ...Object.values(lib.trash || {}).map((t) => t.e)])) { const v = coverData(k); if (typeof v === 'string') covers[k] = v; }
   return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported: now, library: docOf(lib, now), covers });
 }
 
@@ -317,6 +317,37 @@ export function deleteEntry(lib, id, now = Date.now()) {
   lib.meta.delete(id);
   lib.order = lib.order.filter((x) => x !== id);
   return true;
+}
+
+/** Delete a series you chose to delete: it waits in the trash for 30 days (merge.mergeTrash), on every synced device. */
+export function trashEntry(lib, id, now = Date.now()) {
+  const e = lib.entries.get(id);
+  if (!e) return false;
+  lib.trash = { ...mergeTrash(lib.trash, {}, now), [id]: { at: now, e } };
+  return deleteEntry(lib, id, now);
+}
+
+/**
+ * Bring a series back from the trash: a new id with everything it had (the old id stays deleted, so a
+ * device that still holds it can't merge its old copy back). Refused if the series is in the library again.
+ */
+export function restoreEntry(lib, id, now = Date.now()) {
+  const t = mergeTrash(lib.trash, {}, now)[id];
+  if (!t?.e) throw new Error('That series is no longer in the trash.');
+  const k = seriesKey(t.e);
+  for (const o of lib.entries.values()) if (seriesKey(o) === k) throw new Error(`“${o.name}” is already in your library.`);
+  const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
+  const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
+  addEntry(lib, e, now);
+  lib.trash = { ...lib.trash, [id]: { at: t.at, gone: now } };
+  return fresh;
+}
+
+/** Delete series from the trash for good (all of it without ids): on every synced device. */
+export function purgeTrash(lib, ids, now = Date.now()) {
+  const trash = mergeTrash(lib.trash, {}, now);
+  for (const id of ids ?? Object.keys(trash)) if (trash[id]?.e) trash[id] = { at: trash[id].at, gone: now };
+  lib.trash = trash;
 }
 
 /**
