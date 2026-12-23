@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { exportFixtures } from './helpers.mjs';
 import { parseCsv, libraryCsv, planCsv, MAX_ROWS } from '../src/lib/csv.js';
 import { planImport, emptyLibrary, addEntry } from '../src/lib/library.js';
+import { mergeLibraries } from '../src/lib/merge.js';
 
 const NOW = Date.UTC(2026, 5, 1);
 const lib1 = () => {
@@ -87,6 +88,16 @@ test('CSV import, new series: address on any site, folder by name or status word
     'Row 7: no series in "https://e2e-x.example/" (use the address of its series page): left out',
   ]);
   assert.throws(() => planCsv(lib, 'Name,Chapter\nA,1\n', NOW), /no Address column/);
+});
+
+test('CSV import, a series pinned on another computer that has not synced yet: that pin keeps its name, folder and tags; the further chapter counts', () => {
+  const t0 = NOW - 6e5, other = emptyLibrary();
+  addEntry(other, { siteId: 'asura', slug: 'solo-leveling-abc12345', url: 'https://asurascans.com/series/solo-leveling-abc12345', name: 'Solo Leveling', id: 'zzzzzzzzzz', folder: 1, tags: ['Action'], progress: { chap: 12, ts: t0 }, ts: t0, createTs: t0 }, t0);
+  const here = planCsv(emptyLibrary(), 'Title,URL,Status,Progress,Genres\nNa Honjaman Level Up,https://asurascans.com/series/solo-leveling-abc12345,Dropped,30,Fantasy\n', NOW).lib;
+  for (const m of [mergeLibraries(here, other), mergeLibraries(other, here)]) {
+    const [e] = [...m.entries.values()];
+    assert.deepEqual([m.entries.size, e.name, e.folder, e.tags, e.progress.chap], [1, 'Solo Leveling', 1, ['Action'], 30]);
+  }
 });
 
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {

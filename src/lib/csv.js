@@ -7,7 +7,7 @@ import { matchUrl, seriesUrl, liveUrl, keepUrl } from './adapters.js';
 import { folderChoices, normalizeTags } from './labels.js';
 import { ENTRY_FIELD_ORDER } from './mangapin.js';
 import { addEntry, setProgress, planId } from './library.js';
-import { seriesKey } from './merge.js';
+import { seriesKey, metaOf } from './merge.js';
 
 export const MAX_ROWS = 20000;
 const COLUMNS = ['Name', 'Address', 'Site', 'Folder', 'Chapter', 'Latest', 'Tags', 'Score', 'Started', 'Finished', 'Added', 'Last read'];
@@ -171,6 +171,9 @@ export function planCsv(local, input, now = Date.now()) {
     for (const k of ENTRY_FIELD_ORDER) if (fields[k] !== undefined) e[k] = fields[k];
     taken.add(e.id);
     addEntry(lib, e, now);
+    // its fields as the oldest edits: the same series pinned on another computer that has not synced yet keeps
+    // its name, folder, tags and dates there and here (the further chapter still counts, as for a series you have)
+    lib.meta.set(e.id, metaOf(e, { r: 0 }));
     bySeries.set(key, e.id);
     inFile.set(e.id, null);
   }
