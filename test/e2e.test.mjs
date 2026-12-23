@@ -1727,6 +1727,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await add({ url: 'http://192.168.1.10/manga/home-made' });
       await app.waitForSelector('#addErr:not([hidden])');
       assert.match(await app.textContent('#addErr'), /home network/);
+      await app.fill('#addForm [name=url]', 'https://myanimelist.net/manga/21/Death_Note'); // a tracker's page: refused before anything is asked
+      await app.click('#addForm button[type=submit]');
+      await app.waitForFunction(() => /is a tracker/.test(document.querySelector('#addErr').textContent));
       await app.fill('#addForm [name=url]', `${site}/manga/gone-series`); // a page that can't be read: the name is asked for
       await app.click('#addForm button[type=submit]');
       await app.waitForFunction(() => /Type its name/.test(document.querySelector('#addErr').textContent));

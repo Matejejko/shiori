@@ -173,6 +173,9 @@ const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(
 export const SEEN_MAX = 100;
 export const SEEN_TTL = 30 * 86400e3; // forget reads you never pinned after 30 days
 
+/** A tracker's site (lists of series, not chapters to read): its series pages are no series to pin, check or import. */
+export const trackerHost = (host) => /^(?:www\.)?(?:myanimelist\.net|mangaupdates\.com|anilist\.co|kitsu\.(?:app|io)|anime-planet\.com|kenmei\.co|mangabaka\.(?:dev|org))$/i.test(String(host));
+
 /** Series identity (+ chapter if it is a chapter page) for any URL, pinned or not. */
 export function seriesOf(url) {
   const m = matchUrl(url);

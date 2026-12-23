@@ -9,7 +9,7 @@ import { planImport, exportBackup, editEntry, setProgress, deleteEntry, trashEnt
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, trackerHost, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl } from './lib/adapters.js';
@@ -1042,6 +1042,7 @@ async function addByUrl({ url, name: typed, folder, chap }) {
   try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series page (https://…).'); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http:// or https://');
   if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
+  if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: paste the series' address on the site you read it on.`);
   const lib0 = await store.loadLibrary();
   const { entry, match } = locate(lib0, u.href);
   if (entry) return { already: true, id: entry.id };

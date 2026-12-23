@@ -132,6 +132,12 @@ test('Export CSV, then import it into another library: names and tags come back 
   assert.deepEqual(back, [['+Anima', ['-Ish', 'Action']], ['@Kaguya', []]]);
 });
 
+test('CSV import: a tracker\'s page (MyAnimeList, MangaUpdates, AniList…) is no series to add: left out, with a warning', () => {
+  const csv = 'Title,URL,Chapters read\nOne Piece,https://www.mangaupdates.com/series/pb8uwds/one-piece,1100\nDeath Note,https://myanimelist.net/manga/21/Death_Note,50\nBerserk,https://anilist.co/manga/30002/Berserk,370\n';
+  const { summary } = planCsv(emptyLibrary(), csv, NOW);
+  assert.deepEqual([summary.added.length, summary.dropped, summary.problems[1]], [0, 3, 'Row 3: myanimelist.net is a tracker, not a site you read on (use the series\' address on the site you read it on): left out']);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);
