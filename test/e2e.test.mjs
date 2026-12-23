@@ -1721,7 +1721,20 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.click('#addForm button[type=submit]');
     };
     const closeSeries = async () => { await app.keyboard.press('Escape'); await app.waitForSelector('#edit[open]', { state: 'detached' }).catch(() => {}); };
+    const releaseFolder = async (f) => {
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+      await app.selectOption('#settings [name=releaseFolder]', String(f));
+      await app.click('#settings button[type=submit]');
+      await app.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
+      await app.click('#folderTabs button[data-folder=""]');
+    };
     try {
+      const was = await sw.evaluate(async () => (await self.shiori.store.getConfig()).releaseFolder);
+      await releaseFolder(was === 2 ? 3 : 2);
+      await app.click('#addOpen');
+      assert.equal(await app.inputValue('#addForm [name=folder]'), String(was === 2 ? 3 : 2), 'it starts in the release-check folder, as Pin');
+      await app.click('#addForm button[value=cancel]');
+      await releaseFolder(was);
       await app.click('#folderTabs button[data-folder=""]');
       await add({ url: `${site}/manga/moon-and-sword/chapter-7` });
       await app.waitForSelector('#edit[open]'); // its series window opens

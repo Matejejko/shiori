@@ -92,7 +92,8 @@ let adding = false, opened = 0;
 function openAdd() {
   opened++;
   addForm.reset();
-  clear(addForm.folder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === 1 })));
+  const into = state.st?.cfg?.releaseFolder ?? 1; // as Pin: where release checks look
+  clear(addForm.folder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === into })));
   $('addErr').hidden = true;
   addBox.showModal();
 }
