@@ -86,11 +86,12 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   file.sites = Object.fromEntries(Object.entries(capAll(file.sites)).filter(([id, v]) => own(id, v && v.host)));
   file.seen = capAll(file.seen);
   file.labels = { ...file.labels, folder: capAll(file.labels && file.labels.folder) };
-  for (const [id, e] of file.entries) {
+  const capEntry = (e) => {
     let x = capT(e.ts) === e.ts ? e : withField(e, 'ts', now);
     for (const k of ['progress', 'latest', 'next']) { const v = cap(x[k]); if (v !== x[k]) x = withField(x, k, v); }
-    file.entries.set(id, x);
-  }
+    return x;
+  };
+  for (const [id, e] of file.entries) file.entries.set(id, capEntry(e));
   for (const [id, m] of file.meta) { // edit, correction and restore times, older names (b, pe) too
     if (!m || typeof m !== 'object') continue;
     const c = { ...m };
@@ -100,6 +101,8 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     file.meta.set(id, c);
   }
   for (const [id, t] of file.tombs) file.tombs.set(id, capT(t));
+  // its trash too: a delete dated ahead would never leave it, and Restore would bring the series back dated ahead
+  file.trash = Object.fromEntries(Object.entries(mergeTrash(file.trash, {}, now)).map(([id, t]) => [id, t.e ? { at: capT(t.at), e: capEntry(t.e) } : { at: capT(t.at), gone: capT(t.gone) }]));
   const summary = {
     mode,
     kind: read.kind,

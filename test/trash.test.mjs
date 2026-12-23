@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeTrash, mergeLibraries, libraryFingerprint, TRASH_MS } from '../src/lib/merge.js';
-import { emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash, editEntry } from '../src/lib/library.js';
+import { emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash, editEntry, planImport, exportBackup } from '../src/lib/library.js';
 import { docOf, libFromDoc, LIB_VERSION } from '../src/lib/sync.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
 
@@ -114,6 +114,15 @@ test('mergeTrash: the same result whatever the order of merges (random items, ti
     assert.deepEqual(mergeTrash(ab, c, NOW), mergeTrash(a, mergeTrash(b, c, NOW), NOW));
     assert.deepEqual(mergeTrash(ab, ab, NOW), mergeTrash(ab, {}, NOW));
   }
+});
+
+test('a backup\'s trash can\'t be dated ahead: capped at the import, like the rest of the file', () => {
+  const Y = 365 * 864e5, x = entry('XXXXXXXXX1', 'kept', { ts: NOW + 5 * Y, progress: { chap: 9, ts: NOW + 5 * Y } });
+  const file = lib(); file.trash = { [x.id]: { at: NOW + 5 * Y, e: x }, YYYYYYYYY1: { at: NOW + Y, gone: NOW + Y } };
+  const plan = planImport(emptyLibrary(), new Set(), exportBackup(file, () => null, NOW), 'merge', NOW, 'shiori');
+  assert.deepEqual([plan.lib.trash[x.id].at, plan.lib.trash[x.id].e.ts, plan.lib.trash[x.id].e.progress.ts, plan.lib.trash.YYYYYYYYY1], [NOW, NOW, NOW, { at: NOW, gone: NOW }]);
+  const id = restoreEntry(plan.lib, x.id, NOW);
+  assert.ok(plan.lib.entries.get(id).ts <= NOW + 1);
 });
 
 test('a series in the trash that is live again (a replace import restored its id) leaves the trash', () => {
