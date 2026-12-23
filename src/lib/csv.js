@@ -136,8 +136,11 @@ export function planCsv(local, input, now = Date.now()) {
     const time = (f, label) => {
       const v = cell(f);
       if (!v) return undefined;
-      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-      const t = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?$/.test(v) ? Date.parse(v) : NaN;
+      const m = /^(\d{4})-(\d{2})-(\d{2})(T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(v);
+      const [y, mo, d] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [];
+      // a real day only: 0000-00-00 ("no date" in some exports) or 2024-02-31 would roll over to another day
+      const t = m && y >= 1900 && mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate()
+        ? (m[4] ? Date.parse(v) : new Date(y, mo - 1, d).getTime()) : NaN;
       if (Number.isFinite(t)) return Math.min(t, now); // a date in the future can't outrank what you do later
       warn(`Row ${line}: ${label} "${v.slice(0, 40)}" is not a date like 2024-05-31: left empty`);
       return undefined;

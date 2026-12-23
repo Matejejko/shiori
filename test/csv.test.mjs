@@ -100,6 +100,16 @@ test('CSV import, a series pinned on another computer that has not synced yet: t
   }
 });
 
+test('CSV import: a date that is no real day (0000-00-00, 2024-02-31) is left empty with a warning, not rolled over', () => {
+  const rows = ['0000-00-00', '2024-00-00', '2024-02-31', '2024-13-45', '1899-12-31', '2024-02-31T10:00:00Z', '2024-02-29', '2024-05-31T10:00:00+02:00'];
+  const { summary, lib } = planCsv(emptyLibrary(), `Name,URL,Started\n${rows.map((d, i) => `S${i},https://d.example/manga/s${i},${d}`).join('\n')}\n`, NOW);
+  const started = [...lib.entries.values()].map((e) => e.startTs);
+  assert.deepEqual(started.slice(0, 6), Array(6).fill(undefined));
+  assert.deepEqual(started.slice(6), [new Date(2024, 1, 29).getTime(), Date.UTC(2024, 4, 31, 8)]);
+  assert.equal(summary.problemCount, 6);
+  assert.match(summary.problems[0], /^Row 2: Started "0000-00-00" is not a date like 2024-05-31: left empty$/);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);
