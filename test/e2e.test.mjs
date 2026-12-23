@@ -168,6 +168,25 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('the library as a list: a row per series with when you last read it, kept on this device; "Last read" sorts by it', async () => {
+    await app.click('#viewList');
+    await app.waitForSelector('#grid.list .tile');
+    assert.deepEqual([await app.getAttribute('#viewGrid', 'aria-pressed'), await app.getAttribute('#viewList', 'aria-pressed')], ['false', 'true']);
+    const row = await app.$eval('#grid .tile', (t) => [t.getBoundingClientRect().height, t.querySelector('.spine').getBoundingClientRect().width]);
+    assert.ok(row[0] < 100 && row[1] < 60, `a row with a small cover, not a tile (${row[0]} px high, cover ${row[1]} px wide)`);
+    await app.selectOption('#sort', 'read');
+    const read = await sw.evaluate(async () => Object.fromEntries([...(await self.shiori.store.loadLibrary()).entries.values()].map((e) => [e.id, e.progress?.ts || 0])));
+    const shown = (await app.$$eval('#grid .tile', (ts) => ts.map((t) => t.dataset.id))).map((id) => read[id]);
+    assert.ok(new Set(shown).size > 10, 'the library has reading times to sort by');
+    assert.deepEqual(shown, [...shown].sort((a, b) => b - a), 'newest reading first');
+    assert.match(await app.textContent('#grid .tile .when'), /^Last read (just now|\d+ (min|h|d) ago)$/);
+    await app.reload(); // the choice stays on this device
+    await app.waitForSelector('#grid.list .tile');
+    await app.click('#viewGrid');
+    assert.equal(await app.$eval('#grid', (g) => g.classList.contains('list')), false);
+    assert.equal(await app.$eval('#grid .tile .when', (w) => getComputedStyle(w).display), 'none', 'the grid shows its tiles as before');
+  });
+
   await t.test('export through the UI is a Shiori backup holding every imported entry and cover', async () => {
     await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
     const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#export')]);

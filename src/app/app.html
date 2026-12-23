@@ -48,12 +48,17 @@
           <label class="check"><input id="fUnread" type="checkbox"> Unread only</label>
         </div>
         <div class="viewctl">
+        <div class="viewswitch" role="group" aria-label="View">
+          <button id="viewGrid" type="button" class="ghost" aria-pressed="true">Grid</button>
+          <button id="viewList" type="button" class="ghost" aria-pressed="false">List</button>
+        </div>
         <select id="sort" aria-label="Sort">
           <option value="updated">Recently updated</option>
           <option value="name">Name</option>
           <option value="unread">Most unread</option>
           <option value="created">Recently added</option>
           <option value="release">Latest release</option>
+          <option value="read">Last read</option>
         </select>
         <span id="count" class="muted small"></span>
         <button id="checkAll" type="button" class="ghost" title="Check releases for the release folder now">Check releases</button>

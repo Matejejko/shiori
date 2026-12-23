@@ -1,5 +1,5 @@
 // Library tab: filters and the grid of series.
-import { h, clear, send, fmtChap, coverUrl } from '../ui/dom.js';
+import { h, clear, send, fmtChap, coverUrl, ago } from '../ui/dom.js';
 import { tagKey } from '../lib/labels.js';
 import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
@@ -37,6 +37,7 @@ export function renderGrid() {
     unread: (a, b) => unreadBy(b) - unreadBy(a),
     created: (a, b) => (b.createTs || 0) - (a.createTs || 0),
     release: (a, b) => (b.latest?.ts || 0) - (a.latest?.ts || 0),
+    read: (a, b) => (b.progress?.ts || 0) - (a.progress?.ts || 0),
   }[sort];
   list = [...list].sort(by);
   $('count').textContent = `${list.length} / ${state.lib.entries.length}`;
@@ -44,6 +45,7 @@ export function renderGrid() {
   const focusId = document.activeElement?.closest?.('#grid .tile')?.dataset.id;
   if (focusId) document.activeElement.blur();
   const grid = clear($('grid'));
+  grid.classList.toggle('list', view === 'list');
   for (const e of list) {
     const url = e.img && state.covers[e.img] ? coverUrl(e.img, state.covers[e.img]) : null;
     const n = unreadBy(e);
@@ -58,6 +60,9 @@ export function renderGrid() {
         typeof e.progress?.chap === 'number' && typeof e.latest?.chap === 'number' ? h('progress', { attrs: { max: e.latest.chap, value: Math.min(e.progress.chap, e.latest.chap), 'aria-hidden': 'true' } }) : null,
         h('span', { class: 'small read', text: typeof e.progress?.chap === 'number' ? `Read ${fmtChap(e.progress.chap)} / ${fmtChap(e.latest?.chap)}` : `Not started${typeof e.latest?.chap === 'number' ? ` · ${fmtChap(e.latest.chap)} ch` : ''}` }),
         err ? h('span', { class: 'small err-text chip', text: 'check failed', attrs: { title: err.error } }) : null,
+        // the list view's own columns (hidden in the grid, where the badge sits on the cover)
+        n > 0 ? h('span', { class: 'badge new unread', text: `+${fmtChap(n)}` }) : null,
+        e.progress?.ts ? h('span', { class: 'small when', text: `Last read ${ago(e.progress.ts)}` }) : null,
       )));
   }
   if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
@@ -78,6 +83,18 @@ function welcome() {
       h('button', { type: 'button', class: 'ghost', text: 'Set up sync (optional)', on: { click: () => showTab('settings') } })),
     h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }));
 }
+
+// grid or list: kept on this device, like the tab you left
+let view = 'grid';
+try { if (localStorage.getItem('shiori.view') === 'list') view = 'list'; } catch { /* ignore */ }
+const views = [['viewGrid', 'grid'], ['viewList', 'list']];
+const showView = () => { for (const [id, v] of views) $(id).setAttribute('aria-pressed', String(view === v)); };
+for (const [id, v] of views) $(id).addEventListener('click', () => {
+  view = v;
+  try { localStorage.setItem('shiori.view', v); } catch { /* ignore */ }
+  showView(); renderGrid();
+});
+showView();
 
 for (const id of ['fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventListener('input', renderGrid);
 // a big library takes a good part of a second to draw: search once typing pauses, not on every letter
