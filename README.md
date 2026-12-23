@@ -202,6 +202,8 @@ only your cloud receives your library.
 - [How Shiori works](docs/how-it-works.md): data format, how syncing and merging work, reading
   tracking, the reading box, covers, sites that move, and the full site table.
 - [Developing Shiori](docs/development.md): tests and code layout.
+- [Contributing](CONTRIBUTING.md): reporting a problem, fixing a site, and the rules for code changes.
+  [Changelog](CHANGELOG.md): what each version changed.
 - `tools/shiori-to-mangapin.html` turns a Shiori backup back into a MangaPin export. It is one page that
   runs offline in any browser and uploads nothing.
 
