@@ -117,6 +117,11 @@ test('CSV import: of two columns for one thing, the more specific wins (Reading 
   assert.equal(have.entries.get('KeptSeries').progress.chap, 11);
 });
 
+test('CSV import: one series written with www. and without, on a site Shiori doesn\'t know, is one series', () => {
+  const { summary, lib } = planCsv(emptyLibrary(), 'Name,URL,Chapter\nSolo,https://www.y.example/manga/solo,3\nSolo,https://y.example/manga/solo/chapter-7,7\n', NOW);
+  assert.deepEqual([summary.added.length, lib.entries.size, [...lib.entries.values()][0].progress.chap], [1, 1, 7]);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);

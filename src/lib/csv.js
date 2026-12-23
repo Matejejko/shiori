@@ -116,7 +116,9 @@ export function planCsv(local, input, now = Date.now()) {
 
   const lib = { ...local, entries: new Map(local.entries), meta: new Map(local.meta), order: [...local.order] };
   const folders = new Map(folderChoices(local.labels, [...local.entries.values()]).map(([k, n]) => [norm(n), k]));
-  const bySeries = new Map([...local.entries.values()].map((e) => [seriesKey(e), e.id])); // + the ones this file adds
+  // one series whether a site Shiori doesn't know is written with www. or without (as Pin finds it; built-in ids have none)
+  const keyOf = (siteId, slug) => seriesKey({ siteId: String(siteId).replace(/^www\./i, ''), slug });
+  const bySeries = new Map([...local.entries.values()].map((e) => [keyOf(e.siteId, e.slug), e.id])); // + the ones this file adds
   // a site Shiori doesn't know: found as Pin finds it (MangaPin wrote some paths decoded, the address has them encoded)
   const find = locator(local);
   const taken = new Set([...local.entries.keys(), ...local.tombs.keys()]);
@@ -151,7 +153,7 @@ export function planCsv(local, input, now = Date.now()) {
     try { u = /^https?:\/\//i.test(href) ? new URL(href).href : null; s = u && seriesOf(u); } catch { /* not an address */ }
     if (!s || s.slug === '/') { summary.dropped++; warn(`Row ${line}: ${href ? `no series in "${href.slice(0, 80)}" (use the address of its series page)` : 'no address'}: left out`); continue; }
     summary.fileEntries++;
-    const key = seriesKey({ siteId: s.siteId, slug: s.slug });
+    const key = keyOf(s.siteId, s.slug);
     const chap = number('chap', 'Chapter');
     const have = bySeries.get(key) ?? (s.generic ? find(u).entry?.id : undefined);
     if (have) { // only a further chapter: the rest of a series you have is yours
