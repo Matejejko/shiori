@@ -1333,4 +1333,14 @@ test('Add series on a site Shiori doesn\'t know: a series page whose chapters li
   assert.equal(at('rolia-series.html', 'roliascan.com'), '/read/goblin-corporation');
   assert.equal(at('mangareadorg-series.html', 'www.mangaread.org'), '/manga/a-i-doctor', 'chapters under its path: as pasted');
   assert.equal(at('vortex-series.html', 'vortexscans.org'), '/series/a-space-marine-got-a-status-window');
+  // and its release checks ask that page, where its chapters are listed (not /a-portrait-of-pride, which isn't one)
+  const { fetchChapters } = await import('../src/lib/releases.js');
+  const raw = readFileSync(join(FIXTURES, 'sites/arena-series.html'), 'utf8').split('arenascan.com').join('mirror.example');
+  const page = 'https://mirror.example/manga/a-portrait-of-pride/', asked = [];
+  const check = (e) => fetchChapters(e, async (req) => { asked.push(req.url); return req.url === page ? raw : '<title>Not found</title>'; });
+  const added = { id: 'a', siteId: 'mirror.example', slug: '/a-portrait-of-pride', url: page };
+  assert.equal(Math.max(...(await check(added)).chapters.map((c) => c.chap)), 22);
+  await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride' }); // pinned from a chapter: as before
+  await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride-chapter-22/' }); // a chapter's address: as before
+  assert.deepEqual(asked, [page, 'https://mirror.example/a-portrait-of-pride', 'https://mirror.example/a-portrait-of-pride']);
 });
