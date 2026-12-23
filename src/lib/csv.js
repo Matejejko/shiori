@@ -145,7 +145,7 @@ export function planCsv(local, input, now = Date.now()) {
     const href = cell('url');
     let s = null, u = null;
     try { u = /^https?:\/\//i.test(href) ? new URL(href).href : null; s = u && seriesOf(u); } catch { /* not an address */ }
-    if (!s || s.slug === '/') { summary.dropped++; warn(`Row ${line}: ${href ? `"${href.slice(0, 80)}" is not the address of a series or chapter page` : 'no address'}: left out`); continue; }
+    if (!s || s.slug === '/') { summary.dropped++; warn(`Row ${line}: ${href ? `no series in "${href.slice(0, 80)}" (use the address of its series page)` : 'no address'}: left out`); continue; }
     summary.fileEntries++;
     const key = seriesKey({ siteId: s.siteId, slug: s.slug });
     const chap = number('chap', 'Chapter');

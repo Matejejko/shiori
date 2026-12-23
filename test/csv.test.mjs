@@ -49,6 +49,10 @@ test('CSV import, a series you have: only a further chapter; its folder, name, t
   // its chapter page counts as the series too
   p = planCsv(lib1(), 'URL,Chapter\nhttps://arenascan.com/kept-series-chapter-12/,12\n', NOW);
   assert.equal(p.lib.entries.get('KeptSeries').progress.chap, 12);
+  // "/kept-series-12/" could be "kept-series" ch 12 or "kept-series-12": left out, never a second copy
+  p = planCsv(lib1(), 'URL,Chapter\nhttps://arenascan.com/kept-series-12/,12\n', NOW);
+  assert.deepEqual([p.summary.added.length, p.summary.updated.length, p.summary.dropped], [0, 0, 1]);
+  assert.match(p.summary.problems[0], /use the address of its series page/);
 });
 
 test('CSV import, new series: address on any site, folder by name or status word, dates, tags; rows without an address are listed', () => {
@@ -80,7 +84,7 @@ test('CSV import, new series: address on any site, folder by name or status word
     'Row 4: no folder "Someday": put in Reading',
     'Row 4: Started "05/01/2024" is not a date like 2024-05-31: left empty',
     'Row 6: no address: left out',
-    'Row 7: "https://e2e-x.example/" is not the address of a series or chapter page: left out',
+    'Row 7: no series in "https://e2e-x.example/" (use the address of its series page): left out',
   ]);
   assert.throws(() => planCsv(lib, 'Name,Chapter\nA,1\n', NOW), /no Address column/);
 });
