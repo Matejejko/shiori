@@ -1,0 +1,97 @@
+# Changelog
+
+## 0.6.2
+
+**How to update:** download the release, put its files in the **same folder** as before, replacing the
+old ones (`manifest.json` stays directly in that folder), then press ↻ on Shiori's card in
+`chrome://extensions`. Chrome treats another folder as another extension, which starts with an empty
+library (sync brings it back).
+
+### New
+
+- **A chapter counts only once its tab is in front.** A chapter you open in a background tab counts when
+  you switch to it and stay 5 seconds.
+- **A welcome panel** in an empty library says how to start: pin a series, import a backup or a MangaPin
+  export, set up sync.
+- **Copy diagnostics** and **Report a problem** (☰ → Sync → Status). Diagnostics hold no series names,
+  addresses or password, and you see them before anything is copied.
+- **Backup reminder without sync:** a week after you start, then every 30 days, Shiori reminds you to
+  export a backup.
+- **Update notice:** Shiori tells you when a newer version is out.
+- The library reopens on the tab you left.
+
+### Tracking
+
+- Readers that put the page in the address (MangaDex's `/chapter/<id>/N`, readers with `#page-N`): turning
+  pages no longer restarts the 5 seconds, so chapters you read quickly are saved.
+- On sites Shiori doesn't know, the chapter is the number in the chapter part of the address: a series
+  called "ch-3-boys" is no longer pinned at chapter 3.
+- A page that sets a huge address can no longer freeze Shiori.
+
+### Reading box
+
+- **Next** is opened by Shiori, not the page: the site never learns which series you read next.
+- A page can't hide, fade or cover the box to make you click through it.
+- Pin and Edit keep your chapter out of the form fields, and the box uses only the system font: a page
+  can't read your series or chapter from it.
+- "caught up ✓" shows again, and Pin no longer fills your tags with a site's whole genre list.
+- **Save ch N** for a chapter far ahead stays after Chrome puts Shiori's background to sleep.
+- Faster with many manga tabs open.
+
+### Sync
+
+- Errors say what's wrong first: a wrong password, a redirect to another server, a full cloud, an
+  unreadable `library.json`, a server backup copy that failed.
+- Chrome no longer cuts off a sync, a release check run or the search for a moved site halfway.
+- Slow connections get the time they need, for big libraries and many covers.
+- Covers stop on a refused login, "too many requests" or maintenance; a new computer stores covers 50
+  at a time.
+- A sync with nothing new is one small request; during a release check run, Shiori syncs at most once
+  a minute.
+- No more false "Older progress came back" notices from your other computer's reading.
+- A clock running ahead on one computer can't undo a folder rename.
+
+### Import and export
+
+- Big libraries import and export in parts (files over 64 MB used to fail).
+- Importing your other browser's backup no longer raises a false "Older progress came back" notice.
+- A shared backup can't move a site to a look-alike domain.
+- The import says how many MangaPin entries it left out.
+
+### Release checks and covers
+
+- A site that says "too many requests", answers with a bot check (on another of its own domains too),
+  fails, or cuts pages off is left alone for the rest of that run: its series wait for the next one.
+  Pages over 10 MB are refused.
+- Checking one series (a new pin, Check now) doesn't wait for a whole run.
+- The series window says why the last check failed.
+- Page readers stay fast on hostile pages.
+- Home network names (FRITZ!Box, `.home`, `.lan` and others) count as local: Shiori never asks them.
+- The search for a site's new domain finds series whose names have an apostrophe or "&".
+
+### Popup and library
+
+- The popup shows the Unread list at once, covers after.
+- A pin from the popup isn't lost when the popup closes during a slow cover.
+- After **Set back**, the popup and the series window no longer offer the next chapter found before,
+  which skipped chapters and saved over your correction.
+- The library draws once, search waits for a pause in typing, and covers off screen load later.
+- Keyboard focus stays where it was, and results are read out to screen readers.
+- Notices change one at a time, and a fix that's refused says why.
+
+### Changes you'll notice
+
+- **Next** opens in the same tab (no middle-click or Ctrl-click).
+- Pin form: when you had read further than the page you're on, the chapter field stays empty (empty means
+  that chapter); type 0 to start from the beginning.
+- While a sync, a release check run, a cover lookup, a pin or a site icon download runs, Shiori keeps
+  Chrome's background awake.
+- Form hints are in the field labels.
+- Checks of single series run next to a release check run.
+- "Older progress came back" now comes only from **Replace my library with the file**; a sync or a merge
+  import no longer raises it.
+
+### Heads-up
+
+If 0.6.1 showed you an "Older progress came back" notice after a sync, it may be false: dismiss it with
+×. Press **Set back** only if you know the chapter is wrong.
