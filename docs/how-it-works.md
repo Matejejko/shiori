@@ -261,11 +261,11 @@ no box. Start points at chapter 1 only when the page links it: these sites often
 chapters first (manganato: 99 down to 50), so their lowest link is no first chapter.
 
 **Pin and Add series** there take the series from the address: its path up to the chapter part
-(`/manga/title/chapter-12` → `/manga/title`). A site's list of series (`/manga/`, `/series`, `/en/`, …) is no
+(`/manga/title/chapter-12` → `/manga/title`). A site's list of series (`/manga/`, `/series`, `/en/manga/`, …) is no
 series: as one it would take over every series under it. Add series on a series page reads the page too:
 when it links its chapters only elsewhere under the same name (`/title-chapter-12/`, as the MangaThemesia
 theme does), the series is that path, as pinning one of those chapters makes it, and the page stays its
-address. A page that answers 404 is not added.
+address (release checks ask it). A page that answers 404 is not added.
 
 Release checks work there too: Shiori fetches the series page and reads this series' chapter links from
 it. That gives the newest chapter; the next one only when the page links it (a page drawn by script, or
