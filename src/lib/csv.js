@@ -127,7 +127,10 @@ export function planCsv(local, input, now = Date.now()) {
   const warn = (msg) => { summary.problemCount++; if (summary.problems.length < 50) summary.problems.push(msg); };
   const inFile = new Map(); // id -> the entry as it was here (null: added by this file)
   for (const [r, line] of lines) {
-    const cell = (f) => (col[f] === undefined ? '' : String(r[col[f]] ?? '').trim());
+    const cell = (f) => {
+      const v = col[f] === undefined ? '' : String(r[col[f]] ?? '').trim();
+      return /^'[=+\-@\t\r]/.test(v) ? v.slice(1).trim() : v; // without the ' Export CSV puts before what a spreadsheet would run
+    };
     const number = (f, label) => {
       const v = cell(f);
       if (!v) return undefined;

@@ -122,6 +122,16 @@ test('CSV import: one series written with www. and without, on a site Shiori doe
   assert.deepEqual([summary.added.length, lib.entries.size, [...lib.entries.values()][0].progress.chap], [1, 1, 7]);
 });
 
+test('Export CSV, then import it into another library: names and tags come back without the \' that kept them from being formulas', () => {
+  const src = emptyLibrary();
+  addEntry(src, { siteId: 'x.example', slug: '/manga/anima', url: 'https://x.example/manga/anima', name: '+Anima', id: 'AAAAAAAAA1', folder: 1, tags: ['-Ish', 'Action'], ts: NOW - 1e6 }, NOW - 1e6);
+  addEntry(src, { siteId: 'x.example', slug: '/manga/kaguya', url: 'https://x.example/manga/kaguya', name: '@Kaguya', id: 'AAAAAAAAA2', folder: 1, ts: NOW - 1e6 }, NOW - 1e6);
+  const csv = libraryCsv(src);
+  assert.match(csv, /'\+Anima/);
+  const back = [...planCsv(emptyLibrary(), csv, NOW).lib.entries.values()].map((e) => [e.name, e.tags]);
+  assert.deepEqual(back, [['+Anima', ['-Ish', 'Action']], ['@Kaguya', []]]);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);
