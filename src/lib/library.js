@@ -25,7 +25,7 @@ export function exportBackup(lib, coverData, now = Date.now()) {
 /** Import file (Shiori backup, server snapshot or MangaPin export) -> { kind, lib, covers: Map<key,b64>, problems }. */
 function readImportFile(text) {
   let d;
-  try { d = JSON.parse(text); } catch (err) { throw new Error('not valid JSON: ' + err.message); }
+  try { d = JSON.parse(text); } catch (err) { throw new Error(`not valid JSON (${err.message}). A spreadsheet? Choose "CSV" above`); }
   if (d && d.format === BACKUP_FORMAT) {
     if (!(typeof d.version === 'number' && d.version <= BACKUP_VERSION)) throw new Error(`this backup was made by a newer Shiori (format ${d.version}) — update Shiori first`);
     const covers = new Map(Object.entries(d.covers && typeof d.covers === 'object' ? d.covers : {}).filter(([, v]) => typeof v === 'string'));
@@ -41,7 +41,7 @@ function readImportFile(text) {
 const short = (e) => ({ id: e.id, name: typeof e.name === 'string' ? e.name : '', siteId: e.siteId });
 
 /** Short stable fingerprint of what an import will do (dry run vs apply must agree). */
-function planId(mode, summary) {
+export function planId(mode, summary) {
   const ids = (l) => l.map((x) => x.id).sort().join(',');
   const s = `${mode}|a:${ids(summary.added)}|u:${ids(summary.updated)}|r:${ids(summary.removed)}|s:${ids(summary.skippedDeleted)}|x:${ids(summary.restored)}`;
   let h = 2166136261;

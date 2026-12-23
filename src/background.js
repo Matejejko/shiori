@@ -7,11 +7,12 @@ import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.j
 import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
+import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
@@ -943,10 +944,6 @@ function pageName(scraped, siteId, url, chapterPage) {
   return [scraped.h1, scraped.ogTitle, scraped.title].map((t) => cleanName(t, host, chapterPage)).find((n) => n && !own.includes(n.toLowerCase().replace(/[^a-z0-9]/g, ''))) || '';
 }
 
-/** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
-const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
-  : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
-
 /** Which series a page is: the pinned entry it belongs to, else its site + slug (one key per series). */
 function pageSeries(lib, url) {
   const e = locate(lib, url).entry;
@@ -1278,8 +1275,8 @@ const handlers = {
       text = upload.parts.join('');
       upload = { id: null, parts: [] };
     }
-    mode = mode === 'replace' ? 'replace' : 'merge';
-    source = source === 'mangapin' ? 'mangapin' : 'shiori';
+    source = ['mangapin', 'csv'].includes(source) ? source : 'shiori';
+    mode = mode === 'replace' && source !== 'csv' ? 'replace' : 'merge'; // a CSV only adds series and moves chapters forward
     // Replace decides which series exist on every device: pull the server first so series
     // that so far only exist elsewhere are in the plan (and get deleted, not resurrected).
     let syncWarning = '';
@@ -1289,7 +1286,7 @@ const handlers = {
     }
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      const plan = planImport(lib, new Set(await store.coverKeys()), text, mode, Date.now(), source);
+      const plan = source === 'csv' ? planCsv(lib, text, Date.now()) : planImport(lib, new Set(await store.coverKeys()), text, mode, Date.now(), source);
       plan.summary.syncWarning = syncWarning;
       if (apply) {
         if (planId && planId !== plan.summary.planId) throw new Error('PLAN_CHANGED: your library changed since the dry run (a sync ran). Review the new summary.');
@@ -1315,6 +1312,9 @@ const handlers = {
     await api.storage.local.set({ backupDue: Date.now() + BACKUP_EVERY_MS }); // a backup now: the next reminder in 30 days
     await editNotices((list) => list.filter((n) => n.kind !== 'backup')); // and done, however you got to Export
     return { id, name: exportFileName(), size: exported.text.length }; // the page reads it with exportPart
+  },
+  async exportCsv() { // a few MB at most: one message
+    return { name: exportFileName().replace(/\.json$/, '.csv'), text: libraryCsv(await store.loadLibrary()) };
   },
   exportPart({ id, from, to }) {
     if (id !== exported.id) throw new Error('Export was interrupted: try again.');

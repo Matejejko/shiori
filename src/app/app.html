@@ -83,9 +83,11 @@
         <div class="row tight">
           <label class="check"><input type="radio" name="source" value="shiori" checked> Shiori backup <span class="muted small">(<code>Shiori-*.json</code>, or a server snapshot)</span></label>
           <label class="check"><input type="radio" name="source" value="mangapin"> MangaPin export <span class="muted small">(<code>MangaPin*.json</code>)</span></label>
+          <label class="check"><input type="radio" name="source" value="csv"> CSV <span class="muted small">(a spreadsheet, or another tracker's list)</span></label>
         </div>
+        <p id="csvNote" class="muted small" hidden>A CSV needs a column with each series' address (Address, URL or Link); Name, Chapter, Folder (or Status), Tags, Score, Started and Finished are read too. It only adds: a series you already have moves on only to a further chapter, and nothing else of it changes.</p>
         <p class="muted small">You get a dry-run summary first; nothing changes until you confirm.</p>
-        <input id="file" type="file" accept=".json,application/json">
+        <input id="file" type="file" accept=".json,application/json,.csv,text/csv">
         <div class="row tight">
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
@@ -96,6 +98,8 @@
         <h2>Export</h2>
         <p class="muted small">Writes <code>Shiori-DDMMYYYY.json</code>: a Shiori backup of your whole library with covers. Import it here on any device. Going back to MangaPin? Open <code>tools/shiori-to-mangapin.html</code> from the Shiori repository and drop the backup on it.</p>
         <div><button id="export" type="button">Export backup</button> <span id="exportMsg" class="muted small" aria-live="polite"></span></div>
+        <p class="muted small">For a spreadsheet: <code>Shiori-DDMMYYYY.csv</code> lists every series with its address, folder, chapters, tags, score and dates (no covers).</p>
+        <div><button id="exportCsv" type="button" class="ghost">Export CSV</button> <span id="exportCsvMsg" class="muted small" aria-live="polite"></span></div>
       </div>
     </section>
 

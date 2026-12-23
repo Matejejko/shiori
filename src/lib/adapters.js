@@ -331,6 +331,10 @@ export function extractChapters(entry, text, req, ctx = {}) {
   return { chapters: r.chapters || [], complete: r.complete ?? a.list.complete !== false, ctx: r.ctx };
 }
 
+/** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
+export const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
+  : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
+
 // ---- covers for series that have none ----------------------------------------------------
 
 /** The page or API that shows this series' cover (site-specific, else the series page). */

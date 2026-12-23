@@ -34,10 +34,10 @@ async function dryRun() {
       : 'Series from the file are merged in like sync (newer reading and edits win).' }),
     s.syncWarning ? h('p', { class: 'err-text small', text: s.syncWarning }) : null,
     // MangaPin makes new ids on every export: a series deleted here is not recognised as deleted
-    mode === 'merge' && s.kind !== 'shiori' && s.kind !== 'snapshot' && s.added.length ? h('p', { class: 'small', text: 'MangaPin gives every series a new id in each export, so a series you deleted in Shiori shows under New and would come back: check that list.' }) : null,
+    mode === 'merge' && s.kind !== 'shiori' && s.kind !== 'snapshot' && s.added.length ? h('p', { class: 'small', text: s.kind === 'csv' ? 'A CSV has no ids, so a series you deleted in Shiori shows under New and would come back: check that list.' : 'MangaPin gives every series a new id in each export, so a series you deleted in Shiori shows under New and would come back: check that list.' }) : null,
     h('dl', {},
-      h('dt', { text: 'In file' }), h('dd', { text: `${s.fileEntries} entries, ${s.fileCovers} covers` }),
-      s.dropped ? [h('dt', { text: 'Left out' }), h('dd', { class: 'err-text', text: `${s.dropped} entries Shiori can't read (see Warnings)` })] : null,
+      h('dt', { text: 'In file' }), h('dd', { text: s.kind === 'csv' ? `${s.fileEntries} series` : `${s.fileEntries} entries, ${s.fileCovers} covers` }),
+      s.dropped ? [h('dt', { text: 'Left out' }), h('dd', { class: 'err-text', text: s.kind === 'csv' ? `${s.dropped} ${s.dropped === 1 ? 'row' : 'rows'} without a series address (see Warnings)` : `${s.dropped} entries Shiori can't read (see Warnings)` })] : null,
       h('dt', { text: 'New' }), h('dd', { text: String(s.added.length) }),
       h('dt', { text: 'Updated' }), h('dd', { text: String(s.updated.length) }),
       h('dt', { text: 'Unchanged' }), h('dd', { text: String(s.unchanged) }),
@@ -47,7 +47,7 @@ async function dryRun() {
       h('dt', { text: 'New covers' }), h('dd', { text: String(s.newCovers) }),
       h('dt', { text: 'Covers missing everywhere' }), h('dd', { text: `${s.missingCovers.length} (kept as references)` }),
       s.unverifiedCovers.length ? [h('dt', { text: 'Covers not matching their key' }), h('dd', { class: 'err-text', text: `${s.unverifiedCovers.length} (kept for export, not synced)` })] : null,
-      h('dt', { text: 'File' }), h('dd', { text: s.kind === 'shiori' ? 'Shiori backup' : s.kind === 'snapshot' ? 'Server snapshot (covers come from your server)' : 'MangaPin export' }),
+      h('dt', { text: 'File' }), h('dd', { text: s.kind === 'shiori' ? 'Shiori backup' : s.kind === 'snapshot' ? 'Server snapshot (covers come from your server)' : s.kind === 'csv' ? 'CSV' : 'MangaPin export' }),
       s.problemCount ? [h('dt', { text: 'Warnings' }), h('dd', { text: String(s.problemCount) })] : null,
     ),
     s.added.length ? h('details', {}, h('summary', { text: 'New entries' }), names(s.added)) : null,
@@ -79,7 +79,31 @@ $('file').addEventListener('change', async () => {
   fileText = file ? await file.text() : null;
   dryRun();
 });
+// a CSV only merges: Replace is off while it is chosen
+function sourceChanged() {
+  const csv = document.querySelector('input[name=source]:checked').value === 'csv';
+  const replace = document.querySelector('input[name=mode][value=replace]');
+  if (csv && replace.checked) document.querySelector('input[name=mode][value=merge]').checked = true;
+  replace.disabled = csv;
+  $('csvNote').hidden = !csv;
+}
+for (const r of document.querySelectorAll('input[name=source]')) r.addEventListener('change', sourceChanged);
+sourceChanged();
 for (const r of document.querySelectorAll('input[name=mode], input[name=source]')) r.addEventListener('change', dryRun);
+
+$('exportCsv').addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  try {
+    const { name, text } = await send('exportCsv');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = h('a', { attrs: { download: name } });
+    a.href = url;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    $('exportCsvMsg').textContent = name;
+  } catch (e) { $('exportCsvMsg').textContent = e.message; } finally { btn.disabled = false; }
+});
 
 $('export').addEventListener('click', async (ev) => {
   $('exportMsg').textContent = 'Building…';

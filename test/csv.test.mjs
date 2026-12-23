@@ -1,0 +1,107 @@
+// CSV import and export: the parser, what a spreadsheet gets, and the merge rules (a series you have only moves forward).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { exportFixtures } from './helpers.mjs';
+import { parseCsv, libraryCsv, planCsv, MAX_ROWS } from '../src/lib/csv.js';
+import { planImport, emptyLibrary, addEntry } from '../src/lib/library.js';
+
+const NOW = Date.UTC(2026, 5, 1);
+const lib1 = () => {
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'kept-series', url: 'https://arenascan.com/manga/kept-series/', name: 'Kept Series', id: 'KeptSeries', folder: 2, tags: ['Drama'], score: 7, progress: { chap: 10, ts: NOW - 864e5 }, ts: NOW - 864e5, createTs: NOW - 9e9 }, NOW - 864e5);
+  return lib;
+};
+
+test('CSV parser: quotes, "" inside them, line breaks inside them, CRLF, a BOM; comma, semicolon or tab from the header', () => {
+  assert.deepEqual(parseCsv('\ufeffa,b,c\r\n"x, ""y""",,"two\r\nlines"\r\nlast,row,').rows, [['a', 'b', 'c'], ['x, "y"', '', 'two\r\nlines'], ['last', 'row', '']]);
+  assert.deepEqual(parseCsv('Name;URL\nA, B;https://x.example/a\n'), { rows: [['Name', 'URL'], ['A, B', 'https://x.example/a']], delim: ';' });
+  assert.equal(parseCsv('Name\tURL\tChapter\nA\tu\t3').delim, '\t');
+  assert.deepEqual(parseCsv('a,b\n"never closed,x\ny').rows, [['a', 'b'], ['never closed,x\ny']], 'an unclosed quote runs to the end, no hang');
+  const t = performance.now();
+  parseCsv('a,b\n"' + 'x'.repeat(5e6)); // 5 MB in one unclosed quote
+  assert.ok(performance.now() - t < 2000);
+  assert.throws(() => parseCsv('a\n' + 'r\n'.repeat(MAX_ROWS + 1)), /more than 20000 rows/);
+});
+
+test('Export CSV: a header, one row per series in library order, a BOM for Excel, no formulas from names or tags', () => {
+  const lib = lib1();
+  addEntry(lib, { siteId: 'e2e-x.example', slug: '/manga/evil', url: 'https://e2e-x.example/manga/evil', name: '=HYPERLINK("https://evil.example","Click")', id: 'EvilSeries', folder: 3, tags: ['+Cmd', 'Action'], ts: NOW, createTs: NOW }, NOW);
+  const text = libraryCsv(lib);
+  assert.ok(text.startsWith('\ufeffName,Address,Site,Folder,Chapter,Latest,Tags,Score,Started,Finished,Added,Last read\r\n'));
+  const { rows } = parseCsv(text);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[1].slice(0, 5), ['Kept Series', 'https://arenascan.com/manga/kept-series/', 'arena', 'Hiatus', '10']);
+  assert.equal(rows[2][0], '\'=HYPERLINK("https://evil.example","Click")', 'a spreadsheet shows it as text');
+  assert.equal(rows[2][6], '\'+Cmd, Action');
+  assert.match(rows[1][10], /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('CSV import, a series you have: only a further chapter; its folder, name, tags, score and dates stay', () => {
+  const csv = 'Title,URL,Status,Progress,Genres,Rating\n'
+    + 'Renamed?,https://arenascan.com/manga/kept-series/,Dropped,9,Horror,1\n'; // further back: nothing changes
+  let p = planCsv(lib1(), csv, NOW);
+  assert.deepEqual([p.summary.added.length, p.summary.updated.length, p.summary.unchanged], [0, 0, 1]);
+  p = planCsv(lib1(), csv.replace(',9,', ',15.5,'), NOW);
+  assert.deepEqual([p.summary.added.length, p.summary.updated.length, p.summary.unchanged], [0, 1, 0]);
+  const e = p.lib.entries.get('KeptSeries');
+  assert.equal(e.progress.chap, 15.5);
+  assert.deepEqual([e.name, e.folder, e.tags, e.score], ['Kept Series', 2, ['Drama'], 7]);
+  // its chapter page counts as the series too
+  p = planCsv(lib1(), 'URL,Chapter\nhttps://arenascan.com/kept-series-chapter-12/,12\n', NOW);
+  assert.equal(p.lib.entries.get('KeptSeries').progress.chap, 12);
+});
+
+test('CSV import, new series: address on any site, folder by name or status word, dates, tags; rows without an address are listed', () => {
+  const lib = lib1();
+  lib.labels = { ...lib.labels, folder: { 2: { name: 'Paused for now', ts: 1 } } };
+  const csv = [
+    'series_name;series_url;reading_status;last_chapter_read;genres;score;start_date;finished;date added;last read',
+    'Moon Sword;https://e2e-x.example/manga/moon-sword/chapter-3;plan_to_read;12,5;Action, Fantasy;8;2024-05-01;;2023-01-02;2024-06-01',
+    'Your Folder;https://e2e-x.example/manga/yours;paused for now;;;;;;;',
+    'Odd Folder;https://e2e-x.example/manga/odd;Someday;;;;05/01/2024;;;',
+    ';https://e2e-x.example/manga/no-name-given;;0;;;;;;',
+    'No Address;;Reading;3;;;;;;',
+    'Home;https://e2e-x.example/;Reading;;;;;;;',
+    ';;;;;;;;;',
+  ].join('\r\n');
+  const p = planCsv(lib, csv, NOW);
+  const by = (slug) => [...p.lib.entries.values()].find((e) => e.slug === slug);
+  const moon = by('/manga/moon-sword');
+  assert.deepEqual([moon.name, moon.folder, moon.progress.chap, moon.tags, moon.score, moon.url], ['Moon Sword', 3, 12.5, ['Action', 'Fantasy'], 8, 'https://e2e-x.example/manga/moon-sword']);
+  assert.deepEqual([moon.startTs, moon.createTs, moon.progress.ts], [new Date(2024, 4, 1).getTime(), new Date(2023, 0, 2).getTime(), new Date(2024, 5, 1).getTime()]);
+  assert.equal(moon.endTs, undefined);
+  assert.equal(by('/manga/yours').folder, 2, 'your own folder name');
+  assert.equal(by('/manga/odd').folder, 1, 'an unknown folder: Reading');
+  assert.equal(by('/manga/odd').startTs, undefined, 'a date it can\'t read is left empty');
+  assert.deepEqual([by('/manga/no-name-given').name, by('/manga/no-name-given').progress.chap], ['no name given', 0]);
+  assert.equal(p.summary.added.length, 4);
+  assert.equal(p.summary.dropped, 2);
+  assert.deepEqual(p.summary.problems, [
+    'Row 4: no folder "Someday": put in Reading',
+    'Row 4: Started "05/01/2024" is not a date like 2024-05-31: left empty',
+    'Row 6: no address: left out',
+    'Row 7: "https://e2e-x.example/" is not the address of a series or chapter page: left out',
+  ]);
+  assert.throws(() => planCsv(lib, 'Name,Chapter\nA,1\n', NOW), /no Address column/);
+});
+
+test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
+  const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
+  const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);
+  assert.equal(a.summary.planId, b.summary.planId);
+  assert.equal(a.summary.added.length, 1);
+  const id = a.summary.added[0].id;
+  assert.equal(a.lib.entries.get(id).progress.chap, 7);
+  const gone = emptyLibrary();
+  gone.tombs.set(id, NOW);
+  assert.notEqual(planCsv(gone, csv, NOW).summary.added[0].id, id);
+});
+
+test('Export CSV, then import it into the same library: nothing changes (every fixture export)', () => {
+  for (const fx of exportFixtures()) {
+    const { lib } = planImport(emptyLibrary(), new Set(), fx.text, 'replace', NOW);
+    const p = planCsv(lib, libraryCsv(lib), NOW);
+    assert.deepEqual([p.summary.added.map((x) => x.name), p.summary.updated.map((x) => x.name)], [[], []], fx.name);
+    assert.equal(p.summary.unchanged + p.summary.dropped, lib.entries.size, `${fx.name}: every series is in the file`);
+  }
+});

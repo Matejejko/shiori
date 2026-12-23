@@ -1672,6 +1672,33 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('CSV: a spreadsheet merges in (new series added, a series you have only moves forward), and Export CSV lists the library', async () => {
+    const mine = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.siteId === 'arena' && e.url && typeof e.progress?.chap === 'number'));
+    const csv = ['Title,URL,Status,Chapter',
+      `"Renamed, maybe",${mine.url},Dropped,${mine.progress.chap + 5}`,
+      'CSV Moon,https://e2e-csv.example/manga/csv-moon/,plan to read,4',
+      'No address,,Reading,1'].join('\r\n');
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
+    await app.check('input[name=source][value=csv]');
+    assert.equal(await app.isDisabled('input[name=mode][value=replace]'), true, 'a CSV only merges');
+    await app.setInputFiles('#file', { name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await app.waitForSelector('#summary .summary');
+    const facts = await app.$$eval('#summary dl dt', (dts) => Object.fromEntries(dts.map((dt) => [dt.textContent, dt.nextElementSibling.textContent])));
+    assert.deepEqual([facts['In file'], facts['Left out'], facts.New, facts.Updated, facts.File], ['2 series', '1 row without a series address (see Warnings)', '1', '1', 'CSV']);
+    await app.click('#summary button:has-text("Merge 2 changes")');
+    await app.waitForSelector('#summary .ok-text');
+    const [after, moon] = await sw.evaluate(async (id) => { const l = await self.shiori.store.loadLibrary(); return [l.entries.get(id), [...l.entries.values()].find((e) => e.siteId === 'e2e-csv.example')]; }, mine.id);
+    assert.deepEqual([after.progress.chap, after.name, after.folder], [mine.progress.chap + 5, mine.name, mine.folder], 'only the chapter moved');
+    assert.deepEqual([moon.name, moon.folder, moon.progress.chap], ['CSV Moon', 3, 4]);
+    const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#exportCsv')]);
+    assert.match(dl.suggestedFilename(), /^Shiori-\d{8}\.csv$/);
+    const text = readFileSync(await dl.path(), 'utf8');
+    assert.ok(text.startsWith('\ufeffName,Address,Site,Folder,Chapter,'));
+    assert.ok(text.includes('CSV Moon,https://e2e-csv.example/manga/csv-moon,e2e-csv.example,Planned,4,'), 'the new series is in it');
+    await sw.evaluate(async (id) => { await self.shiori.handlers.remove({ id }); }, moon.id);
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('Add series: by its address on any manga site, named from the page, at the chapter in the address; one you have opens; the home network is refused', async () => {
     const site = 'https://e2e-addmanga.example';
     await ctx.route(`${site}/**`, (r) => (new URL(r.request().url()).pathname.startsWith('/manga/moon-and-sword')
