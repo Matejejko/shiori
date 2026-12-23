@@ -1,11 +1,11 @@
 // The library page: tabs, loading the library from the background, the sync pill, live updates.
 // Each tab is its own module (grid, editor, stats-view, io-view, settings-view).
-import { api, h, clear, send, syncSummary, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
 import { renderFilters, renderGrid } from './grid.js';
 import { renderLabels, renderPrefs, renderSettings, renderStatus } from './settings-view.js';
-import { $, knownKeys, labelFor, state } from './shared.js';
+import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
 
@@ -14,7 +14,7 @@ import { renderSites } from './sites-view.js';
 
 const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites'];
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
-function showTab(name, folder) {
+export function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
   if (name === 'library' && folder !== undefined) state.folder = String(folder);
   const inSettings = name !== 'library';
@@ -52,23 +52,27 @@ function renderFolderTabs() {
 // data
 
 export async function load() {
+  const seq = state.prefsSeq;
   const [st, lib] = await Promise.all([send('state'), send('library')]);
+  if (seq !== state.prefsSeq) st.cfg = state.st.cfg; // a setting picked meanwhile: what this load read is older
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);
   const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];
-  if (keys.length) Object.assign(state.covers, await send('covers', { keys }));
+  if (keys.length) Object.assign(state.covers, await getCovers(keys));
   renderSyncPill();
   renderFilters();
-  renderFolderTabs();
-  renderGrid();
+  renderFolderTabs(); // draws the grid too (showTab), when the library is in front
   renderNotices();
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
   if (!$('tab-sites').hidden) renderSites();
 }
 
+let pillWas = null;
 function renderSyncPill() {
   const s = syncSummary(state.st.sync, state.st.cfg, state.st.hasToken);
+  if (s.cls === 'err' && pillWas && pillWas !== 'err') announce(s.text); // a sync that starts failing is said; the others stay quiet
+  pillWas = s.cls;
   $('sync').className = 'pill ' + s.cls;
   $('sync').textContent = s.cls === 'err' ? 'Sync error' : s.text;
   $('sync').title = s.text;
@@ -81,20 +85,33 @@ $('syncNow').addEventListener('click', async () => {
   if (r && r.skipped) { showTab('settings'); }
   await load();
   if (r && r.ok === false) { $('sync').textContent = 'Sync failed: ' + r.error; $('sync').title = r.error; }
+  announce(r && r.ok === false ? 'Sync failed: ' + r.error : $('sync').title);
 });
-let reloadTimer = null;
+// a change (a sync, a release check that found a chapter) redraws the page, at most once per 3× what a redraw
+// costs: a release run changes a series every 1.5 s, and redrawing thousands of tiles each time froze the page
+let reloadTimer = null, loading = false, again = false, loadMs = 0;
+function reload() {
+  if (loading) { again = true; return; } // one more once this one is done
+  if (reloadTimer) return;
+  reloadTimer = setTimeout(async () => {
+    reloadTimer = null; loading = true;
+    const t = performance.now();
+    await load().catch(() => {});
+    loadMs = performance.now() - t; loading = false;
+    if (again) { again = false; reload(); }
+  }, Math.max(300, 3 * loadMs));
+}
 api.runtime.onMessage.addListener((m) => {
   // progress of "Check releases": one series at a time, politely spaced per site, so it can take minutes
-  if (m && m.type === 'releases' && $('checkAll').disabled) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
-  if (m && m.type === 'covers' && $('checkAll').disabled) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
-  if (m && m.type === 'notices') renderNotices();
-  if (!m || (m.type !== 'changed' && m.type !== 'sync')) return;
-  clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => load().catch(() => {}), 300);
+  const checking = $('checkAll').getAttribute('aria-disabled'); // Check releases is busy (grid.js)
+  if (m && m.type === 'releases' && checking) $('checkAll').textContent = `Checking ${m.done} / ${m.total}…`;
+  if (m && m.type === 'coverProgress' && checking) $('checkAll').textContent = `Finding covers ${m.done} / ${m.total}…`;
+  if (m && m.type === 'noticesChanged') renderNotices();
+  if (m && (m.type === 'changed' || m.type === 'sync')) reload();
 });
 
-load().then(() => {
-  let tab = 'library', folder = '';
-  try { tab = localStorage.getItem('shiori.tab') || 'library'; folder = localStorage.getItem('shiori.folder') || ''; } catch { /* ignore */ }
-  showTab(tab, folder);
-}).catch((e) => { clear($('grid')).append(h('p', { class: 'err-text', text: 'Error: ' + e.message })); });
+// the tab you left (or the one the popup asks for): read before load() shows the library and saves that
+let lastTab = 'library', lastFolder = '';
+try { lastTab = localStorage.getItem('shiori.tab') || 'library'; lastFolder = localStorage.getItem('shiori.folder') || ''; } catch { /* ignore */ }
+state.folder = lastFolder; // load() draws the library with it (renderFolderTabs): once, not again after
+load().then(() => { if (lastTab !== 'library') showTab(lastTab, lastFolder); }).catch((e) => { clear($('grid')).append(h('p', { class: 'err-text', text: 'Error: ' + e.message })); });

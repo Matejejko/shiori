@@ -9,9 +9,11 @@ for self-hosted servers.
 
 ## Using Shiori
 
-- **Pin a series:** open its page (or any chapter) and click **Pin** in the box at the bottom-right
-  corner of the page (or bottom-left: ☰ → Settings → Reading indicator), or in Shiori's popup. Choose the folder and the chapter you are at.
-- **Read:** a chapter counts as read once its page has stayed open for 5 seconds. Progress only moves
+- **Pin a series:** open its page (or any chapter), point at or click Shiori's small tab at the
+  bottom-right edge of the page (or bottom-left: ☰ → Settings → Reading indicator), and click **Pin** in
+  the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
+- **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
+  you open in a background tab counts when you switch to it). Progress only moves
   forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut: Library → ☰ → Settings → Reading indicator → *Choose keys…*.
@@ -25,6 +27,7 @@ for self-hosted servers.
 - **Import from MangaPin:** ☰ → Import / Export → choose *MangaPin export* → pick the file. You see what
   will change before anything is applied.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
+  Without sync, a notice reminds you every 30 days.
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*.

@@ -5,6 +5,7 @@ import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey } from './merg
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl } from './adapters.js';
+import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
 
 export function emptyLibrary() {
@@ -34,7 +35,7 @@ function readImportFile(text) {
   if (d && d.format === 'shiori-library') return { kind: 'snapshot', lib: libFromDoc(d, 'this snapshot'), covers: new Map(), problems: [] };
   if (!(d && Array.isArray(d.entries) && !d.format)) throw new Error('this is neither a Shiori backup nor a MangaPin export');
   const mp = readMangaPin(text); // the one MangaPin -> Shiori conversion
-  return { kind: 'mangapin', lib: { ...emptyLibrary(), order: mp.order, entries: mp.entries, meta: mp.meta }, covers: mp.covers, problems: mp.problems };
+  return { kind: 'mangapin', lib: { ...emptyLibrary(), order: mp.order, entries: mp.entries, meta: mp.meta }, covers: mp.covers, problems: mp.problems, dropped: mp.dropped };
 }
 
 const short = (e) => ({ id: e.id, name: typeof e.name === 'string' ? e.name : '', siteId: e.siteId });
@@ -74,10 +75,36 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     throw new Error(read.kind === 'mangapin' ? 'this is a MangaPin export — choose "MangaPin export" above' : 'this is a Shiori file — choose "Shiori backup" above');
   }
   const { lib: file, covers: fileCovers } = read;
+  // a file's choices can't outrank yours for good (times capped at now), and a site is only ever put on
+  // one of its built-in domains: a shared backup could send a site's series, and their checks, to a look-alike
+  const capT = (t) => (typeof t === 'number' && t > now ? now : t);
+  const cap = (v) => (v && typeof v === 'object' && typeof v.ts === 'number' && v.ts > now ? { ...v, ts: now } : v);
+  const capAll = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).map(([k, v]) => [k, cap(v)]));
+  const bare = (h) => h.toLowerCase().replace(/^www\./, '');
+  const own = (id, host) => Object.hasOwn(SITES, id) && typeof host === 'string'
+    && [SITES[id].host, ...(SITES[id].mirrors || []), ...(SITES[id].legacyHosts || [])].map(bare).includes(bare(host));
+  file.sites = Object.fromEntries(Object.entries(capAll(file.sites)).filter(([id, v]) => own(id, v && v.host)));
+  file.seen = capAll(file.seen);
+  file.labels = { ...file.labels, folder: capAll(file.labels && file.labels.folder) };
+  for (const [id, e] of file.entries) {
+    let x = capT(e.ts) === e.ts ? e : withField(e, 'ts', now);
+    for (const k of ['progress', 'latest', 'next']) { const v = cap(x[k]); if (v !== x[k]) x = withField(x, k, v); }
+    file.entries.set(id, x);
+  }
+  for (const [id, m] of file.meta) { // edit, correction and restore times, older names (b, pe) too
+    if (!m || typeof m !== 'object') continue;
+    const c = { ...m };
+    for (const k of ['r', 'b', 'pm', 'pe', 'rs']) if (k in c) c[k] = capT(c[k]);
+    if (c.f && typeof c.f === 'object') c.f = Object.fromEntries(Object.entries(c.f).map(([k, t]) => [k, capT(t)]));
+    if (Array.isArray(c.pf)) c.pf = c.pf.map(cap);
+    file.meta.set(id, c);
+  }
+  for (const [id, t] of file.tombs) file.tombs.set(id, capT(t));
   const summary = {
     mode,
     kind: read.kind,
     fileEntries: file.entries.size,
+    dropped: read.dropped || 0, // entries in the file Shiori can't read (not counted above)
     fileCovers: fileCovers.size,
     problems: read.problems.slice(0, 50),
     problemCount: read.problems.length,
@@ -108,8 +135,9 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       if (local.tombs.has(id) && !local.entries.has(id) && !liveSeries.has(seriesKey(file.entries.get(id)))) summary.restored.push(short(file.entries.get(id)));
       tombs.delete(id);
       // keeping/restoring a series is a user decision as of now: it must outlive any
-      // tombstone another device still has (rs/u only decide deletes, not field values)
-      file.meta.set(id, { ...file.meta.get(id), rs: now });
+      // tombstone another device still has (rs/u only decide deletes, not field values),
+      // also one stamped while this clock ran ahead
+      file.meta.set(id, { ...file.meta.get(id), rs: Math.max(now, (local.tombs.get(id) ?? -Infinity) + 1) });
     }
     const kept = { ...local, entries: new Map([...local.entries].filter(([id]) => keep.has(id))), tombs: new Map() };
     const merged = mergeLibraries(file, kept);
@@ -359,12 +387,15 @@ export function isUnread(e) {
 
 /**
  * What a sync or import changed that you may not expect, for a notice that stays until you act:
- * a series you deleted that came back (a backup restored on another device), and progress that
- * came back from a copy older than the series' pin (you deleted and re-pinned it; a leftover copy
- * still had the old chapter). Normal reading on another device is neither.
+ * a series you deleted that came back (a backup restored on another device), and, when asked
+ * (`progress`: a Replace import), progress that came back from a copy older than the series' pin (you
+ * re-pinned it; an old backup still had the old chapter). Normal reading on another device is
+ * neither: a sync or a merge import doesn't ask, because there an "older" chapter is that reading (both
+ * pinned the series before: the copies fold into the later pin's time). A merge keeps a deleted copy
+ * deleted, and a fold doesn't keep which copy a chapter came from, so a sync can't tell one either.
  * @returns {{kind:'restored'|'progress', id:string, name:string, from?:number|null, to?:number}[]}
  */
-export function surprises(before, after, { restored = true } = {}) {
+export function surprises(before, after, { restored = true, progress = false } = {}) {
   const out = [];
   const was = new Map([...before.entries.values()].map((e) => [seriesKey(e), e]));
   for (const e of after.entries.values()) {
@@ -374,7 +405,7 @@ export function surprises(before, after, { restored = true } = {}) {
       continue;
     }
     const p = e.progress, from = typeof w.progress?.chap === 'number' ? w.progress.chap : null;
-    if (typeof p?.chap === 'number' && (from === null || p.chap > from) && typeof p.ts === 'number' && typeof e.createTs === 'number' && p.ts < e.createTs) {
+    if (progress && typeof p?.chap === 'number' && (from === null || p.chap > from) && typeof p.ts === 'number' && typeof e.createTs === 'number' && p.ts < e.createTs) {
       out.push({ kind: 'progress', id: e.id, name: String(e.name || e.slug), from, to: p.chap });
     }
   }

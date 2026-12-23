@@ -22,7 +22,8 @@ here can damage their real library. README.md explains how it works.
 - **Don't touch** the owner's server, k3s or OpenCloud config.
 - **Private data:** `test/fixtures/private/` holds the owner's real exports. It stays on this machine:
   never commit it, never send it to any service or agent outside this session.
-- **Versions:** bump `version` in manifest.json for a release. The next stable release is 1.0.0.
+- **Versions:** bump `version` in manifest.json for a release. The next stable release is 1.0.0. Set `latest` in
+  sites.json to it only after the owner says the GitHub release is published: every install reads it.
 
 ## Tests
 

@@ -1,8 +1,10 @@
 // Notices about what a sync or import changed that you may not expect (top right, in your accent
 // colour). Each stays until you press × (keep the change) or its fix. Text only, never HTML.
-import { h, send, fmtChap } from './dom.js';
+import { api, h, send, fmtChap } from './dom.js';
 
 function noticeText(n) {
+  if (n.kind === 'update') return { title: `Shiori ${n.version} is out`, body: `You have ${api.runtime.getManifest().version}. Put its files in the same folder, replacing the old ones, then press ↻ on Shiori in your browser's extensions page. Another folder would start an empty library.`, fix: 'Open the download page' };
+  if (n.kind === 'backup') return { title: 'Back up your library', body: 'Without sync, your series are only in this browser, and removing Shiori deletes them. Export a backup file now and then, or set up sync.', fix: 'Open Import / Export', page: 'io' };
   if (n.kind === 'moved') {
     const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
     return { title: `${n.name} moved?`, body: `${n.from} ${why}. ${n.to} works: it showed ${n.checked} of ${n.of} of your series there.`, fix: `Switch to ${n.to}` };
@@ -12,22 +14,37 @@ function noticeText(n) {
   return { title: 'Older progress came back', body: `${n.name}: now chapter ${fmtChap(n.to)}, from a copy older than its pin (was ${was}).`, fix: `Set back to ch ${fmtChap(n.from ?? 0)}` };
 }
 
+/** A fix that is a page of the library: on the library page, switch to it; from the popup, open the library on it. */
+function openPage(tab) {
+  if (document.getElementById(`tab-${tab}`)) return import('../app/app.js').then((m) => m.showTab(tab));
+  try { localStorage.setItem('shiori.tab', tab); } catch { /* ignore */ } // the library opens on the tab it showed last
+  api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }).then(() => window.close()); // closing first can drop the new tab
+}
+
+let shown = null; // the list on screen: every library change redraws the page, and the same notices must not be read out again
+const refused = new Map(); // nid -> why its fix was refused (the background keeps the notice): said until it goes
 export async function renderNotices() {
   let box = document.getElementById('notices');
-  if (!box) { box = h('div', { id: 'notices', attrs: { 'aria-live': 'polite' } }); document.body.append(box); }
+  if (!box) { box = h('div', { id: 'notices', attrs: { 'aria-live': 'polite' } }); document.body.append(box); shown = null; }
   let list = [];
   try { list = await send('notices'); } catch { /* background not reachable: nothing to show */ }
+  const key = JSON.stringify(list);
+  if (key === shown) return;
+  shown = key;
   box.replaceChildren(...list.map((n) => {
     const t = noticeText(n);
     const act = (a) => async (ev) => {
       for (const b of ev.currentTarget.closest('.notice').querySelectorAll('button')) b.disabled = true;
-      await send('notice', { nid: n.nid, act: a }).catch(() => {});
+      await send('notice', { nid: n.nid, act: a }).catch((e) => refused.set(n.nid, e.message));
+      if (a === 'fix' && t.page) openPage(t.page);
+      shown = null; // its buttons are disabled: draw it again even if it is still there
       await renderNotices();
     };
     return h('div', { class: 'notice', attrs: { role: 'status' } },
       h('div', { class: 'grow' },
         h('strong', { text: t.title }),
         h('p', { class: 'small', text: t.body }),
+        refused.has(n.nid) ? h('p', { class: 'small err-text', text: refused.get(n.nid) }) : null,
         h('button', { type: 'button', text: t.fix, on: { click: act('fix') } })),
       h('button', { type: 'button', class: 'x', text: '×', attrs: { 'aria-label': 'Dismiss this notice' }, on: { click: act('dismiss') } }));
   }));

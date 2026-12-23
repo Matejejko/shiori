@@ -10,7 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { exportFixtures, davEnv, loadPlaywright, backupContent, mangapinContent } from './helpers.mjs';
 import { WebDav } from '../src/lib/webdav.js';
-import { fromDoc } from '../src/lib/sync.js';
+import { fromDoc, syncOnce } from '../src/lib/sync.js';
+import { Store, MemoryArea } from '../src/lib/store.js';
+import { planImport, emptyLibrary, addEntry, setProgress, exportBackup } from '../src/lib/library.js';
+import { fakeDav } from './fakedav.mjs';
 import { parseExport } from '../src/lib/mangapin.js';
 import { SITES } from '../src/lib/sites.js';
 
@@ -20,14 +23,20 @@ const env = davEnv();
 const fixture = exportFixtures().at(-1); // the real export when present, else the synthetic one
 const SITE_FIXTURES = join(root, 'test/fixtures/sites');
 
-test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 180_000 }, async (t) => {
+test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 300_000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'shiori-e2e-'));
   const ctx = await pw.chromium.launchPersistentContext(profile, {
     headless: true,
     channel: 'chromium',
     acceptDownloads: true,
-    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers)
-    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--host-resolver-rules=MAP covers.e2e.example 127.0.0.1'],
+    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers);
+    // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
+    // resolves names itself, it does load the page)
+    // e2e-drop/e2e-big.example: a site on this machine that cuts its pages off or sends too much
+    // everything else: nowhere (no proxy either), but this machine and the WebDAV server of the sync tests. The
+    // extension checks series and finds covers by itself: run with a real export, it would ask the real sites
+    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--no-proxy-server',
+      `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
   });
   const consoleErrors = [];
   const watch = (p, label) => {
@@ -35,6 +44,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     p.on('pageerror', (e) => consoleErrors.push(`${label}: ${e.message}`));
   };
   t.after(async () => { await ctx.close(); rmSync(profile, { recursive: true, force: true }); });
+  // Shiori's sites.json (new domains, the newest version): this checkout's own file, never the one on GitHub
+  let siteListFile = readFileSync(join(root, 'sites.json'), 'utf8');
+  await ctx.route('https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json', (r) => r.fulfill({ status: 200, contentType: 'text/plain', body: siteListFile }));
 
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent('serviceworker');
@@ -49,6 +61,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(info.manifestErrors.map((e) => e.message), []);
     assert.deepEqual(info.runtimeErrors.map((e) => e.message), []);
     assert.deepEqual(info.installWarnings, []);
+    // the test browser reaches no real site (see the launch rules)
+    assert.equal(await sw.evaluate(() => fetch('https://comix.to/', { cache: 'no-store' }).then((r) => `HTTP ${r.status}`, (e) => e.name)), 'TypeError');
     assert.equal(info.state, 'ENABLED');
   });
 
@@ -60,7 +74,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
   const statValue = (label) => app.$$eval('#stats .stat-tile', (tiles, l) => tiles.find((t) => t.querySelector('.l')?.textContent === l)?.querySelector('.v')?.textContent ?? null, label);
 
   await t.test(`import shows ${expected} entries`, async () => {
-    await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
+    // a new library shows how Shiori is used; its first button opens Import / Export
+    await app.waitForSelector('#grid .welcome');
+    assert.match(await app.textContent('#grid .welcome'), /Welcome to Shiori.*Pin a series.*Read as usual.*New chapters/);
+    await app.click('#grid .welcome button:not(.ghost)');
+    await app.waitForSelector('#tab-io:not([hidden])');
     await app.setInputFiles('#file', fixture.path);
     // "Shiori backup" is the default: a MangaPin file is refused with a hint, not guessed
     await app.waitForSelector('#summary .err-text');
@@ -134,6 +152,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#folderTabs button[data-folder=""]');
   });
 
+  await t.test('a library page that opens draws its grid once', async () => {
+    const pg = await ctx.newPage();
+    await pg.addInitScript(() => {
+      window.__added = 0;
+      new MutationObserver((recs) => { for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && n.classList.contains('tile')) window.__added++; })
+        .observe(document, { childList: true, subtree: true });
+    });
+    await pg.goto(`${base}/src/app/app.html`);
+    await pg.waitForSelector('#grid .tile', { state: 'attached' });
+    await new Promise((r) => setTimeout(r, 1000)); // (a second draw comes right after the first)
+    const [added, shown] = await pg.evaluate(() => [window.__added, document.querySelectorAll('#grid .tile').length]);
+    assert.ok(shown > 0);
+    assert.equal(added, shown, 'each tile drawn once');
+    await pg.close();
+  });
+
   await t.test('export through the UI is a Shiori backup holding every imported entry and cover', async () => {
     await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
     const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#export')]);
@@ -141,6 +175,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const text = readFileSync(await dl.path(), 'utf8');
     assert.equal(JSON.parse(text).format, 'shiori-backup');
     assert.ok(backupContent(text) === mangapinContent(fixture.text), 'backup differs from the imported entries/covers');
+    const due = await sw.evaluate(async () => (await chrome.storage.local.get('backupDue')).backupDue);
+    assert.ok(Math.abs(due - Date.now() - 30 * 864e5) < 60e3, 'an export puts the next backup reminder 30 days out');
   });
 
   await t.test('pin from the popup, then reading a chapter advances progress', async (t) => {
@@ -182,6 +218,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.match(await popup.textContent('#current'), /Arena Scans series/);
     await popup.click('#current form button[type=submit]');
     await popup.waitForFunction(() => /Pinned|Already/.test(document.querySelector('#current')?.textContent || '') || document.querySelector('#current .title')?.textContent?.includes('Portrait'));
+    await popup.waitForSelector('#current input.chap'); // the series' own view: it still says Pinned, focus on its chapter box
+    assert.match(await popup.textContent('#current'), /Pinned/);
+    assert.equal(await popup.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Chapter read');
 
     const entry = await sw.evaluate(async () => {
       const lib = await self.shiori.store.loadLibrary();
@@ -215,6 +254,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       }
       return sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id);
     };
+    await site.bringToFront(); // the popup's tab was in front: a chapter counts only in the tab you look at
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-7/');
     const after = await entryWhen((e) => e?.progress?.chap === 7);
     assert.equal(after.progress?.chap, 7);
@@ -238,7 +278,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
     assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
     // the newest chapter, read: caught up (once a release check confirmed the newest chapter), and at
-    // the end of the page the box offers the next series
+    // the end of the page the box offers the next series (a check that finds the chapter: the last step)
     await sw.evaluate(async (id) => { // (the test's own release check could not reach the fake site: its error goes too)
       const { relchk = {}, relerr = {} } = await chrome.storage.local.get(['relchk', 'relerr']);
       relchk[id] = Date.now(); delete relerr[id];
@@ -249,6 +289,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     let caught = null;
     for (let i = 0; i < 50 && !/caught up/.test(caught || ''); i++) { caught = await box(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(caught, /Reading · caught up ✓Chapter 40.*Next: .+ →/);
+    // Next is opened by the background: the page, which sees (and can cancel) its own navigations, never sees it
+    const here = (await sw.evaluate(async (id) => chrome.tabs.get(id), tabId)).url;
+    await site.evaluate(() => navigation.addEventListener('navigate', (e) => e.preventDefault()));
+    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('nextup') }), tabId);
+    let went = here;
+    for (let i = 0; i < 50 && went === here; i++) { const tb = await sw.evaluate(async (id) => chrome.tabs.get(id), tabId); went = tb.pendingUrl || tb.url; await new Promise((r) => setTimeout(r, 100)); }
+    assert.ok(went !== here && !went.includes('e2e-pin-test'), `Next opened another series (${went})`);
     await site.close();
     await popup.close();
 
@@ -307,8 +354,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // Pin opens the bigger form: name, folder, starting chapter (the chapter you reached)
     await inBox((st) => st.click('pin'));
     shown = await readIndicator();
-    assert.match(shown, /Pin to Shiori.*Name.*Folder.*Start at chapter.*Cancel.*Pin/);
-    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), '23');
+    assert.match(shown, /Pin to Shiori.*Name.*Folder.*Start at chapter \(23 if empty\).*Cancel.*Pin/);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), ''); // (a page can search field values)
+    // and placeholders: the hints are in the labels, drawn from data-t like all the box's text
+    assert.equal(await inBox((st) => [...st.root.querySelectorAll('input')].filter((n) => n.placeholder).length), 0);
+    assert.equal(await rd.evaluate(() => window.find('from the page')), false);
     assert.deepEqual(await inBox((st) => [...st.root.querySelectorAll('[name=folder] option')].map((o) => o.textContent).slice(0, 5)), ['Reading', 'Hiatus', 'Planned', 'Completed', 'Dropped']);
     // typing in it never reaches the site's own keyboard shortcuts
     await rd.evaluate(() => { window.__keys = 0; document.addEventListener('keydown', () => { window.__keys++; }); });
@@ -321,9 +371,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await new Promise((r) => setTimeout(r, 1200));
     assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Read Seen Manga');
     await inBox((st, v) => st.set('folder', v), '3');
+    // a page that fades the box out (filter: opacity), filters or blends it away, or cuts it away over bait
+    // gets no click through it
+    for (const css of ['filter: opacity(0)', 'filter: brightness(100)', 'mix-blend-mode: screen', 'clip-path: inset(50%)']) {
+      await inBox((st, c) => { st.host.style.cssText = c; }, css);
+      await inBox((st) => st.click('submit'));
+      assert.match(await readIndicator(), /Hidden by the page/, css);
+      await inBox((st) => { st.host.style.cssText = ''; });
+    }
+    await rd.evaluate(() => { document.documentElement.style.filter = 'invert(0.9) hue-rotate(180deg)'; }); // Dark Reader's filter mode
     await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /Planned · read up toChapter 23.*Continue ch 24/); // the folder you pinned it to
+    await rd.evaluate(() => { document.documentElement.style.filter = ''; });
     const pr = await sw.evaluate((id) => self.shiori.handlers.pin({ tabId: id }), rdTab); // already pinned now
     const seenEntry = await sw.evaluate(async (id) => self.shiori.store.getEntry(id), pr.id);
     assert.equal(seenEntry.progress.chap, 23);
@@ -373,6 +433,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual([edited.startTs, typeof edited.endTs], [moved.startTs, 'number'], 'into Completed: Finished is set, Started stays');
     for (let i = 0; i < 50 && !/Chapter 12/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(shown, /read up toChapter 12/);
+    // the Edit form names your chapter in its label, not in its field: a page can search field values
+    await inBox((st) => st.click('edit') || (st.click('expand'), st.click('edit')));
+    assert.match(await readIndicator(), /Read up to chapter \(now 12\)/);
+    assert.equal(await inBox((st) => st.root.querySelector('[name=chap]').value), '');
+    assert.equal(await rd.evaluate(() => { getSelection().removeAllRanges(); return window.find('12', false, false, true); }), false);
+    await inBox((st) => st.click('submit')); // nothing typed: nothing changes
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal((await sw.evaluate(async (id) => self.shiori.store.getEntry(id), seenEntry.id)).progress.chap, 12);
     // finished before: out of Completed keeps the date; back in, the box asks to keep it or use today
     const refinish = async (answer) => {
       await sw.evaluate((id) => self.shiori.handlers.edit({ id, patch: { folder: 1 } }), seenEntry.id);
@@ -390,6 +458,23 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     };
     assert.equal(await refinish('keepend'), edited.endTs);
     assert.ok(await refinish('newend') > edited.endTs, 'Use today replaces it');
+    // three tabs with a box: a library change redraws them from one library load, not one each
+    const more = [await ctx.newPage(), await ctx.newPage()];
+    for (const p of more) await p.goto('https://arenascan.com/manga/e2e-seen/');
+    for (let i = 0; i < 50 && (await sw.evaluate(async () => (await chrome.storage.session.get('boxTabs')).boxTabs?.length || 0)) < 3; i++) await new Promise((r) => setTimeout(r, 100));
+    const loads = await sw.evaluate(async (id) => {
+      const store = self.shiori.store, real = store.withLock;
+      let n = 0;
+      store.withLock = function (fn, ...a) { if (String(fn).includes('cfg.pageIndicator')) n++; return real.call(this, fn, ...a); };
+      try {
+        const score = (await store.getEntry(id)).score === 2 ? 3 : 2; // a change, whatever it was
+        await self.shiori.handlers.edit({ id, patch: { score } });
+        await new Promise((r) => setTimeout(r, 1500));
+      } finally { store.withLock = real; }
+      return n;
+    }, seenEntry.id);
+    assert.ok(loads >= 1 && loads < 3, `${loads} library loads for 3 boxes`);
+    for (const p of more) await p.close();
     // the site's own in-page navigation to its main page: no box left behind
     await rd.evaluate(() => history.pushState({}, '', '/'));
     for (let i = 0; i < 30 && shown; i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
@@ -415,7 +500,58 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.keyboard.press('Escape');
       await app.screenshot({ path: process.env.SHIORI_SHOTS + '/sync-settings.png', fullPage: true });
     }
+    // Copy diagnostics: shown before it is pasted anywhere; versions and counts, no series names
+    await app.click('#copyDiag');
+    await app.waitForSelector('#diagText:not([hidden])');
+    const diag = await app.inputValue('#diagText');
+    assert.match(diag, new RegExp(`^Shiori ${JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')).version.replace(/\./g, '\\.')}\\n`));
+    const { size, names } = await sw.evaluate(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      return { size: lib.entries.size, names: [...lib.entries.values()].map((e) => e.name).filter((n) => typeof n === 'string' && n.length > 3) };
+    });
+    assert.match(diag, new RegExp(`Library: ${size} series`));
+    assert.ok(names.length > 0);
+    for (const n of names) assert.ok(!diag.includes(n), `diagnostics name a series: ${n}`);
     await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('Sync settings without a server: release checks and their folder save, and the badge counts the new folder', async () => {
+    const unreadIn = (folder) => sw.evaluate(async (f) => [...(await self.shiori.store.loadLibrary()).entries.values()]
+      .filter((e) => e.folder === f && e.latest?.chap > e.progress?.chap).length, folder);
+    const [n1, n2] = [await unreadIn(1), await unreadIn(2)];
+    assert.notEqual(n1, n2, 'the test needs folders whose counts differ');
+    const save = async (checks, folder) => {
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=settings]');
+      assert.equal(await app.inputValue('#settings [name=davUrl]'), '');
+      await app.setChecked('#settings [name=releaseChecks]', checks);
+      await app.selectOption('#settings [name=releaseFolder]', String(folder));
+      await app.click('#settings button[type=submit]');
+      await app.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
+      const cfg = await sw.evaluate(() => self.shiori.store.getConfig());
+      assert.deepEqual([cfg.releaseChecks, cfg.releaseFolder], [checks, folder]);
+    };
+    const badgeIs = async (n) => {
+      let b;
+      for (let i = 0; i < 50 && b !== (n ? String(n) : ''); i++) { b = await sw.evaluate(() => chrome.action.getBadgeText({})); await new Promise((r) => setTimeout(r, 100)); }
+      assert.equal(b, n ? String(n) : '');
+    };
+    await save(false, 2);
+    await badgeIs(n2);
+    await save(true, 1);
+    await badgeIs(n1);
+    await app.click('#folderTabs button[data-folder=""]');
+    // the popup lists them before their covers come (at 2,000 unread, waiting for all the covers took seconds)
+    await sw.evaluate(() => { self.shiori.realCovers = self.shiori.handlers.covers; self.shiori.handlers.covers = async (m) => { await new Promise((r) => setTimeout(r, 5000)); return self.shiori.realCovers(m); }; });
+    const pop = await ctx.newPage();
+    try {
+      await pop.goto(`${base}/src/popup/popup.html`);
+      await pop.waitForFunction((n) => document.querySelectorAll('#unread li .title').length === n, n1, { timeout: 4000 });
+      assert.equal(await pop.$$eval('#unread img.thumb', (l) => l.length), 0);
+      await pop.waitForFunction(() => document.querySelectorAll('#unread img.thumb').length > 0, null, { timeout: 12000 });
+    } finally {
+      await sw.evaluate(() => { self.shiori.handlers.covers = self.shiori.realCovers; });
+      await pop.close();
+    }
   });
 
   await t.test(`settings + sync writes Shiori/library.json to ${env ? env.name : 'the server'}`, { skip: !env && 'no WebDAV server configured (test/opencloud/start.sh)' }, async () => {
@@ -443,13 +579,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(!doc.text.includes(env.token));
     const stored = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get('cfg')));
     assert.ok(!stored.includes(env.token));
+    // the later steps run without sync, as they do when no server is configured (the backup reminder needs that)
+    await sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: '', user: '' }, token: null }));
     await dav.delete('Shiori').catch(() => {});
   });
 
   await t.test('moving a series to another site keeps progress and folder, shows the new site', async () => {
     await app.click('#folderTabs button[data-folder=""]');
-    await app.click('#grid .tile >> nth=0');
+    // a failed new-chapter check says why in the series window, not only in a tooltip on the tile
+    const firstId = await app.getAttribute('#grid .tile >> nth=0', 'data-id');
+    await sw.evaluate(async (id) => { const { relerr = {} } = await chrome.storage.local.get('relerr'); relerr[id] = { at: Date.now(), error: 'The site didn’t answer' }; await chrome.storage.local.set({ relerr }); }, firstId);
+    await app.reload();
+    await app.click('#folderTabs button[data-folder=""]');
+    await app.click(`#grid .tile[data-id="${firstId}"]`);
     await app.waitForSelector('dialog#edit[open]');
+    assert.match(await app.textContent('#edit .ed-progress'), /Last check failed just now: The site didn’t answer/);
+    await sw.evaluate(async (id) => { const { relerr = {} } = await chrome.storage.local.get('relerr'); delete relerr[id]; await chrome.storage.local.set({ relerr }); }, firstId);
     const title = await app.textContent('#edit .ed-title');
     const progress = await app.textContent('#edit .ed-progress .num');
     const folder = await app.textContent('#edit .line .chip >> nth=1');
@@ -459,6 +604,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), false);
     await app.click('#edit .move-open');
     assert.equal(await app.isVisible('#edit input[aria-label="Address of the series on the new site"]'), true);
+    await app.click('#edit .move-panel button:text-is("Cancel")'); // the keyboard focus goes back to the button that opened it
+    assert.equal(await app.evaluate(() => document.activeElement?.className), 'move-open');
+    await app.click('#edit .move-open');
     await app.fill('#edit input[aria-label="Address of the series on the new site"]', 'https://manga.example.org/series/moved-here/');
     // Move saves your other edits first; a bad chapter number stops it before anything is saved (the rename here)
     const editId = await app.$eval('#grid .tile >> nth=0', (t) => t.dataset.id);
@@ -596,6 +744,20 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light only');
     assert.equal(await app.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(243, 236, 226)');
     await cfgIs({ theme: 'light' });
+    // a reload on its way when you pick read the settings from before: landing after the pick, it must not undo it
+    await sw.evaluate(() => {
+      const h = self.shiori.handlers;
+      self.shiori.real = { library: h.library }; self.shiori.asked = 0;
+      h.library = async (m) => { self.shiori.asked++; await new Promise((r) => setTimeout(r, 1500)); return self.shiori.real.library(m); };
+      chrome.runtime.sendMessage({ type: 'changed', what: 'library' }).catch(() => {});
+    });
+    await sw.evaluate(() => new Promise((done) => { const t = setInterval(() => { if (self.shiori.asked) { clearInterval(t); done(); } }, 20); }));
+    await app.waitForTimeout(300); // its settings have been read; its library is still on the way
+    await app.check('#prefs input[name=theme][value=dark]');
+    await cfgIs({ theme: 'dark' });
+    await app.waitForTimeout(2000);
+    assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), 'dark', 'the pick outlives the reload that was on its way');
+    await sw.evaluate(() => Object.assign(self.shiori.handlers, self.shiori.real));
     // back to the defaults for the tests after this one
     await app.check('#prefs input[name=theme][value=auto]');
     await app.check('#prefs input[name=accent][value=""]');
@@ -616,6 +778,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.check('#prefs input[name=pageIndicator]');
     await cfgIs({ pageIndicator: true });
     await app.click('#folderTabs button[data-folder=""]');
+    // a folder name you save wins over the one it replaced, also one another PC stamped with its clock ahead
+    const named = await sw.evaluate(async () => {
+      const store = self.shiori.store;
+      const set = (v) => store.withLock(async () => { const lib = await store.loadLibrary(); lib.labels = { ...lib.labels, folder: { ...lib.labels?.folder, 1: v } }; await store.saveLibrary(lib); });
+      const orig = (await store.loadLibrary()).labels?.folder?.[1];
+      const ahead = Date.now() + 9 * 60e3; // (sync allows 10 min either way)
+      await set({ name: 'From the other PC', ts: ahead });
+      await self.shiori.handlers.saveLabels({ labels: { folder: { 1: 'Mine' } }, base: { folder: { 1: 'From the other PC' } } });
+      const l = (await store.loadLibrary()).labels.folder[1];
+      await set(orig);
+      return { name: l.name, wins: l.ts > ahead };
+    });
+    assert.deepEqual(named, { name: 'Mine', wins: true }, 'the next sync would undo the rename');
   });
 
   await t.test('reading box: a small tab while reading (next chapter one click away), full or on the left when set', async () => {
@@ -730,6 +905,62 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     for (let i = 0; i < 60 && !/Newest read/.test(txt || ''); i++) { txt = await inTab((st) => st && st.text && st.text()).catch(() => null); await new Promise((r) => setTimeout(r, 100)); }
     assert.match(txt, /read up toChapter 41.*Newest read ✓/);
     await pg.close();
+  });
+
+  await t.test('a chapter opened in a background tab counts only once you bring its tab to the front', async () => {
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const prog = () => sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).progress.chap, id);
+    await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 10, manual: true }), id); // newest known stays 41
+    const bg = await ctx.newPage();
+    const front = await ctx.newPage(); // the tab you are reading in
+    await bg.goto('https://arenascan.com/e2e-pin-test-chapter-12/'); // e.g. opened with a middle click to read later
+    const url = 'https://arenascan.com/e2e-pin-test-chapter-12/';
+    assert.equal(await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].active, url), false, 'the chapter tab is in the background');
+    await bg.waitForTimeout(6000);
+    await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); });
+    assert.equal(await prog(), 10, 'not read while in the background');
+    await bg.bringToFront();
+    let chap = null;
+    for (let i = 0; i < 100 && chap !== 12; i++) { chap = await prog(); if (chap !== 12) await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(chap, 12, 'read 5 s after its tab came to the front');
+    await front.close();
+    await bg.close();
+  });
+
+  await t.test('a reader that writes its page into the address (#page-N) as you turn pages: the chapter counts after 5 s in front', async () => {
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const prog = () => sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).progress.chap, id);
+    const url = 'https://arenascan.com/e2e-pin-test-chapter-13/';
+    await ctx.route(url, (r) => r.fulfill({ status: 200, contentType: 'text/html',
+      body: '<!doctype html><title>Chapter 13</title><h1>Chapter 13</h1><script>let n = 1; setInterval(() => history.replaceState(null, "", location.pathname + "#page-" + ++n), 1500)</script>' }));
+    const pg = await ctx.newPage();
+    try {
+      await pg.bringToFront();
+      await pg.goto(url);
+      let chap = null;
+      for (let i = 0; i < 100 && chap !== 13; i++) { chap = await prog(); if (chap !== 13) await pg.waitForTimeout(100); }
+      assert.equal(chap, 13, `was: never saved (each new #page started the 5 s again); the address is now ${pg.url()}`);
+    } finally { await pg.close(); await ctx.unroute(url); }
+  });
+
+  await t.test('after you set progress back, the popup and the series window link the chapter after it, not the next one found before', async () => {
+    const r = await sw.evaluate(async () => {
+      const { store, handlers } = self.shiori, now = Date.now(), id = 'E2eNextBk1';
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary(), base = lib.entries.get(lib.order[0]);
+        lib.entries.set(id, { ...base, id, siteId: 'arena', slug: 'e2e-next-back', url: undefined, name: 'Next back', img: undefined,
+          progress: { chap: 50, ts: now - 60e3 }, next: { chap: 51, ts: now - 30e3 }, latest: { chap: 60, ts: now - 30e3 } });
+        lib.order.push(id);
+        await store.saveLibrary(lib);
+      });
+      const before = (await handlers.library()).urls[id].next;
+      await handlers.setProgress({ id, chap: 40, manual: true }); // you set it back to 40
+      const after = (await handlers.library()).urls[id].next;
+      await handlers.remove({ id }).catch(() => {});
+      return { before, after };
+    });
+    assert.equal(r.before, 'https://arenascan.com/e2e-next-back-chapter-51/');
+    assert.equal(r.after, null, 'was the link to ch 51: reading it saved 51 and undid your correction');
   });
 
   await t.test('reading box on a manga site Shiori has no adapter for (the page is asked), not on a book', async () => {
@@ -916,8 +1147,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.locator('.wk-col').count(), 12);
     assert.match(await app.textContent('.wk figcaption'), /per month, last 12 months/);
     await app.reload();
-    await app.click('#openSettings'); await app.click('#menu button[data-tab=stats]');
-    await app.waitForSelector('.wk-col');
+    await app.waitForSelector('.wk-col'); // the page reopens on the tab you left
     assert.equal(await app.isChecked('input[name=chart][value=month]'), true);
     assert.equal(await app.locator('.wk-col').count(), 12);
     await app.check('input[name=chart][value=week]'); // back to the default for the tests after this one
@@ -929,16 +1159,157 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 50, manual: true }), id); // the progress that "came back"
     await sw.evaluate(async (id) => {
       await chrome.storage.local.set({ notices: [{ kind: 'progress', id, name: 'Test series', from: 2, to: 50, nid: 'n1', at: Date.now() }] });
-      chrome.runtime.sendMessage({ type: 'notices' }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'noticesChanged' }).catch(() => {});
     }, id);
     await app.waitForSelector('#notices .notice');
     assert.match(await app.textContent('#notices'), /Older progress came back.*Test series: now chapter 50.*was ch 2.*Set back to ch 2/);
     const box = await app.$eval('#notices', (n) => { const r = n.getBoundingClientRect(); return { right: innerWidth - r.right, top: r.top }; });
     assert.ok(box.top < 90 && box.right < 40, 'top right, below the header');
+    // a library change redraws the page, not a notice that hasn't changed (it would be read out again)
+    await app.$eval('#notices .notice', (n) => { n.dataset.was = '1'; });
+    await sw.evaluate(async (i) => { await self.shiori.handlers.edit({ id: i, patch: { score: 4 } }); }, id);
+    await app.waitForTimeout(800);
+    assert.equal(await app.$eval('#notices .notice', (n) => n.dataset.was), '1');
     await app.click('#notices .notice button:not(.x)');
     await app.waitForFunction(() => !document.querySelector('#notices .notice'));
     assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);
     assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
+    // a fix the background refuses (you read on since the notice) says why, and the notice stays
+    await sw.evaluate(async (id) => {
+      await chrome.storage.local.set({ notices: [{ kind: 'progress', id, name: 'Test series', from: 1, to: 49, nid: 'n2', at: Date.now() }] });
+      chrome.runtime.sendMessage({ type: 'noticesChanged' }).catch(() => {});
+    }, id);
+    await app.waitForSelector('#notices .notice');
+    await app.click('#notices .notice button:not(.x)');
+    await app.waitForFunction(() => /Progress changed since this notice: set it in the series window/.test(document.querySelector('#notices')?.textContent || ''), null, { timeout: 5000 });
+    assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), id)).progress.chap, 2);
+    await app.click('#notices .notice button.x');
+    await app.waitForFunction(() => !document.querySelector('#notices .notice'));
+  });
+
+  await t.test('without sync, a notice asks for a backup: a week after the first series, then every 30 days; its button opens Import / Export', async () => {
+    const due = () => sw.evaluate(async () => (await chrome.storage.local.get('backupDue')).backupDue);
+    const notices = () => sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices);
+    const remind = (at) => sw.evaluate(async (at) => {
+      if (at === null) await chrome.storage.local.remove('backupDue'); else await chrome.storage.local.set({ backupDue: at });
+      await self.shiori.remindBackup();
+    }, at);
+    await remind(null); // the first check with series in the library: a week out, no notice yet
+    assert.ok(Math.abs(await due() - Date.now() - 7 * 864e5) < 60e3);
+    assert.deepEqual(await notices(), []);
+    await remind(Date.now() + 60e3); // not due yet
+    assert.deepEqual(await notices(), []);
+    await remind(Date.now() - 1);
+    assert.ok(Math.abs(await due() - Date.now() - 30 * 864e5) < 60e3);
+    await app.waitForSelector('#notices .notice');
+    assert.match(await app.textContent('#notices'), /Back up your library.*only in this browser.*Open Import \/ Export/);
+    await app.click('#notices .notice button:not(.x)'); // on the library page: switches to Import / Export
+    await app.waitForSelector('#tab-io:not([hidden])');
+    assert.deepEqual(await notices(), []);
+    await app.click('#folderTabs button[data-folder=""]');
+    await remind(Date.now() - 1); // from the popup: opens the library on Import / Export
+    const pop = await ctx.newPage();
+    await pop.goto(`${base}/src/popup/popup.html`);
+    await pop.waitForSelector('#notices .notice');
+    const [lib] = await Promise.all([ctx.waitForEvent('page'), pop.click('#notices .notice button:not(.x)')]);
+    await lib.waitForSelector('#tab-io:not([hidden])');
+    assert.deepEqual(await notices(), []);
+    await lib.click('#folderTabs button[data-folder=""]'); // the next library page opens on All again
+    await lib.close();
+    if (!pop.isClosed()) await pop.close();
+    await app.bringToFront();
+    await remind(Date.now() - 1); // an export however you got there: the reminder goes
+    assert.equal((await notices()).length, 1);
+    await sw.evaluate(() => self.shiori.handlers.exportFile());
+    assert.deepEqual(await notices(), []);
+    // two notices at once (the daily checks run side by side): both kept
+    await sw.evaluate(() => Promise.all([self.shiori.addNotices([{ kind: 'backup' }]), self.shiori.addNotices([{ kind: 'update', version: '99.0.0' }])]));
+    assert.deepEqual((await notices()).map((n) => n.kind).sort(), ['backup', 'update']);
+    await sw.evaluate(() => chrome.storage.local.set({ notices: [] }));
+  });
+
+  await t.test('a newer Shiori in sites.json: one notice; its button opens the download page; not again once dismissed or installed', async () => {
+    assert.deepEqual(await sw.evaluate(() => [['0.6.10', '0.6.9'], ['1.0.0', '0.99.9'], ['0.6.9', '0.6.10'], ['0.6.1', '0.6.1']].map(([a, b]) => self.shiori.newer(a, b))), [true, true, false, false]);
+    const mine = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')).version;
+    const own = siteListFile;
+    const notices = () => sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices);
+    const check = async (latest) => {
+      siteListFile = JSON.stringify({ ...JSON.parse(own), latest });
+      await sw.evaluate(async () => { await chrome.storage.local.remove('siteList'); await self.shiori.checkUpdate(); });
+    };
+    try {
+      for (const v of [mine, '0.0.1', '<b>9</b>', 99]) { await check(v); assert.deepEqual(await notices(), [], `latest: ${v}`); }
+      await check('99.0.0');
+      await app.waitForSelector('#notices .notice');
+      assert.match(await app.textContent('#notices'), new RegExp(`Shiori 99\\.0\\.0 is out.*You have ${mine.replace(/\./g, '\\.')}\\..*same folder.*Open the download page`));
+      await sw.evaluate(() => { self.shiori.opened = []; chrome.tabs.onCreated.addListener((tab) => self.shiori.opened.push(tab.pendingUrl || tab.url)); });
+      const [rel] = await Promise.all([ctx.waitForEvent('page'), app.click('#notices .notice button:not(.x)')]);
+      assert.deepEqual(await sw.evaluate(() => self.shiori.opened), ['https://github.com/Matejejko/shiori/releases']);
+      await rel.close();
+      await app.bringToFront();
+      assert.deepEqual(await notices(), []);
+      await check('99.0.0'); // dismissed (or opened): not again for this version
+      assert.deepEqual(await notices(), []);
+      // sites.json not reachable: what it said last is kept (no empty domain list for a day), asked again in an hour
+      await ctx.route('https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json', (r) => r.abort(), { times: 1 });
+      const kept = await sw.evaluate(async () => {
+        const { siteList: l } = await chrome.storage.local.get('siteList');
+        await chrome.storage.local.set({ siteList: { ...l, at: Date.now() - 86400e3 - 1 } });
+        await self.shiori.checkUpdate();
+        return (await chrome.storage.local.get('siteList')).siteList;
+      });
+      assert.equal(kept.latest, '99.0.0');
+      assert.ok(Array.isArray(kept.sites.comix) && kept.sites.comix.length > 0);
+      assert.ok(Math.abs(kept.at - (Date.now() - 23 * 3600e3)) < 60e3);
+      // a notice for the version you now have is not shown
+      await sw.evaluate((v) => chrome.storage.local.set({ notices: [{ kind: 'update', version: v, nid: 'u1', at: Date.now() }] }), mine);
+      assert.deepEqual(await sw.evaluate(() => self.shiori.handlers.notices()), []);
+      await sw.evaluate(() => chrome.storage.local.set({ notices: [] }));
+    } finally {
+      siteListFile = own;
+      await sw.evaluate(() => chrome.storage.local.remove('siteList'));
+    }
+  });
+
+  await t.test('a sync that fails after its merge still shows what the merge brought back', async () => {
+    const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync']));
+    const server = fakeDav();
+    let failPut = false;
+    await ctx.route('https://dav.test/**', async (route) => {
+      const req = route.request();
+      if (failPut && req.method() === 'PUT' && req.url().endsWith('/library.json')) return route.fulfill({ status: 500, body: '' });
+      const res = await server.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() || undefined });
+      return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+    try {
+      await sw.evaluate(([url, user, token]) => self.shiori.handlers.saveSettings({ cfg: { davUrl: url, user, autoSync: false }, token }), [server.root, server.user, server.token]);
+      const sync = () => sw.evaluate(() => self.shiori.runSync('manual'));
+      let r = null; // a sync still running from an earlier test answers first: ask until this server is the one asked
+      for (let i = 0; i < 3 && !(r && r.ok); i++) r = await sync();
+      assert.equal(r.ok, true, JSON.stringify(r));
+      const [x, y] = await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order.slice(0, 2));
+      const backup = await sw.evaluate(async () => { const { id, size } = await self.shiori.handlers.exportFile(); return self.shiori.handlers.exportPart({ id, from: 0, to: size }); });
+      await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), x);
+      assert.equal((await sync()).ok, true);
+      // the other device restores it from that backup (Replace)
+      const other = new Store(new MemoryArea());
+      const dav = new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch });
+      await syncOnce({ store: other, dav });
+      const plan = planImport(await other.loadLibrary(), new Set(await other.coverKeys()), backup, 'replace');
+      assert.ok(plan.summary.restored.length >= 1);
+      await other.putCovers(plan.covers); await other.saveLibrary(plan.lib);
+      await syncOnce({ store: other, dav });
+      // this device: a change of its own to upload, and the upload fails after the merge brought the series back
+      await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 77, manual: true }), y);
+      failPut = true;
+      assert.equal((await sync()).ok, false);
+      assert.ok(await sw.evaluate((i) => self.shiori.store.getEntry(i), x), 'the series is back');
+      const notices = await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices || []);
+      assert.ok(notices.some((n) => n.kind === 'restored' && n.id === x), JSON.stringify(notices));
+    } finally {
+      await ctx.unroute('https://dav.test/**');
+      await sw.evaluate((k) => chrome.storage.local.set({ ...k, notices: [] }), kept);
+    }
   });
 
   await t.test('a refused password pauses automatic sync (no knocking that gets the address locked out) until Save or Sync now', async () => {
@@ -948,6 +1319,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const save = () => sw.evaluate(() => self.shiori.handlers.saveSettings({ cfg: { davUrl: 'https://dav-refuses.example/dav/', user: 'u', autoSync: true }, token: 'revoked' }));
     try {
       await save();
+      const late = Date.now() - 1; // with sync set up, no backup reminder
+      assert.equal(await sw.evaluate(async (at) => { await chrome.storage.local.set({ backupDue: at }); await self.shiori.remindBackup(); return (await chrome.storage.local.get('backupDue')).backupDue; }, late), late);
+      assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices), []);
+      // a reminder from before sync was set up is not shown any more
+      await sw.evaluate(() => chrome.storage.local.set({ notices: [{ kind: 'backup', nid: 'b1', at: Date.now() }] }));
+      assert.deepEqual(await sw.evaluate(() => self.shiori.handlers.notices()), []);
+      await sw.evaluate(() => chrome.storage.local.set({ notices: [], backupDue: Date.now() + 30 * 864e5 }));
       // a sync still running from an earlier test (old settings) answers first: ask until this server is the one asked
       let r = null;
       for (let i = 0; i < 4 && !(r && r.ok === false); i++) r = await sw.evaluate(() => self.shiori.runSync('alarm'));
@@ -969,6 +1347,310 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await ctx.unroute('https://dav-refuses.example/**');
       await app.click('#folderTabs button[data-folder=""]');
     }
+  });
+
+  await t.test('the popup and the library open together stay quiet: a request from one is no news to the other', async () => {
+    const pop = await ctx.newPage();
+    await pop.goto(`${base}/src/popup/popup.html`);
+    await pop.waitForTimeout(300);
+    const n = await pop.evaluate(() => new Promise((done) => { let n = 0; chrome.runtime.onMessage.addListener(() => { n++; }); setTimeout(() => done(n), 1000); }));
+    await pop.close();
+    assert.ok(n < 20, `${n} messages in a second`);
+  });
+
+  await t.test('release checks stop asking a site that says "too many requests", has stopped answering or fails; its series wait', async () => {
+    const hits = { busy: 0, gone: 0, err: 0, drop: 0, big: 0, huge: 0 };
+    await ctx.route('https://e2e-busy.example/**', (r) => { hits.busy++; r.fulfill({ status: 429, contentType: 'text/html', body: '<title>Too many requests</title>' }); });
+    await ctx.route('https://e2e-gone.example/**', (r) => { hits.gone++; r.abort('connectionrefused'); });
+    await ctx.route('https://e2e-err.example/**', (r) => { hits.err++; r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Service unavailable</title>' }); });
+    await ctx.route('https://e2e-huge.example/**', (r) => { hits.huge++; r.fulfill({ status: 200, contentType: 'text/html', body: 'x'.repeat(11 * 1024 * 1024) }); });
+    // a page cut off after its first bytes, and one that streams on past 10 MB (no length said up front)
+    const site = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      if (req.headers.host.startsWith('e2e-drop')) { hits.drop++; res.write('<!doctype html><a href="/manga/s0/chapter-1">1</a>'); setTimeout(() => res.destroy(), 50); return; }
+      hits.big++;
+      const mb = '<p>' + 'x'.repeat(1024 * 1024) + '</p>';
+      for (let i = 0; i < 11; i++) res.write(mb);
+      res.end();
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    t.after(() => site.close());
+    const local = (host, i) => `http://${host}:${site.address().port}/manga/s${i}`;
+    const ids = await sw.evaluate(async (local) => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const base = lib.entries.get(lib.order[0]), out = [];
+      for (const [host, n] of [['e2e-busy.example', 3], ['e2e-gone.example', 5], ['e2e-err.example', 4], ['e2e-drop.example', 4], ['e2e-big.example', 2], ['e2e-huge.example', 1]]) {
+        for (let i = 0; i < n; i++) {
+          const id = `Bk${host[4]}${host[5]}${i}xxxxx`.slice(0, 10);
+          const url = local[host] ? local[host].replace('/s0', `/s${i}`) : `https://${host}/manga/s${i}`;
+          lib.entries.set(id, { ...base, id, siteId: host, slug: local[host] ? url : `/manga/s${i}`, url, name: `${host} ${i}`, img: undefined });
+          lib.order.push(id); out.push(id);
+        }
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }), { 'e2e-drop.example': local('e2e-drop.example', 0), 'e2e-big.example': local('e2e-big.example', 0) });
+    const r = await sw.evaluate((x) => self.shiori.runReleaseChecks({ ids: x, force: true }), ids);
+    assert.deepEqual(hits, { busy: 1, gone: 3, err: 3, drop: 3, big: 2, huge: 1 }, 'one 429; three refused connections, 5xx or cut-off pages in a row: then no more');
+    assert.equal(r.checked, 13);
+    const error = (i) => r.errors.find((e) => e.id === ids[i]).error;
+    assert.match(error(0), /e2e-busy\.example asks Shiori to slow down \(HTTP 429\)/);
+    assert.match(error(8), /HTTP 503 from e2e-err\.example/);
+    assert.match(error(12), /e2e-drop\.example:\d+ is not answering \(the connection dropped\)/);
+    assert.match(error(16), /e2e-big\.example:\d+ sent a page of over 10 MB/);
+    assert.match(error(18), /e2e-huge\.example sent a page of over 10 MB/);
+    const { relchk = {} } = await sw.evaluate(() => chrome.storage.local.get('relchk'));
+    assert.deepEqual(ids.map((i) => !!relchk[i]), [true, false, false, true, true, true, false, false,
+      true, true, true, false, true, true, true, false, true, true, true], 'the others stay due for the next run');
+    await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
+  });
+
+  await t.test('a site that sends Shiori on to another of its own domains: a bot check there stops the run as one here does', async () => {
+    const challenge = readFileSync(join(SITE_FIXTURES, 'cf-challenge-asura-series-403.html'), 'utf8');
+    const { siteHealth } = await sw.evaluate(() => chrome.storage.local.get('siteHealth'));
+    const ids = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary(), base = lib.entries.get(lib.order[0]), out = [];
+      for (let i = 0; i < 4; i++) {
+        const id = `E2eCmxRd${i}x`, slug = `e2e${i}x-redirected-${i}`;
+        lib.entries.set(id, { ...base, id, siteId: 'comix', slug, url: `https://comix.ws/title/${slug}`, name: `Redirected ${i}`, img: undefined });
+        lib.order.push(id); out.push(id);
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }));
+    try {
+      const r = await sw.evaluate(async ([x, body]) => {
+        // comix.ws sends each request on to comix.st, which answers with a bot check. (A redirect routed by the
+        // test never reaches the worker's fetch: it fails as "no connection". So the fetch is stood in for.)
+        const real = self.fetch, asked = [];
+        self.fetch = async (url, opts) => {
+          const u = new URL(url);
+          if (u.hostname !== 'comix.ws') return real(url, opts);
+          asked.push(u.pathname);
+          const res = new Response(body, { status: 403, headers: { 'content-type': 'text/html' } });
+          Object.defineProperty(res, 'url', { value: `https://comix.st${u.pathname}` });
+          Object.defineProperty(res, 'redirected', { value: true });
+          return res;
+        };
+        try { return { ...(await self.shiori.runReleaseChecks({ ids: x, force: true })), asked }; } finally { self.fetch = real; }
+      }, [ids, challenge]);
+      assert.equal(r.asked.length, 1, `was: every series asked, the bot check read as a series page (${JSON.stringify(r.errors)})`);
+      assert.match(r.errors.find((e) => e.id === ids[0]).error, /comix\.ws answered with a bot check/);
+    } finally {
+      await sw.evaluate(async ([x, h]) => {
+        for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {});
+        await chrome.storage.local.set({ siteHealth: h || {} });
+      }, [ids, siteHealth]);
+    }
+  });
+
+  await t.test('a check of one series (a pin, the series window, a far read) does not wait for a run of many', async () => {
+    // after a big import the first run takes an hour (1.5 s between requests to a site): here 3 answers of 2.5 s
+    await ctx.route('https://e2e-slow.example/**', async (r) => { await new Promise((res) => setTimeout(res, 2500)); await r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });
+    await ctx.route('https://e2e-quick.example/**', (r) => r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }));
+    const ids = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const base = lib.entries.get(lib.order[0]), out = [];
+      for (const [host, n] of [['e2e-slow.example', 3], ['e2e-quick.example', 1]]) {
+        for (let i = 0; i < n; i++) {
+          const id = `Q${host[4]}${i}xxxxxxx`.slice(0, 10);
+          lib.entries.set(id, { ...base, id, siteId: host, slug: `/manga/s${i}`, url: `https://${host}/manga/s${i}`, name: `${host} ${i}`, img: undefined });
+          lib.order.push(id); out.push(id);
+        }
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }));
+    const r = await sw.evaluate(async (ids) => {
+      const run = self.shiori.runReleaseChecks({ ids: ids.slice(0, 3), force: true });
+      await new Promise((res) => setTimeout(res, 300));
+      const t0 = Date.now();
+      const one = await self.shiori.runReleaseChecks({ ids: [ids[3]], force: true });
+      const took = Date.now() - t0;
+      const many = await run;
+      const { relchk = {} } = await chrome.storage.local.get('relchk');
+      return { took, one: one.checked, many: many.checked, noted: ids.filter((i) => relchk[i]).length };
+    }, ids);
+    assert.ok(r.took < 2000, `the one series waited ${r.took} ms`);
+    assert.deepEqual([r.one, r.many, r.noted], [1, 3, 4]); // and each run kept the other's check times
+    await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
+  });
+
+  await t.test('a clock set back an hour does not hold back the next request to a site for an hour', async () => {
+    let hits = 0;
+    await ctx.route('https://e2e-clock.example/**', (r) => { hits++; return r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });
+    const id = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const base = lib.entries.get(lib.order[0]), id = 'Qclockxxxx';
+      lib.entries.set(id, { ...base, id, siteId: 'e2e-clock.example', slug: '/manga/c', url: 'https://e2e-clock.example/manga/c', name: 'clock', img: undefined });
+      lib.order.push(id);
+      await self.shiori.store.saveLibrary(lib);
+      return id;
+    }));
+    const took = await sw.evaluate(async (id) => {
+      await self.shiori.runReleaseChecks({ ids: [id], force: true });
+      const real = Date.now;
+      Date.now = () => real() - 3600e3; // NTP, or you, set the clock back
+      try {
+        const t0 = performance.now();
+        await Promise.race([self.shiori.runReleaseChecks({ ids: [id], force: true }), new Promise((r) => setTimeout(r, 6000))]);
+        return performance.now() - t0;
+      } finally { Date.now = real; }
+    }, id);
+    assert.ok(took < 5000 && hits === 2, `the second request came after ${Math.round(took)} ms (${hits} requests)`);
+    await sw.evaluate(async (i) => self.shiori.handlers.remove({ id: i }).catch(() => {}), id);
+  });
+
+  await t.test('the chapters pages list are remembered within a budget: session storage is shared with Undo', async () => {
+    const r = await sw.evaluate(async () => {
+      const chaps = (n, k) => Array.from({ length: n }, (_, i) => ({ chap: i + 1, url: `https://e2e.example/${k}/${i + 1}` }));
+      // oldest first: b0, a1, b2 … a9. The names alternate, so a list sorted by name can't pass for one by age
+      const listed = [];
+      for (let s = 0; s < 10; s++) listed.push([`${'ba'[s % 2]}${s}`, chaps(3000, s)]);
+      await chrome.storage.session.set({ listed });
+      await self.shiori.rememberListed('new', chaps(5, 'new'), []);
+      await self.shiori.rememberListed('a5', chaps(1, 'a5-more'), []); // seen again: the newest now
+      const all = (await chrome.storage.session.get('listed')).listed;
+      await chrome.storage.session.remove('listed');
+      return all.map(([k, list]) => `${k}:${list.length}`);
+    });
+    assert.deepEqual(r, ['a3:3000', 'b4:3000', 'b6:3000', 'a7:3000', 'b8:3000', 'a9:3000', 'new:5', 'a5:3000'], 'the newest series, about 20,000 chapters in all');
+  });
+
+  await t.test('a big file goes in parts (one message holds at most 64 MiB): it arrives whole, or says it did not', async () => {
+    const r = await sw.evaluate(async () => {
+      const h = self.shiori.handlers;
+      const first = await h.exportFile();
+      const { id, size } = await h.exportFile(), third = Math.ceil(size / 3), parts = []; // (a second export replaces the first)
+      const overlap = await Promise.resolve().then(() => h.exportPart({ id: first.id, from: 0, to: 10 })).catch((e) => e.message);
+      for (let from = 0; from < size; from += third) parts.push(await h.exportPart({ id, from, to: Math.min(size, from + third) }));
+      const text = parts.join('');
+      for (let i = 0; i < 3; i++) await h.importPart({ id: 'a', i, part: text.slice(i * third, (i + 1) * third) });
+      const inParts = await h.importFile({ upload: 'a', parts: 3, mode: 'merge', source: 'shiori', apply: false });
+      const inOne = await h.importFile({ text, mode: 'merge', source: 'shiori', apply: false });
+      const errs = [];
+      await h.importPart({ id: 'b', i: 0, part: text.slice(0, third) });
+      await h.importPart({ id: 'c', i: 1, part: 'x' }).catch((e) => errs.push(e.message)); // another file's part
+      await h.importFile({ upload: 'b', parts: 3, mode: 'merge', source: 'shiori', apply: false }).catch((e) => errs.push(e.message)); // one missing
+      return { parts: parts.length, same: text.length === size && !!JSON.parse(text).library, entries: inParts.summary.fileEntries, plans: [inParts.summary.planId, inOne.summary.planId], errs, overlap };
+    });
+    assert.equal(r.overlap, 'Export was interrupted: try again.', 'a part of an export another one replaced is refused, not a piece of the other');
+    assert.equal(r.parts, 3);
+    assert.ok(r.same, 'an export read in parts is the whole export');
+    assert.ok(r.entries > 0);
+    assert.equal(r.plans[0], r.plans[1], 'a backup sent in parts plans the same import as one sent whole');
+    assert.deepEqual(r.errs, ['The file did not arrive whole: try again.', 'The file did not arrive whole: try again.']);
+  });
+
+  await t.test('importing the other browser\'s backup: its reading is no "Older progress came back" notice (only Replace raises it)', async () => {
+    // Export / Import between two browsers, no sync: that one read the series to ch 10, this one pinned it later on ch 3
+    const now = Date.now();
+    const other = emptyLibrary();
+    addEntry(other, { siteId: 'arena', slug: 'e2e-two-browsers', name: 'Two browsers', cLang: 'en', folder: 1, tags: [], ts: now - 7200e3, createTs: now - 7200e3, id: 'E2eTwoBr00' }, now - 7200e3);
+    setProgress(other, 'E2eTwoBr00', 10, { now: now - 3600e3 });
+    const r = await sw.evaluate(async ({ text, now }) => {
+      const { store, handlers } = self.shiori;
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary(), base = lib.entries.get(lib.order[0]);
+        lib.entries.set('E2eTwoBr01', { ...base, id: 'E2eTwoBr01', siteId: 'arena', slug: 'e2e-two-browsers', url: undefined, name: 'Two browsers', img: undefined, progress: { chap: 3, ts: now }, createTs: now, ts: now });
+        lib.order.push('E2eTwoBr01');
+        await store.saveLibrary(lib);
+      });
+      const kept = (await chrome.storage.local.get('notices')).notices || [];
+      await handlers.importFile({ text, mode: 'merge', source: 'shiori', apply: true });
+      const e = [...(await store.loadLibrary()).entries.values()].find((x) => x.slug === 'e2e-two-browsers');
+      const added = ((await chrome.storage.local.get('notices')).notices || []).filter((n) => !kept.some((k) => k.nid === n.nid));
+      await handlers.remove({ id: e.id }).catch(() => {});
+      await chrome.storage.local.set({ notices: kept });
+      return { chap: e.progress?.chap, added };
+    }, { text: exportBackup(other, () => undefined, now - 3600e3), now });
+    assert.equal(r.chap, 10, 'the other browser\'s reading is kept');
+    assert.deepEqual(r.added, [], 'was: "Older progress came back … (was ch 3)", whose Set back rolled that reading back on both browsers');
+  });
+
+  await t.test('the release check that finds the newest chapter confirms it: read it and the box says caught up', async () => {
+    const list = '<!doctype html><title>Caught Up Series</title><h1>Caught Up Series</h1>' + [5, 4, 3, 2, 1].map((n) => `<a href="/e2e-caught-chapter-${n}/">Chapter ${n}</a>`).join('');
+    await ctx.route('https://arenascan.com/manga/e2e-caught/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: list }));
+    const { boxMode } = await sw.evaluate(() => self.shiori.store.getConfig());
+    await sw.evaluate(() => self.shiori.handlers.savePrefs({ prefs: { boxMode: 'full' } }));
+    const pg = await ctx.newPage();
+    await pg.goto('https://arenascan.com/manga/e2e-caught/');
+    const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://arenascan.com/manga/e2e-caught/' }))[0].id);
+    const { id: cid } = await sw.evaluate((t) => self.shiori.handlers.pin({ tabId: t }), tabId); // its first check runs now
+    let e = null;
+    for (let i = 0; i < 100 && e?.latest?.chap !== 5; i++) { e = await sw.evaluate((x) => self.shiori.store.getEntry(x), cid); await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(e.latest.chap, 5);
+    await pg.bringToFront();
+    await pg.goto('https://arenascan.com/e2e-caught-chapter-5/');
+    let text = null;
+    for (let i = 0; i < 150 && !/caught up/.test(text || ''); i++) {
+      text = await sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => {
+        const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+      } }))[0].result, tabId);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.match(text, /caught up ✓Chapter 5/);
+    await pg.close();
+    await ctx.unroute('https://arenascan.com/manga/e2e-caught/');
+    await sw.evaluate((m) => self.shiori.handlers.savePrefs({ prefs: { boxMode: m || 'compact' } }), boxMode);
+  });
+
+  await t.test('a cover lookup is noted before it is made: one the browser stops does not come first in every later run', async () => {
+    // only the series pinned in the last step has no cover and no recent try (the others are marked tried just now)
+    const cid = await sw.evaluate(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const id = [...lib.entries.values()].find((e) => e.name === 'Caught Up Series' && !e.img)?.id;
+      const { coverTry = {} } = await chrome.storage.local.get('coverTry');
+      for (const e of lib.entries.values()) if (!e.img && e.id !== id) coverTry[e.id] = Date.now();
+      delete coverTry[id];
+      await chrome.storage.local.set({ coverTry });
+      return id;
+    });
+    assert.ok(cid, 'the series pinned in the last step, without a cover');
+    assert.equal((await sw.evaluate(() => self.shiori.store.getConfig())).releaseChecks, true, 'release checks on (the settings step), so lookups run');
+    let noted = null;
+    await ctx.route(/^https:\/\/arenascan\.com\/.*e2e-caught/, async (r) => {
+      noted ??= await sw.evaluate(async (x) => !!((await chrome.storage.local.get('coverTry')).coverTry || {})[x], cid);
+      return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Caught Up Series</title><h1>Caught Up Series</h1>' });
+    });
+    await sw.evaluate(() => self.shiori.fillMissingCovers());
+    await ctx.unroute(/^https:\/\/arenascan\.com\/.*e2e-caught/);
+    assert.equal(noted, true, 'the try was saved before the series page was asked');
+  });
+
+  await t.test('a far read keeps its Save button after Chrome stops the background and the box is redrawn', async () => {
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const e = await sw.evaluate((i) => self.shiori.store.getEntry(i), id);
+    const far = Math.floor(Math.max(e.progress.chap, e.latest?.chap ?? 0)) + 30;
+    const pg = await ctx.newPage();
+    await pg.bringToFront();
+    await pg.goto(`https://arenascan.com/e2e-pin-test-chapter-${far}/`);
+    const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+    const box = () => sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => {
+      const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+    } }))[0].result, tabId);
+    let text = null;
+    for (let i = 0; i < 150 && !/Save ch/.test(text || ''); i++) { text = await box(); await pg.waitForTimeout(100); }
+    assert.match(text, new RegExp(`not saved.*Save ch ${far}`));
+    // Chrome stops the background ~30 s after its last call, and what it held in memory is gone
+    const before = text, cdp = await ctx.newCDPSession(pg);
+    await sw.evaluate(() => { self.e2eBeforeStop = true; });
+    const stopped = new Promise((res) => cdp.on('ServiceWorker.workerVersionUpdated', (ev) => {
+      if (ev.versions.some((v) => v.scriptURL.startsWith('chrome-extension://') && v.runningStatus === 'stopped')) res();
+    }));
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.stopAllWorkers');
+    await Promise.race([stopped, new Promise((r) => setTimeout(r, 5000))]);
+    await cdp.detach();
+    // a library change (a sync, an edit) starts it again and redraws the box. (Playwright keeps the same
+    // worker object, and its calls wait for the worker to run: a mark left in it tells that it started anew.)
+    await app.evaluate(([i, name]) => chrome.runtime.sendMessage({ type: 'edit', id: i, patch: { name } }), [id, 'Far, after a stop']);
+    assert.equal(await sw.evaluate(() => self.e2eBeforeStop), undefined, 'the background stopped and started again');
+    for (let i = 0; i < 100 && (text === before || text === null); i++) { text = await box(); await pg.waitForTimeout(100); }
+    assert.match(text, new RegExp(`not saved.*Save ch ${far}`), `was: ${JSON.stringify(text)}, the small tab without Save (the read was held in the stopped background's memory)`);
+    assert.match(text, /Far, after a stop/); // the redraw for the edit
+    await sw.evaluate(([i, name]) => self.shiori.handlers.edit({ id: i, patch: { name } }), [id, e.name]);
+    await pg.close();
   });
 
   await t.test('no console errors on extension pages', () => {

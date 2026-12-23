@@ -36,6 +36,7 @@ export function renderStatus(st) {
     h('dt', { text: 'Last attempt' }), h('dd', { text: s.lastAttempt ? new Date(s.lastAttempt).toLocaleString() : 'never' }),
     h('dt', { text: 'Pending local changes' }), h('dd', { text: s.dirty ? 'yes' : 'no' }),
     s.lastError ? [h('dt', { text: 'Last error' }), h('dd', { class: 'err-text', text: s.lastError })] : null,
+    s.snapError ? [h('dt', { text: 'Server snapshots' }), h('dd', { class: 'err-text', text: `Today's copy failed, so the undo for a wrong delete or import is missing: ${s.snapError}` })] : null,
     s.authPaused ? [h('dt', { text: 'Automatic sync' }), h('dd', { class: 'err-text', text: 'Paused: the server refused the password. Fix it and Save, or press Sync now. (Repeated failed logins make servers lock out your whole connection.)' })] : null,
     s.lastStats ? [h('dt', { text: 'Last sync' }), h('dd', { text: `pushed: ${s.lastStats.pushed ? 'yes' : 'no'}, pulled ${s.lastStats.pulled} entries, covers ↑${s.lastStats.coversUp} ↓${s.lastStats.coversDown}, 412 retries ${s.lastStats.conflicts}` })] : null,
   ));
@@ -53,13 +54,26 @@ function ensureHostPermission(url) {
   // await in the click handler (user gesture); it resolves true at once when already granted.
   try { return api.permissions.request({ origins: [new URL(url).origin + '/*'] }).catch(() => false); } catch { return Promise.resolve(false); }
 }
+// Copy diagnostics: shown in full before it goes anywhere, and copied when the browser allows it
+$('copyDiag').addEventListener('click', async () => {
+  const msg = $('diagMsg');
+  try {
+    const text = await send('diagnostics');
+    const box = $('diagText');
+    box.value = text; box.hidden = false;
+    try { await navigator.clipboard.writeText(text); msg.textContent = 'Copied. Paste it into your report.'; msg.className = 'small ok-text'; }
+    catch { box.select(); msg.textContent = 'Select the text below and copy it.'; msg.className = 'small'; }
+  } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+});
 $('syncHelpOpen').addEventListener('click', () => $('syncHelp').showModal());
 $('syncHelp').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); }); // click outside closes
 $('settings').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const { cfg, token } = formCfg();
   const msg = $('settingsMsg');
-  if (!safeHttpUrl(cfg.davUrl)) { msg.textContent = 'URL must be http(s)'; msg.className = 'small err-text'; return; }
+  // no server is fine (release checks and their folder are here too); a server needs a username
+  const bad = !cfg.davUrl ? '' : !safeHttpUrl(cfg.davUrl) ? 'URL must be http(s)' : !cfg.user ? 'Enter your username on this server' : '';
+  if (bad) { msg.textContent = bad; msg.className = 'small err-text'; return; }
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
   try { ({ cfg: saved } = await send('saveSettings', { cfg, token: token || undefined })); }
@@ -126,7 +140,10 @@ prefsForm().addEventListener('change', async () => {
   const pick = (n) => f.querySelector(`input[name=${n}]:checked`)?.value;
   const prefs = { pageIndicator: f.pageIndicator.checked, boxNextUp: f.boxNextUp.checked, boxHover: f.boxHover.checked, theme: pick('theme'), accent: pick('accent'), boxMode: pick('boxMode'), boxSide: pick('boxSide') };
   $('boxHoverRow').hidden = prefs.boxMode !== 'compact';
-  applyTheme({ ...state.st.cfg, ...prefs }); // at once; saved just below
+  // at once, saved just below; a load already on its way read the settings from before this pick (app.js load)
+  const was = state.st.cfg;
+  state.st.cfg = { ...was, ...prefs }; state.prefsSeq = (state.prefsSeq || 0) + 1;
+  applyTheme(state.st.cfg);
   try {
     const cfg = (await send('savePrefs', { prefs })).cfg;
     // "Saved." only when the background really stored it (an old background still running after
@@ -138,7 +155,7 @@ prefsForm().addEventListener('change', async () => {
     applyTheme(cfg);
     msg.textContent = 'Saved.'; msg.className = 'small ok-text';
   } catch (e) {
-    applyTheme(state.st.cfg); renderPrefs(); // back to what is really saved
+    state.st.cfg = was; applyTheme(was); renderPrefs(); // back to what is really saved
     msg.textContent = e.message; msg.className = 'small err-text';
   }
 });

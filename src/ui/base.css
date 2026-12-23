@@ -15,7 +15,7 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ctl-h: 34px;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Hiragino Sans", "Noto Sans CJK JP", "Apple SD Gothic Neo", sans-serif;
-  --ai-text: var(--ai); /* the accent as text or outline; a chosen accent lightens it in dark mode (ui/dom.js applyTheme) */
+  --ai-text: var(--ai); /* the accent as text, outline or bar; a chosen accent lightens it in dark mode (ui/dom.js applyTheme) */
   color-scheme: light dark; /* follow the system */
 }
 /* theme (Settings): <html data-theme="light|dark"> forces one; an accent colour, when chosen, is set
@@ -41,7 +41,8 @@ button:not(.ghost):hover { filter: brightness(1.08); }
 button.danger { background: var(--err); border-color: var(--err); color: var(--paper); } /* paper: readable on both themes' red */
 button.danger.quiet { background: transparent; color: var(--err); border-color: var(--err); }
 button.danger.quiet:hover { background: color-mix(in srgb, var(--err) 10%, transparent); }
-button:disabled { opacity: .55; cursor: default; filter: none; }
+button:disabled, button[aria-disabled="true"] { opacity: .55; cursor: default; filter: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 input, select, textarea {
   min-height: var(--ctl-h); background: var(--sheet); border: 1px solid var(--edge);
   border-radius: var(--r-ctl); padding: 0 10px; min-width: 0;
@@ -103,8 +104,8 @@ code { font-size: 12px; background: var(--ai-soft); padding: 1px 5px; border-rad
 /* chapter progress bar */
 progress { appearance: none; display: block; width: 100%; height: 4px; border: 0; border-radius: 2px; background: var(--line); overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--line); }
-progress::-webkit-progress-value { background: var(--ai); }
-progress::-moz-progress-bar { background: var(--ai); }
+progress::-webkit-progress-value { background: var(--ai-text); } /* --ai-text: a dark accent stays visible in dark mode */
+progress::-moz-progress-bar { background: var(--ai-text); }
 
 /* new chapters: small accent badge, ringed so it reads on any cover */
 .badge.new {

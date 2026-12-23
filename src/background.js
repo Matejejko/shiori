@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE } from './lib/adapters.js';
@@ -16,6 +16,7 @@ import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
+import { diagnostics } from './lib/diagnostics.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
@@ -51,11 +52,18 @@ async function ensureAlarms() {
 api.runtime.onInstalled.addListener(() => { ensureAlarms(); updateBadge(); });
 api.runtime.onStartup.addListener(() => { ensureAlarms(); updateBadge(); scheduleSync(SYNC_DEBOUNCE_MS); });
 ensureAlarms();
-store.setSyncState({ running: false }); // a worker killed mid-sync must not leave "Syncing…" forever
+// a worker killed mid-sync must not leave "Syncing…" forever: not in storage, not on a page open meanwhile
+const wasSyncing = store.getSyncState().then((s) => s.running, () => false); // (read before the reset below)
+store.setSyncState({ running: false });
+wasSyncing.then((was) => { if (was) broadcast({ type: 'sync', running: false }); });
 
 api.alarms.onAlarm.addListener((a) => {
   if (a.name === 'sync') runSync('alarm');
-  else if (a.name === 'releases') Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
+  else if (a.name === 'releases') {
+    remindBackup().catch((e) => console.warn('[shiori backup]', e));
+    checkUpdate().catch((e) => console.warn('[shiori update]', e));
+    Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
+  }
   else if (a.name === 'sync-debounce') runSync('debounce');
 });
 
@@ -64,10 +72,12 @@ api.alarms.onAlarm.addListener((a) => {
 
 let debounceTimer = null;
 function scheduleSync(ms = SYNC_DEBOUNCE_MS) {
+  // a release run saves a series every few seconds: one sync a minute then, not one per new chapter
+  if (runsGoing) { if (debounceTimer) return; ms = 60e3; }
   clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => runSync('change'), ms);
+  debounceTimer = setTimeout(() => { debounceTimer = null; runSync('change'); }, ms);
   // backstop in case the worker is suspended before the timer fires (alarms have a 30s floor)
-  api.alarms.create('sync-debounce', { delayInMinutes: 0.5 });
+  api.alarms.create('sync-debounce', { delayInMinutes: Math.max(0.5, ms / 60e3) });
 }
 // the reading box on open manga pages follows changes made elsewhere (a correction, a release
 // check, a pin from the popup, a sync, your settings)
@@ -76,17 +86,22 @@ function refreshBoxes() {
   clearTimeout(boxRefresh);
   boxRefresh = setTimeout(async () => {
     await boxTabsReady;
-    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false), () => { boxTabs.delete(tabId); saveBoxTabs(); });
+    if (!boxTabs.size) return;
+    // one library load for all the boxes: one each made 10 manga tabs cost 10 loads per save (~1 s at 5,000 series)
+    const got = await boxData().catch(() => undefined);
+    for (const tabId of boxTabs) api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url, false, got), () => { boxTabs.delete(tabId); saveBoxTabs(); });
   }, 500);
 }
 store.onChange = (what, lib) => {
   if (lib) setSiteHosts(lib.sites);
-  updateBadge();
+  updateBadge(lib);
   if (what === 'library') scheduleSync();
   broadcast({ type: 'changed', what });
   refreshBoxes();
 };
 
+// To every open Shiori page. Pages also get each other's requests (send() reaches all of them), so a
+// broadcast's type is never a handler's name: a 'notices' broadcast had two open pages asking each other forever.
 function broadcast(msg) {
   try { api.runtime.sendMessage(msg).catch(() => {}); } catch { /* no listeners */ }
 }
@@ -95,16 +110,36 @@ function broadcast(msg) {
 // only; each stays until you dismiss it or apply its fix. The newest 20.
 async function addNotices(list) {
   if (!list.length) return;
-  const { notices = [] } = await api.storage.local.get('notices');
   const now = Date.now();
-  const older = notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id));
-  await api.storage.local.set({ notices: [...older, ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20) });
-  broadcast({ type: 'notices' });
+  await editNotices((notices) => [...notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id)), ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20));
+}
+// one change at a time: two at once (a sync's and the daily checks') each wrote back the list it read, losing the other's
+let noticesChain = Promise.resolve();
+function editNotices(fn) {
+  const run = noticesChain.then(async () => {
+    const { notices = [] } = await api.storage.local.get('notices');
+    const next = fn(notices);
+    if (next.length === notices.length && next.every((n, i) => n === notices[i])) return;
+    await api.storage.local.set({ notices: next });
+    broadcast({ type: 'noticesChanged' });
+  });
+  noticesChain = run.catch(() => {});
+  return run;
 }
 
-async function updateBadge() {
+// Without sync the library lives only in this browser, and removing Shiori deletes it: a notice
+// asks for a backup a week after the first series, then 30 days after each export or reminder.
+const BACKUP_FIRST_MS = 7 * 86400e3, BACKUP_EVERY_MS = 30 * 86400e3;
+async function remindBackup(now = Date.now()) {
+  const { backupDue } = await api.storage.local.get('backupDue');
+  if (backupDue > now || (await davFromSettings()) || !(await store.loadLibrary()).entries.size) return;
+  await api.storage.local.set({ backupDue: now + (backupDue ? BACKUP_EVERY_MS : BACKUP_FIRST_MS) });
+  if (backupDue) await addNotices([{ kind: 'backup' }]);
+}
+
+async function updateBadge(saved) {
   try {
-    const lib = await store.loadLibrary();
+    const lib = saved || await store.loadLibrary(); // a save hands its library: no second read of it
     const cfg = await store.getConfig();
     let n = 0;
     for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e)) n++;
@@ -126,6 +161,13 @@ async function davFromSettings() {
   return new WebDav({ url: cfg.davUrl, user: cfg.user, token });
 }
 
+// Chrome stops a worker that has called no extension API for 30 s, and waiting on a fetch doesn't count: long
+// network work calls one every 20 s
+function keepingAlive(work) {
+  const t = setInterval(() => api.runtime.getPlatformInfo().catch(() => {}), 20e3);
+  return work().finally(() => clearInterval(t));
+}
+
 function runSync(reason) {
   if (syncRunning) return syncRunning;
   Promise.resolve(api.alarms.clear('sync-debounce')).catch(() => {}); // the 5-s timer got here first: no second round
@@ -144,11 +186,11 @@ function runSync(reason) {
     if (!dav) return { skipped: 'not configured' };
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
+    const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
     try {
-      const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
-      const stats = await syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) });
+      // (a new device's covers at 0.6 s each, or one big upload on a slow link, would be cut off every time)
+      const stats = await keepingAlive(() => syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) }));
       await store.setSyncState({ running: false, authPaused: false });
-      await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       await adopt();
       return { ok: true, stats };
     } catch (err) {
@@ -157,6 +199,8 @@ function runSync(reason) {
       console.warn('[shiori sync] failed:', msg);
       return { ok: false, error: msg };
     } finally {
+      // a merge is saved as it happens: its notices stand even when a later step of this sync failed
+      await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
       broadcast({ type: 'sync', running: false });
       updateBadge();
     }
@@ -218,14 +262,17 @@ const boxTabs = new Set(); // tabs showing the box: an in-page navigation to a p
 // kept in session storage: the worker sleeps after ~30 s idle and would forget the boxes it must update
 const boxTabsReady = api.storage.session.get('boxTabs').then(({ boxTabs: ids = [] }) => { for (const id of ids) boxTabs.add(id); }, () => {});
 const saveBoxTabs = () => api.storage.session.set({ boxTabs: [...boxTabs] }).catch(() => {});
-async function showIndicator(tabId, url, again = true) {
+// what a box is drawn from (null: boxes are off); the library read whole, under the lock
+const boxData = () => store.withLock(async () => {
+  const cfg = await store.getConfig();
+  return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
+});
+
+async function showIndicator(tabId, url, again = true, loaded = undefined) {
   try {
     await sitesReady;
     await learnFromPage(tabId, url);
-    const got = await store.withLock(async () => {
-      const cfg = await store.getConfig();
-      return cfg.pageIndicator ? { cfg, lib: await store.loadLibrary() } : null;
-    });
+    const got = loaded !== undefined ? loaded : await boxData(); // (refreshBoxes loads it once for every tab)
     const { info, page, retry } = got ? await boxInfo(tabId, url, got.lib) : {};
     await boxTabsReady;
     if (!info) {
@@ -242,7 +289,7 @@ async function showIndicator(tabId, url, again = true) {
     info.folders = folderChoices(got.lib.labels, [...got.lib.entries.values()]);
     info.pinFolder = got.cfg.releaseFolder;
     if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
-    const h = held.get(tabId);
+    const h = await getHeld(tabId);
     if (h && h.url === url) {
       if (farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known };
       else return trackTab(tabId, url); // a later release check found it (or it was saved meanwhile): save it, like the first check would have
@@ -287,9 +334,11 @@ async function showIndicator(tabId, url, again = true) {
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
 // chapter (comix: none at the end of one group's run, even when another group has it); Next comes from
-// here then. The newest LISTED_MAX series are kept.
+// here then. The newest LISTED_MAX series are kept, and at most 20,000 chapters in all: session storage
+// holds 10 MB, and Undo and the background tabs keep theirs there too. A list of [key, chapters], newest
+// last: storage keeps a list's order, but Chromium hands an object back with its keys sorted.
 const LISTED_MAX = 30;
-const listedAll = async () => (await api.storage.session.get('listed').catch(() => ({}))).listed || {};
+const listedAll = async () => { const l = (await api.storage.session.get('listed').catch(() => ({}))).listed; return new Map(Array.isArray(l) ? l : []); };
 const listedKey = (url) => { const s = seriesOf(url); return s && s.slug !== '/' ? seriesKey(s) : null; }; // the same before and after pinning
 /** Add this page's chapters of the series to what is remembered (`had`); no write when nothing is new. */
 async function rememberListed(key, mine, had) {
@@ -297,10 +346,12 @@ async function rememberListed(key, mine, had) {
   const add = [...new Map(mine.filter((c) => !known.has(c.url)).map((c) => [c.url, c])).values()];
   if (!key || !add.length) return;
   const all = await listedAll();
-  const merged = [...add, ...(Array.isArray(all[key]) ? all[key] : [])].slice(0, 3000);
-  delete all[key]; all[key] = merged;
-  for (const k of Object.keys(all).slice(0, -LISTED_MAX)) delete all[k];
-  await api.storage.session.set({ listed: all }).catch(() => {});
+  const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : [])].slice(0, 3000);
+  all.delete(key); all.set(key, merged);
+  const keep = [];
+  let room = 20000;
+  for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.length; }
+  await api.storage.session.set({ listed: keep }).catch(() => {});
 }
 /** The series page of this page's series (where its whole chapter list is). */
 function seriesPageOf(lib, url) {
@@ -322,7 +373,7 @@ async function findNext(tabId, url, lib, info, page = null) {
   let found = null;
   const mine = async () => found || (found = seriesChapters(lib, url, await scan()));
   const key = listedKey(url);
-  const listed = key ? ((await listedAll())[key] || []).filter((c) => c && num(c.chap) && http(c.url)) : [];
+  const listed = key ? ((await listedAll()).get(key) || []).filter((c) => c && num(c.chap) && http(c.url)) : [];
   const use = (t) => { if (t) { info.nextUrl = t.url; info.nextChap = t.chap; } };
   if (num(info.here)) {
     // a chapter page: the chapter after this one, also when you read further before (re-reading ch 8
@@ -375,21 +426,48 @@ async function goNext(tab) {
 }
 
 const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)
-// A page counts as read once it has stayed open DWELL_MS: a page's script flicking the address
-// through chapters (or other series) counts nothing.
+// A page counts as read once it has been the tab in front for DWELL_MS: a page's script flicking the
+// address through chapters (or other series) counts nothing, nor do chapters opened in background tabs.
+// Another page of the same chapter (a reader that puts its page number or #page in the address) is the same
+// read: it neither starts the 5 s again nor ends them (readingKey).
 const DWELL_MS = 5000;
-const dwell = new Map(); // tabId -> timer
-const held = new Map(); // tabId -> {url, id, chap, known}: a read far past what is known, not saved
+const dwell = new Map(); // tabId -> {timer, key}
+const stopDwell = (tabId) => { clearTimeout(dwell.get(tabId)?.timer); dwell.delete(tabId); };
+// a read far past what is known, not saved: {url, id, chap, known}, in session storage (the worker sleeps after
+// ~30 s idle: a box redrawn after that lost its Save button)
+const heldKey = (tabId) => `held:${tabId}`;
+const getHeld = async (tabId) => (await api.storage.session.get(heldKey(tabId)).catch(() => ({})))[heldKey(tabId)] || null;
+const setHeld = (tabId, v) => (v ? api.storage.session.set({ [heldKey(tabId)]: v }) : api.storage.session.remove(heldKey(tabId))).catch(() => {});
+// The page a tab shows that has not been read in front yet, in session storage: a background tab can
+// wait far longer than the worker stays awake (~30 s idle). One key per tab: no read-modify-write races.
+const waitKey = (tabId) => `waiting:${tabId}`;
+const setWaiting = (tabId, url) => (url ? api.storage.session.set({ [waitKey(tabId)]: url }) : api.storage.session.remove(waitKey(tabId))).catch(() => {});
+function startDwell(tabId, url) {
+  stopDwell(tabId);
+  const key = readingKey(url);
+  dwell.set(tabId, { key, timer: setTimeout(() => {
+    dwell.delete(tabId);
+    api.tabs.get(tabId).then(async (t) => {
+      // not in front (any more): it waits for tabs.onActivated
+      // shortcut: "in front" is the active tab of its window, so another window's front tab (even unfocused or
+      // minimized, or restored with the session) counts too; check windows.get(t.windowId) if that matters
+      if (readingKey(t.url) !== key || !t.active) return;
+      await setWaiting(tabId, null);
+      await trackTab(tabId, t.url);
+    }, () => {}).catch((e) => console.warn('[shiori track]', e));
+  }, DWELL_MS) });
+}
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   const url = change.url || (change.status === 'complete' ? tab.url : null);
-  if (url && !/^https?:/.test(url)) { lastSeen.delete(tabId); clearTimeout(dwell.get(tabId)); return; } // left the web: coming back is a new visit
+  if (url && !/^https?:/.test(url)) { lastSeen.delete(tabId); stopDwell(tabId); setWaiting(tabId, null); return; } // left the web: coming back is a new visit
   if (!url || lastSeen.get(tabId) === url) return;
   lastSeen.set(tabId, url);
-  clearTimeout(dwell.get(tabId));
-  dwell.set(tabId, setTimeout(() => {
-    dwell.delete(tabId);
-    api.tabs.get(tabId).then((t) => (t.url === url ? trackTab(tabId, url) : null), () => {}).catch((e) => console.warn('[shiori track]', e));
-  }, DWELL_MS));
+  setWaiting(tabId, url);
+  if (!tab.active) stopDwell(tabId);
+  else if (dwell.get(tabId)?.key !== readingKey(url)) startDwell(tabId, url);
+});
+api.tabs.onActivated.addListener(({ tabId }) => {
+  api.storage.session.get(waitKey(tabId)).then((r) => { if (r[waitKey(tabId)]) startDwell(tabId, r[waitKey(tabId)]); }, () => {});
 });
 
 /** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
@@ -432,7 +510,7 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
     }
     return null;
   });
-  if (far) held.set(tabId, { url, ...far }); else if (held.get(tabId)?.url === url) held.delete(tabId);
+  if (far) await setHeld(tabId, { url, ...far }); else if ((await getHeld(tabId))?.url === url) await setHeld(tabId, null);
   if (saved || keep || u) await setUndo(tabId, saved || keep); // a new save replaces (or a page clears) the old undo
   await showIndicator(tabId, url);
   if (!far) return;
@@ -440,9 +518,9 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   if (!(await store.getConfig()).releaseChecks) return; // you turned site checks off: Save ch N in the box decides
   await runReleaseChecks({ ids: [far.id], force: true }).catch(() => {});
   const still = farRead(await store.loadLibrary(), url);
-  if (!still && held.get(tabId)?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
+  if (!still && (await getHeld(tabId))?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); held.delete(tabId); clearTimeout(dwell.get(tabId)); dwell.delete(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -452,9 +530,33 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 // ---------------------------------------------------------------------------------------
 // release checks
 
-let releasesRunning = null;
-const lastHit = new Map(); // host -> ts
+let releasesRunning = null, runsGoing = 0;
+let upload = { id: null, parts: [] }, exported = { id: null, text: '' }; // files on their way in and out, in parts (handlers importPart, exportPart)
+const lastHit = new Map(); // host -> its next turn (performance.now)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// what a site sends is read up to 10 MB: a series page is well under one, and reading and parsing a 100 MB
+// page took 20 s of the worker per series. A page that stalls or is cut off counts as not answering.
+const PAGE_MAX = 10 * 1024 * 1024;
+async function readPage(res, host) {
+  const fail = (msg, kind) => Object.assign(new Error(msg), { kind });
+  const tooBig = () => fail(`${host} sent a page of over 10 MB, which is no series page`, 'error');
+  if (Number(res.headers.get('content-length')) > PAGE_MAX) throw tooBig();
+  if (!res.body) return '';
+  const reader = res.body.getReader(), dec = new TextDecoder(); // UTF-8, as res.text()
+  let text = '', size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + dec.decode();
+      if ((size += value.length) > PAGE_MAX) { reader.cancel().catch(() => {}); throw tooBig(); }
+      text += dec.decode(value, { stream: true });
+    }
+  } catch (err) {
+    if (err.kind) throw err;
+    throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'the connection dropped'})`, 'down');
+  }
+}
 
 /**
  * Fetch a site's page or API for a release check or a lookup. A failure says why (err.kind, see
@@ -466,9 +568,11 @@ async function fetchText(req, siteId = null) {
   const host = new URL(req.url).host;
   // whatever built the address (a synced site domain, an imported series): never this machine or the home network
   if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
-  const wait = (lastHit.get(host) || 0) + HOST_GAP_MS - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastHit.set(host, Date.now());
+  // its turn is taken before the wait: a check asked for during a run takes the next one, not the same moment.
+  // On the monotonic clock: a wall clock set back an hour (NTP, by hand) put the site's next turn an hour away
+  const now = performance.now(), at = Math.max(now, (lastHit.get(host) ?? -Infinity) + HOST_GAP_MS); // (that clock starts with the worker)
+  lastHit.set(host, at);
+  if (at > now) await sleep(at - now);
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 25000);
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
@@ -478,15 +582,17 @@ async function fetchText(req, siteId = null) {
     // browser's disk cache, where a virus scanner may flag a page it never showed you
     try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
-    const text = await res.text();
+    const text = await readPage(res, host);
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
-    if (to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname)) movedTo.set(siteId, to.hostname);
-    else {
-      const kind = failKind({ requested: req.url, res, text });
-      if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-      if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
-      if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
-    }
+    // another domain of the site itself is no move by itself, only noted; what it answered there is read like
+    // any answer (a bot check, a 429 or a "we moved" page on it stop the run as they would here)
+    const family = !!(to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname));
+    if (family) movedTo.set(siteId, to.hostname);
+    const kind = failKind({ requested: family ? to.href : req.url, res, text });
+    if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
+    if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
+    if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     return text;
   } finally { clearTimeout(t); }
 }
@@ -505,9 +611,29 @@ async function checkOne(entry) {
   });
 }
 
+// check times and errors: a run and a check asked for meanwhile write them, one change at a time
+let relWrites = Promise.resolve();
+function noteChecks(change) {
+  const run = relWrites.then(async () => {
+    const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']);
+    change(relchk, relerr);
+    await api.storage.local.set({ relchk, relerr });
+  });
+  relWrites = run.catch(() => {});
+  return run;
+}
+
 function runReleaseChecks({ ids = null, force = false }) {
-  if (releasesRunning) return ids ? releasesRunning.then(() => runReleaseChecks({ ids, force })) : releasesRunning;
-  releasesRunning = (async () => {
+  // series asked for by name (a pin's first check, the series window, a far read waiting to be saved): at once,
+  // beside a run, which can take an hour after a big import (1.5 s between two requests to a site)
+  if (ids) return releaseRun({ ids, force });
+  if (!releasesRunning) releasesRunning = releaseRun({ force }).finally(() => { releasesRunning = null; });
+  return releasesRunning;
+}
+
+function releaseRun({ ids = null, force = false }) {
+  runsGoing++;
+  return keepingAlive(async () => { // (a check of two slow requests would be cut off between them)
     await sitesReady;
     const cfg = await store.getConfig();
     if (!cfg.releaseChecks && !force) return { skipped: true };
@@ -518,19 +644,24 @@ function runReleaseChecks({ ids = null, force = false }) {
       : dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined });
     const results = [];
     const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
-    movedTo.clear();
+    if (!ids) movedTo.clear();
     for (const e of due) {
+      const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
+      if (st.stop) continue; // its series wait for the next run (no check time, no error: they stay due)
+      // its check time goes first: a series whose check kills the worker must not come first in every later run
+      await noteChecks((chk) => { chk[e.id] = Date.now(); });
       let r;
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
-      const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null };
       if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok++;
+      st.inRow = r.error && (SITE_GONE.has(r.kind) || r.kind === 'error') ? st.inRow + 1 : 0;
+      // a site that refuses Shiori (429, a bot check), has stopped answering or fails (5xx) 3 times in a row is
+      // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
+      if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
-      relchk[e.id] = Date.now();
-      const errs = (await api.storage.local.get('relerr')).relerr || {};
-      if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id];
-      await api.storage.local.set({ relchk, relerr: errs }); // persisted per entry: a killed worker resumes next tick
-      broadcast({ type: 'releases', done: results.length, total: due.length });
+      // and again after: the check confirms the newest chapter it found ("caught up"). Per entry: a killed worker resumes next tick
+      await noteChecks((chk, errs) => { chk[e.id] = Date.now(); if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id]; });
+      if (!ids) broadcast({ type: 'releases', done: results.length, total: due.length }); // (the library page's Check all)
     }
     // how each site did (this device), and where a site that seems gone went
     await updateHealth((all) => {
@@ -541,14 +672,11 @@ function runReleaseChecks({ ids = null, force = false }) {
     });
     for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
     // forget check times and errors of series that are gone
-    const errs = (await api.storage.local.get('relerr')).relerr || {};
     const live = (await store.loadLibrary()).entries;
-    for (const m of [relchk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id];
-    await api.storage.local.set({ relchk, relerr: errs });
+    await noteChecks((chk, errs) => { for (const m of [chk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id]; });
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
-  })().finally(() => { releasesRunning = null; });
-  return releasesRunning;
+  }).finally(() => { runsGoing--; });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -593,7 +721,7 @@ function noteVisit(siteId) {
 const ICON_KEEP_MS = 30 * 86400e3, ICON_RETRY_MS = 86400e3;
 let iconRun = null;
 function fetchIcons(list) {
-  iconRun ||= (async () => {
+  iconRun ||= keepingAlive(async () => { // (a site that doesn't answer takes 35 s: no icon after it, ever, without)
     if (!(await store.getConfig()).releaseChecks) return; // the switch that keeps Shiori off the sites
     const { siteIcons = {} } = await api.storage.local.get('siteIcons');
     for (const { siteId, host, link: home } of list) {
@@ -607,23 +735,43 @@ function fetchIcons(list) {
       await api.storage.local.set({ siteIcons });
       if (img) broadcast({ type: 'siteIcon', siteId, img });
     }
-  })().finally(() => { iconRun = null; });
+  }).finally(() => { iconRun = null; });
   return iconRun;
 }
 
-// Domains you can add without a new Shiori: sites.json in Shiori's own repository, read at most daily.
-// Only candidates: a domain from it is used only after it shows your series, and you say Switch.
+// sites.json in Shiori's own repository, read at most daily: domains you can add without a new Shiori
+// (only candidates: a domain from it is used only after it shows your series, and you say Switch), and
+// the newest version of Shiori (an unpacked install never updates itself: a notice says so).
 const SITE_LIST_URL = 'https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json';
+const RELEASES_URL = 'https://github.com/Matejejko/shiori/releases'; // releases/latest skips pre-releases
+async function siteList() {
+  const { siteList: had } = await api.storage.local.get('siteList');
+  if (had && Date.now() - had.at < 86400e3) return had;
+  let l;
+  try {
+    const d = JSON.parse(await fetchText({ url: SITE_LIST_URL }));
+    l = {
+      at: Date.now(),
+      sites: d && d.sites && typeof d.sites === 'object' ? d.sites : {},
+      latest: d && typeof d.latest === 'string' && /^\d+(\.\d+){0,3}$/.test(d.latest) ? d.latest : null,
+    };
+  } catch { l = { sites: {}, latest: null, ...had, at: Date.now() - 23 * 3600e3 }; } // not reachable: keep what it said, ask again in an hour
+  await api.storage.local.set({ siteList: l });
+  return l;
+}
 async function listedHosts(siteId) {
-  let { siteList } = await api.storage.local.get('siteList');
-  if (!siteList || Date.now() - siteList.at > 86400e3) {
-    let sites = {};
-    try { const d = JSON.parse(await fetchText({ url: SITE_LIST_URL })); if (d && typeof d.sites === 'object') sites = d.sites; } catch { /* not reachable: next time */ }
-    siteList = { at: Date.now(), sites };
-    await api.storage.local.set({ siteList });
-  }
-  const v = siteList.sites[siteId];
+  const v = (await siteList()).sites[siteId];
   return Array.isArray(v) ? v.filter((h) => typeof h === 'string') : [];
+}
+const newer = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0; // dotted versions: 0.6.10 > 0.6.9
+// One notice per new version (dismissed: not again for that version).
+// shortcut: no installType check, since every install is unpacked today; once Shiori is in a store, skip this when management.getSelf() says 'normal'.
+async function checkUpdate() {
+  const { latest } = await siteList();
+  const { updateSeen } = await api.storage.local.get('updateSeen');
+  if (!latest || latest === updateSeen || !newer(latest, api.runtime.getManifest().version)) return;
+  await api.storage.local.set({ updateSeen: latest });
+  await addNotices([{ kind: 'update', version: latest }]);
 }
 
 /**
@@ -638,12 +786,12 @@ async function lookAround(siteId, { manual = false } = {}) {
   if (!manual && h0.looked && Date.now() - h0.looked < 12 * 3600e3) return null;
   await updateHealth((all) => { (all[siteId] ||= {}).looked = Date.now(); });
   const lib = await store.loadLibrary();
-  const found = await findDomains(siteId, {
+  const found = await keepingAlive(async () => findDomains(siteId, { // (a few domains that hang take minutes)
     entries: [...lib.entries.values()],
     pages: [...(a.domainPages || []), ...(h0.fail?.to ? [h0.fail.to] : [])],
     listed: [...(movedTo.has(siteId) ? [movedTo.get(siteId)] : []), ...(await listedHosts(siteId))],
     fetchText,
-  });
+  }));
   let notice = null;
   await updateHealth((all) => { const h = all[siteId] ||= {}; h.found = found; notice = moveNotice(siteId, h); });
   if (notice) await addNotices([notice]);
@@ -659,7 +807,7 @@ async function switchSite(siteId, host) {
   if (!a || !ok) throw new Error('Shiori has not seen your series on that domain: use Check now first.');
   await store.withLock(async () => {
     const lib = await store.loadLibrary();
-    lib.sites = { ...(lib.sites || {}), [siteId]: { host, ts: Date.now() } };
+    lib.sites = { ...(lib.sites || {}), [siteId]: { host, ts: Math.max(Date.now(), (lib.sites?.[siteId]?.ts || 0) + 1) } }; // yours, now: it wins
     await store.saveLibrary(lib);
   });
   await updateHealth((all) => { const x = all[siteId] ||= {}; delete x.fail; delete x.dismissed; });
@@ -705,7 +853,14 @@ async function findCover(id, { ifMissing = false } = {}) {
 const COVER_RETRY_MS = 7 * 86400e3; // a site that had no cover for a series is asked again after a week
 const COVERS_PER_RUN = 5;
 /** After release checks: a few series without any cover (here or on the server) get one looked up. */
-async function fillMissingCovers({ manual = false } = {}) {
+// one run at a time: two alarm ticks during one long release run would look the same series up twice
+let coversRunning = Promise.resolve();
+function fillMissingCovers(opts) {
+  const run = coversRunning.then(() => keepingAlive(() => fillCovers(opts)));
+  coversRunning = run.catch(() => {});
+  return run;
+}
+async function fillCovers({ manual = false } = {}) {
   if (!manual && !(await store.getConfig()).releaseChecks) return 0; // the same switch keeps Shiori off the sites
   const lib = await store.loadLibrary();
   const { coverTry = {} } = await api.storage.local.get('coverTry');
@@ -717,7 +872,8 @@ async function fillMissingCovers({ manual = false } = {}) {
   let found = 0;
   for (const e of todo) {
     coverTry[e.id] = now;
-    broadcast({ type: 'covers', done: found, total: todo.length });
+    await api.storage.local.set({ coverTry }); // first: a lookup that kills the worker must not come first in every later run
+    broadcast({ type: 'coverProgress', done: found, total: todo.length });
     try { await findCover(e.id, { ifMissing: true }); delete coverTry[e.id]; found++; } catch (err) { console.info('[shiori covers]', e.name, err.message); }
   }
   for (const id of Object.keys(coverTry)) if (!lib.entries.has(id)) delete coverTry[id];
@@ -751,7 +907,7 @@ function scrapePage() {
     if (!k.includes('"detail"')) continue; // only this series, not recommendations
     // the site's own split: genres/demographics/formats are the generic ones; its `tags` are fine-grained
     // descriptors ("Glasses-Wearing Female Lead", "2020s") that would flood the tag filter
-    for (const f of ['genres', 'demographics', 'formats']) for (const g of Array.isArray(q?.[f]) ? q[f] : []) if (g && g.title) genres.push(String(g.title));
+    for (const f of ['genres', 'demographics', 'formats']) for (const g of Array.isArray(q?.[f]) ? q[f] : []) if (g && g.title && String(g.title).length < 40) genres.push(String(g.title));
   }
   const ld = [];
   for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
@@ -761,7 +917,7 @@ function scrapePage() {
     }
   }
   if (ld.length <= 30) genres.push(...ld); // more is a list of series (recommendations), not this one
-  return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres };
+  return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres: [...new Set(genres)].slice(0, 80) }; // a page can't flood your tags
 }
 
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
@@ -880,7 +1036,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
 const handlers = {
   async state() {
     const [cfg, token, sync, lib, coverKeys] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys()]);
-    return { cfg, hasToken: !!token, sync: { ...sync, remoteCovers: undefined }, count: lib.entries.size, covers: coverKeys.length };
+    return { cfg, hasToken: !!token, sync, count: lib.entries.size, covers: coverKeys.length };
   },
   async currentTab({ tabId }) {
     const tab = await api.tabs.get(tabId);
@@ -894,7 +1050,8 @@ const handlers = {
     return { url: tab.url, title: tab.title, entry, match, seen, site: match ? siteName(match.siteId) : null };
   },
   async pin({ tabId, name, folder }) {
-    const r = await pinTab(tabId, { name, folder });
+    // its cover can take two minutes (20 s per image that hangs), and the popup that asked is gone at your first click
+    const r = await keepingAlive(() => pinTab(tabId, { name, folder }));
     api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url), () => {});
     return r;
   },
@@ -992,12 +1149,25 @@ const handlers = {
       relerr,
       urls: Object.fromEntries(lib.order.map((id) => {
         const e = lib.entries.get(id);
-        const next = e.next && (!e.progress || e.next.chap > e.progress.chap) ? e.next : null;
+        // as the reading box: a next found before you set progress back would skip chapters (and reading it undo that)
+        const next = e.next && (!e.progress || (e.next.chap > e.progress.chap && freshNext(e))) ? e.next : null;
         return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: next ? chapterUrl(e, next) : null }];
       })),
     };
   },
-  async notices() { return (await api.storage.local.get('notices')).notices || []; },
+  async notices() {
+    const { notices = [] } = await api.storage.local.get('notices');
+    const mine = api.runtime.getManifest().version;
+    const synced = notices.some((n) => n.kind === 'backup') && !!(await davFromSettings());
+    // not an update you have, nor a backup reminder once the library is on your server too
+    return notices.filter((n) => (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced));
+  },
+  /** Sync settings → Status → Copy diagnostics: for a bug report, nothing from the library (lib/diagnostics.js). */
+  async diagnostics() {
+    const [cfg, token, sync, lib, coverKeys, { siteHealth = {}, relerr = {} }] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys(), api.storage.local.get(['siteHealth', 'relerr'])]);
+    const allSites = await api.permissions.contains({ origins: ['<all_urls>'] }).catch(() => null);
+    return diagnostics({ version: api.runtime.getManifest().version, browser: navigator.userAgent, cfg, hasToken: !!token, sync, entries: lib.entries.values(), covers: coverKeys.length, health: siteHealth, relerr, allSites });
+  },
   /** Settings → Sites: every site you have series on, with this device's view of it. */
   async sites() {
     const lib = await store.loadLibrary();
@@ -1041,7 +1211,9 @@ const handlers = {
     if (n && n.kind === 'moved') { // a site that moved: Switch, or "not now" for that domain this week
       if (act === 'fix') await switchSite(n.id, n.to);
       else await updateHealth((all) => { (all[n.id] ||= {}).dismissed = { host: n.to, at: Date.now() }; });
-    } else if (n && act === 'fix') {
+    } else if (n && act === 'fix' && n.kind === 'update') {
+      await api.tabs.create({ url: RELEASES_URL });
+    } else if (n && act === 'fix' && (n.kind === 'restored' || n.kind === 'progress')) { // backup: the page opens Import / Export
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
         if (n.kind === 'progress' && lib.entries.get(n.id)?.progress?.chap !== n.to) throw new Error('Progress changed since this notice: set it in the series window.');
@@ -1049,15 +1221,26 @@ const handlers = {
         if (ok) await store.saveLibrary(lib);
       });
     }
-    await api.storage.local.set({ notices: notices.filter((x) => x.nid !== nid) });
-    broadcast({ type: 'notices' });
+    await editNotices((list) => list.filter((x) => x.nid !== nid)); // the list as it is now: a sync may have added one meanwhile
     return { ok: true };
   },
   async covers({ keys }) {
     const m = await store.getCovers(keys || []);
     return Object.fromEntries(m);
   },
-  async importFile({ text, mode, source, apply, planId }) {
+  // a file sent by the page in parts (one message holds at most 64 MiB; a big MangaPin export is more)
+  async importPart({ id, i, part }) {
+    if (i === 0) upload = { id, parts: [] };
+    if (upload.id !== id || upload.parts.length !== i || typeof part !== 'string') throw new Error('The file did not arrive whole: try again.');
+    upload.parts.push(part);
+    return true;
+  },
+  async importFile({ text, upload: id, parts, mode, source, apply, planId }) {
+    if (id !== undefined) {
+      if (upload.id !== id || upload.parts.length !== parts) throw new Error('The file did not arrive whole: try again.');
+      text = upload.parts.join('');
+      upload = { id: null, parts: [] };
+    }
     mode = mode === 'replace' ? 'replace' : 'merge';
     source = source === 'mangapin' ? 'mangapin' : 'shiori';
     // Replace decides which series exist on every device: pull the server first so series
@@ -1079,8 +1262,9 @@ const handlers = {
         const before = await store.loadLibrary(); // planImport may share objects with `lib`
         await store.putCovers(plan.covers);
         await store.saveLibrary(plan.lib);
-        // restores are in the dry run you just confirmed; old progress from the file is not
-        await addNotices(surprises(before, plan.lib, { restored: false })).catch(() => {});
+        // restores are in the dry run you just confirmed. Old progress from the file only for Replace: a merge
+        // keeps a series you deleted deleted, so there an "older" chapter is the other browser's reading
+        await addNotices(surprises(before, plan.lib, { restored: false, progress: mode === 'replace' })).catch(() => {});
       }
       if (apply) setTimeout(adopt, 0); // after this lock
       return { summary: plan.summary, applied: !!apply };
@@ -1089,7 +1273,17 @@ const handlers = {
   async exportFile() {
     const lib = await store.loadLibrary();
     const covers = await store.getCovers(await store.coverKeys());
-    return { name: exportFileName(), text: exportBackup(lib, (k) => covers.get(k)) };
+    const id = crypto.randomUUID(); // another export (a second page, a double click) replaces this one
+    exported = { id, text: exportBackup(lib, (k) => covers.get(k)) };
+    await api.storage.local.set({ backupDue: Date.now() + BACKUP_EVERY_MS }); // a backup now: the next reminder in 30 days
+    await editNotices((list) => list.filter((n) => n.kind !== 'backup')); // and done, however you got to Export
+    return { id, name: exportFileName(), size: exported.text.length }; // the page reads it with exportPart
+  },
+  exportPart({ id, from, to }) {
+    if (id !== exported.id) throw new Error('Export was interrupted: try again.');
+    const part = exported.text.slice(from, to);
+    if (to >= exported.text.length) exported = { id: null, text: '' }; // read to the end: free it
+    return part;
   },
   async saveSettings({ cfg, token }) {
     cfg = { ...(cfg || {}) };
@@ -1113,6 +1307,8 @@ const handlers = {
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
     await store.setSyncState({ dirsOk: false, etag: null, authPaused: false });
+    updateBadge(); // it counts the release-check folder
+    refreshBoxes(); // and the boxes offer to move a series there
     return { cfg: next };
   },
   async testConnection({ cfg, token }) {
@@ -1154,7 +1350,10 @@ const handlers = {
           if (!/^-?\d+$/.test(k)) continue;
           const n = String(want[k] ?? '').slice(0, 60);
           if (n === (was[k] ?? '')) continue;
-          next[kind][k] = { name: n, ts: now }; // '' = removed (syncs as a removal)
+          // '' = removed (syncs as a removal). Later than the name it replaces, which another PC may have
+          // stamped with a clock ahead of this one's: the next sync would undo yours
+          const t = next[kind][k]?.ts;
+          next[kind][k] = { name: n, ts: Math.max(now, typeof t === 'number' ? t + 1 : 0) };
         }
       }
       lib.labels = next;
@@ -1193,14 +1392,28 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'confirmRead') {
       (async () => {
-        let h = held.get(tabId);
+        let h = await getHeld(tabId);
         if (h && h.url !== sender.tab.url) h = null; // held on a page this tab has left
         const u = (await undoAll())[tabId];
         if (!h && u && u.undone && u.url === sender.tab.url) h = { url: u.url }; // Save after Undo
-        // the worker slept since the read was held (the map is gone): the box's page, if it is still this tab's and still far
+        // nothing held for it (not yet, or the browser restarted since): the box's page, if it is still this tab's and still far
         if (!h && typeof msg.url === 'string' && msg.url === sender.tab.url.split('#')[0] && farRead(await store.loadLibrary(), msg.url)) h = { url: sender.tab.url };
         if (!h || h.url !== sender.tab.url) throw new Error('Nothing to save here.');
         await trackTab(tabId, h.url, { confirmed: true });
+      })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      return true;
+    }
+    // …or open the box's "Next: <series>" in that tab (from here, so the page never sees its address)
+    if (msg.type === 'openNextUp') {
+      (async () => {
+        const lib = await store.loadLibrary();
+        const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
+        if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed.');
+        const cfg = await store.getConfig();
+        const e = locate(lib, sender.tab.url).entry;
+        const next = e && cfg.boxNextUp ? nextUp(lib, cfg.releaseFolder, e.id) : null;
+        if (!next) throw new Error('Nothing new to read next.');
+        await api.tabs.update(tabId, { url: next.url });
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
       return true;
     }
@@ -1216,7 +1429,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
       if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed: open the form again.');
       if (msg.type === 'editFromPage') return editPage(msg.url, { folder, chap, replaceEnd: msg.finish === 'today' });
-      const r = await pinTab(tabId, { name: name || undefined, folder, chap, url: msg.url });
+      const r = await keepingAlive(() => pinTab(tabId, { name: name || undefined, folder, chap, url: msg.url })); // (see pin)
       if (r && r.already) throw new Error('Already pinned: use Edit.'); // your name/folder/chapter were not applied
       return r;
     })();
@@ -1238,4 +1451,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, handlers, goNext };
+globalThis.shiori = { store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed };

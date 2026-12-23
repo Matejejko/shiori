@@ -1,0 +1,27 @@
+name: Something else is wrong
+description: Sync, import or export, the library, the popup or the reading box.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what Shiori did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, one per line. Say if it happens every time.
+      placeholder: |
+        1. Open the library
+        2. …
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: ☰ → Sync settings → Status → **Copy diagnostics**, then paste here. It has Shiori's version, your browser and how sync and your sites are doing; no series names, addresses, server or password.
+      render: text
+    validations:
+      required: true

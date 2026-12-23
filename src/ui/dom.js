@@ -67,10 +67,21 @@ function append(el, children) {
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
 export async function send(type, payload = {}) {
-  const res = await api.runtime.sendMessage({ type, ...payload });
+  const res = await api.runtime.sendMessage({ type, ...payload }).catch((e) => {
+    // the background was stopped before it answered (Chrome: "…message channel closed…", Firefox: "…went out of scope")
+    throw /message channel closed|went out of scope/i.test(String(e && e.message)) ? new Error('Interrupted: try again.') : e;
+  });
   if (!res) throw new Error('no response from background');
   if (!res.ok) throw new Error(res.error || 'background error');
   return res.result;
+}
+
+/** Covers by key, 200 per message: one message holds at most 64 MiB (about 3,000 covers). */
+export async function getCovers(keys) {
+  const out = {};
+  // a chunk that fails (an absurd cover) only loses its own covers
+  for (let i = 0; i < keys.length; i += 200) Object.assign(out, await send('covers', { keys: keys.slice(i, i + 200) }).catch(() => ({})));
+  return out;
 }
 
 export function fmtChap(c) {
@@ -90,9 +101,11 @@ export function ago(ts) {
 const blobCache = new Map();
 /** base64 WebP -> blob: URL (cached per key). */
 export function coverUrl(key, b64) {
-  if (!b64) return null;
+  // not a cover: a key like "constructor" finds Object's own, and bad base64 throws (one tile, not the page)
+  if (typeof b64 !== 'string' || !b64) return null;
   if (blobCache.has(key)) return blobCache.get(key);
-  const bin = atob(b64.replace(/^data:[^,]*,/, ''));
+  let bin;
+  try { bin = atob(b64.replace(/^data:[^,]*,/, '')); } catch { return null; }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const url = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));

@@ -1,9 +1,10 @@
-import { api, h, clear, send, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import { folderChoices } from '../lib/labels.js';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
+let said = ''; // "Saved", "Pinned.": the popup redraws right after, so the new view shows it, with focus on its chapter box
 
 async function renderSync() {
   const st = await send('state');
@@ -22,6 +23,7 @@ function cover(e, covers, cls = 'thumb') {
 }
 
 async function renderCurrent(lib, cfg) {
+  const flash = said; said = '';
   const box = clear($('current'));
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
@@ -34,7 +36,7 @@ async function renderCurrent(lib, cfg) {
     const p = e.progress?.chap, l = e.latest?.chap;
     const chapHere = cur.match && cur.match.kind === 'chapter' ? cur.match.chap : null;
     const input = h('input', { type: 'number', step: 'any', min: 0, value: p ?? '', attrs: { 'aria-label': 'Chapter read' }, class: 'chap' });
-    const msg = h('span', { class: 'muted small' });
+    const msg = h('span', { class: 'muted small', text: flash });
     box.append(
       h('div', { class: 'row now' },
         cover(e, covers, 'cover'),
@@ -52,12 +54,13 @@ async function renderCurrent(lib, cfg) {
         if (!Number.isFinite(chap) || chap < 0) { msg.textContent = 'Enter a chapter number'; return; }
         try {
           const r = await send('setProgress', { id: e.id, chap, manual: true });
-          msg.textContent = r.ok ? 'Saved' : 'Unchanged';
+          msg.textContent = said = r.ok ? 'Saved' : 'Unchanged';
           refresh();
         } catch (err) { msg.textContent = err.message; }
       } } },
         h('label', { class: 'small', text: 'Progress' }), input, h('button', { type: 'submit', class: 'ghost', text: 'Set' }), msg),
     );
+    if (flash) input.focus();
     return;
   }
 
@@ -73,17 +76,17 @@ async function renderCurrent(lib, cfg) {
     const status = h('span', { class: 'muted small' });
     const btn = h('button', { type: 'submit', text: 'Pin series' });
     box.append(
-      h('div', { class: 'title', text: supported ? `${cur.site} series` : 'Not a known site' }),
+      h('div', { class: 'title', text: supported ? `${cur.site} series` : new URL(cur.url).hostname }),
       h('div', { class: 'muted small', text: supported
         ? (cur.match.kind === 'chapter' ? `Chapter ${fmtChap(cur.match.chap)} of “${cur.match.slug}”` : `“${cur.match.slug}”`)
-        : 'Pinning uses this page’s hostname and path (generic site).' }),
+        : 'Shiori follows this site by its addresses: pin from the series page or one of its chapters.' }),
       cur.seen ? h('div', { class: 'small read', text: `You've read up to chapter ${fmtChap(cur.seen.chap)}. Pinning starts there.` }) : '', // (native append would print null)
       h('form', { class: 'stack', on: { submit: async (ev) => {
         ev.preventDefault();
         btn.disabled = true; status.textContent = 'Pinning… (fetching cover)';
         try {
           const r = await send('pin', { tabId, name: name.value, folder: Number(folder.value) });
-          status.textContent = r.already ? 'Already pinned.' : r.cover ? 'Pinned.' : 'Pinned (no cover found).';
+          status.textContent = said = r.already ? 'Already pinned.' : r.cover ? 'Pinned.' : 'Pinned (no cover found).';
           refresh();
         } catch (err) { status.textContent = err.message; btn.disabled = false; }
       } } }, name, h('div', { class: 'row tight' }, folder, btn, status)),
@@ -98,19 +101,28 @@ async function renderUnread(lib, cfg) {
   // only the release-check folder is checked for new chapters, so that is what this counts
   $('unreadCount').textContent = `in ${folderName(lib.labels, cfg.releaseFolder)}${list.length ? ` (${list.length})` : ''}`;
   if (!list.length) { ul.append(h('li', { class: 'muted small', text: 'Nothing new. Release checks run every 6 h.' })); return; }
-  const covers = await send('covers', { keys: [...new Set(list.map((e) => e.img).filter(Boolean))] }); // only the ones shown
+  // the rows first, their covers as they come (200 per message, top first): at 2,000 unread, waiting for all took seconds
+  const thumbs = new Map(); // cover key -> the empty thumbnails waiting for it
   for (const e of list) {
     const u = lib.urls[e.id] || {};
     const target = safeHttpUrl(u.next) || safeHttpUrl(u.series);
     const behind = e.latest.chap - e.progress.chap;
+    const thumb = cover(e, {});
+    if (e.img) thumbs.set(e.img, [...(thumbs.get(e.img) || []), thumb]);
     ul.append(h('li', {},
       h('a', { class: 'row item', href: target || undefined, on: { click: (ev) => { ev.preventDefault(); if (target) api.tabs.create({ url: target }); } } },
-        cover(e, covers),
+        thumb,
         h('span', { class: 'grow' },
           h('span', { class: 'title small', text: e.name }),
           h('span', { class: 'muted small block read', text: `${fmtChap(e.progress?.chap)} → ${fmtChap(e.latest.chap)}` })),
         behind > 0 && Number.isFinite(behind) ? h('span', { class: 'badge new', text: `+${fmtChap(behind)}` }) : null,
       )));
+  }
+  const keys = [...thumbs.keys()];
+  for (let i = 0; i < keys.length; i += 200) {
+    const part = keys.slice(i, i + 200);
+    const covers = await getCovers(part);
+    for (const k of part) if (covers[k]) for (const t of thumbs.get(k)) t.replaceWith(cover({ img: k }, covers));
   }
 }
 
@@ -128,7 +140,7 @@ $('syncNow').addEventListener('click', async () => {
 });
 api.runtime.onMessage.addListener((m) => {
   if (m && (m.type === 'sync' || m.type === 'changed')) renderSync().catch(() => {});
-  if (m && m.type === 'notices') renderNotices();
+  if (m && m.type === 'noticesChanged') renderNotices();
 });
 
 (async () => {

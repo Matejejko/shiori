@@ -8,7 +8,7 @@ import { $, knownKeys, labelFor, state } from './shared.js';
 
 const fmtInt = (n) => Math.round(n).toLocaleString();
 function statTile(value, label, sub, cls = '') {
-  return h('div', { class: 'stat-tile ' + cls }, h('div', { class: 'v', text: value }), h('div', { class: 'l', text: label }), sub ? h('div', { class: 'sub', text: sub, attrs: { title: sub } }) : null);
+  return h('div', { class: 'stat-tile ' + cls }, h('div', { class: 'v', text: value }), h('div', { class: 'l', text: label }), sub ? h('div', { class: 'sub', text: sub }) : null);
 }
 // the reading log as a chart: per day (30), Monday-week (12) or month (12); the choice is kept on this device
 const CHARTS = {

@@ -84,7 +84,7 @@
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
         </div>
-        <div id="summary"></div>
+        <div id="summary" aria-live="polite"></div>
       </div>
       <div class="card stack">
         <h2>Export</h2>
@@ -101,9 +101,9 @@
         </div>
         <p class="muted small">Works with OpenCloud, Nextcloud and other WebDAV servers. Not with Google Drive, Dropbox or OneDrive. Help explains what goes where.</p>
         <label>Server address (WebDAV)
-          <input name="davUrl" type="url" placeholder="https://your-server (Shiori finds the folder) or the full WebDAV address" required>
+          <input name="davUrl" type="url" placeholder="https://your-server (Shiori finds the folder) or the full WebDAV address">
         </label>
-        <label>Username <input name="user" type="text" required autocomplete="username"></label>
+        <label>Username <input name="user" type="text" autocomplete="username"></label>
         <label>App password / app token <input name="token" type="password" autocomplete="new-password" placeholder="(unchanged)"></label>
         <p class="muted small">Make one in your cloud's settings (OpenCloud: Settings → App Tokens; Nextcloud: Settings → Security → Devices &amp; sessions). It stays in this browser only: never synced, never exported. Your library goes in a <code>Shiori</code> folder on the server.</p>
         <label class="check"><input name="autoSync" type="checkbox"> Sync automatically (5 s after a change, every 15 min)</label>
@@ -123,6 +123,13 @@
       <div class="card stack">
         <h2>Status</h2>
         <div id="status" class="small"></div>
+        <div class="row tight">
+          <button id="copyDiag" type="button" class="ghost">Copy diagnostics</button>
+          <a class="btn ghost" href="https://github.com/Matejejko/shiori/issues/new/choose" target="_blank" rel="noopener noreferrer">Report a problem</a>
+          <span id="diagMsg" class="small" aria-live="polite"></span>
+        </div>
+        <p class="muted small">For a bug report: Shiori's version, your browser, and how sync and your sites are doing. No series names, addresses, server, username or password. You see all of it below before you paste it anywhere.</p>
+        <textarea id="diagText" class="diag" rows="12" readonly hidden aria-label="Diagnostics"></textarea>
       </div>
     </section>
 
@@ -171,6 +178,7 @@
       <div class="row tight"><button id="saveLabels" type="button">Save labels</button><span id="labelsMsg" class="small" aria-live="polite"></span></div>
     </section>
   </main>
+  <p id="announce" class="sr-only" role="status"></p>
 
   <dialog id="edit" aria-labelledby="edTitle"></dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">
@@ -253,7 +261,7 @@
       <section>
         <h3>If it doesn't work</h3>
         <dl class="help-dl">
-          <dt>401 / 403, "check username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
+          <dt>401 / 403, "The server refused this username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
           <dt>404, "WebDAV folder not found"</dt><dd>The address points nowhere. Try just <code>https://your-server</code>, or copy the WebDAV address from your cloud.</dd>
           <dt>405, "not a WebDAV folder"</dt><dd>That address is a web page, not WebDAV. Use the WebDAV address (see Set it up).</dd>
           <dt>429, "too many requests"</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>

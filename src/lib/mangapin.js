@@ -124,7 +124,7 @@ export function parseExport(text) {
   data.entries.forEach((obj, i) => {
     const errs = validateEntry(obj);
     for (const e of errs) problems.push(`entry #${i}${obj && typeof obj.name === 'string' ? ` (${obj.name.slice(0, 40)})` : ''}: ${e}`);
-    if (!usableEntry(obj)) { droppedEntries++; return; } // no id, or crafted (see usableEntry)
+    if (!usableEntry(obj)) { droppedEntries++; problems.push(`entry #${i}: left out: Shiori can't read it`); return; } // no id, or crafted (see usableEntry)
     if (seen.has(obj.id)) { duplicateIds++; problems.push(`entry #${i}: duplicate id ${obj.id} (will be merged)`); }
     seen.add(obj.id);
     entries.push({ id: obj.id, raw: JSON.stringify(obj), obj });

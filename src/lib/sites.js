@@ -52,9 +52,16 @@ const json = (text) => { try { return JSON.parse(text); } catch { return null; }
 // Comix: the series page embeds its data (incl. the poster) as JSON; the "detail" query is this
 // series (the others are recommendations).
 function comixPoster(html) {
-  const m = /<script[^>]*id="initial-data"[^>]*>([\s\S]*?)<\/script>/.exec(html);
-  const d = m && json(m[1]);
-  for (const [k, q] of Object.entries(d?.queries || {})) if (k.includes('"detail"')) return q?.poster?.large || q?.poster?.medium || null;
+  html = String(html);
+  // tag by tag, as metaImage does, and the end found once: one pattern across the page, or a lazy match up to
+  // the end, rescans the rest of the page for every unclosed opening (the square of its length)
+  for (const m of html.matchAll(/<script\b[^<>]*>/gi)) {
+    if (!/\bid="initial-data"/.test(m[0])) continue;
+    const from = m.index + m[0].length, end = html.indexOf('</script>', from);
+    const d = end >= 0 && json(html.slice(from, end));
+    for (const [k, q] of Object.entries(d?.queries || {})) if (k.includes('"detail"')) return q?.poster?.large || q?.poster?.medium || null;
+    return null;
+  }
   return null;
 }
 
@@ -130,7 +137,7 @@ export const SITES = {
       requests: (e, a) => [{ url: `https://${a.host}/comics/${encodeURIComponent(stripThemesiaId(e.slug))}/` }],
       // coin-locked chapters: no link in the list, but the "New Chapter" button still points at the newest
       parse: (e, text, req, ctx, h) => {
-        const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^>]*lockedChapterModal/g)].map((m) => Number(m[1])));
+        const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^<>]*lockedChapterModal/g)].map((m) => Number(m[1])));
         return { chapters: h.extractChapterLinks(e, text, req.url).filter((c) => !locked.has(c.chap)), complete: true };
       },
     },
@@ -319,7 +326,7 @@ export const SITES = {
         const t = String(text), links = [...t.matchAll(/href="[^"]*\/chapters\/([0-9A-Z]{26})"/g)];
         const chapters = [];
         links.forEach((m, i) => {
-          const n = new RegExp(CHAP_TEXT, 'i').exec(t.slice(m.index, links[i + 1]?.index ?? m.index + 4000).replace(/<[^>]+>/g, ' '));
+          const n = new RegExp(CHAP_TEXT, 'i').exec(t.slice(m.index, links[i + 1]?.index ?? m.index + 4000).replace(/<[^<>]+>/g, ' '));
           if (n) chapters.push({ chap: Number(n[1]), id: m[1], slug: m[1] });
         });
         return { chapters, complete: true };

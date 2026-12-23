@@ -89,7 +89,7 @@ export function openEditor(id) {
   const movePanel = h('div', { class: 'move-panel', attrs: { hidden: true } },
     h('p', { class: 'small', text: 'Paste this series’ address on the new site (its series or a chapter page). Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
     h('div', { class: 'row tight' }, f.moveUrl, moveBtn,
-      h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; } } })));
+      h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; dlg.querySelector('.move-open').focus(); } } })));
   const nextLink = safeHttpUrl(urls.next);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();
@@ -102,7 +102,7 @@ export function openEditor(id) {
     // details view (default) — "Edit details" switches the same dialog into the form
     h('div', { class: 'ed-head' },
       h('span', { class: 'ed-cover' },
-        e.img && state.covers[e.img] ? h('img', { class: 'cover', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '' } }) : h('span', { class: 'cover tone' }),
+        e.img && coverUrl(e.img, state.covers[e.img]) ? h('img', { class: 'cover', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '' } }) : h('span', { class: 'cover tone' }),
         unreadBy(e) > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(unreadBy(e))}` }) : null),
       h('div', { class: 'ed-info' },
         h('h2', { class: 'ed-title', id: 'edTitle', text: e.name, attrs: { title: e.name } }),
@@ -117,7 +117,8 @@ export function openEditor(id) {
           typeof e.progress?.chap === 'number' && typeof e.latest?.chap === 'number' ? h('progress', { attrs: { max: e.latest.chap, value: Math.min(e.progress.chap, e.latest.chap), 'aria-hidden': 'true' } }) : null,
           h('span', { class: 'muted small', text: typeof e.latest?.chap === 'number'
             ? `Latest chapter ${fmtChap(e.latest.chap)}${e.latest.ts ? `, found ${ago(e.latest.ts)}` : ''}`
-            : 'No chapters found yet. Check releases looks them up.' })),
+            : 'No chapters found yet. Check releases looks them up.' }),
+          state.lib.relerr?.[e.id] ? h('span', { class: 'small err-text', text: `Last check failed ${ago(state.lib.relerr[e.id].at)}: ${state.lib.relerr[e.id].error}` }) : null),
         h('div', { class: 'row tight ed-links' },
           nextLink ? h('a', { class: 'btn', href: nextLink, text: `Continue: ch ${fmtChap(e.next?.chap)}`, target: '_blank', rel: 'noopener noreferrer' }) : null,
           seriesLink ? h('a', { class: nextLink ? 'btn ghost' : 'btn', href: seriesLink, text: 'Open series', target: '_blank', rel: 'noopener noreferrer' }) : null),

@@ -93,8 +93,9 @@ export function renderPageIndicator(info) {
       --ac: ${ac}; --acink: ${accent || !dark ? '#fff' : hex(def.darkInk)};
       /* the ribbon and focus ring: a chosen dark accent is lifted to show on the dark box */
       --acmark: ${dark && accent ? `color-mix(in srgb, ${accent} 55%, #ece8e1)` : 'var(--ac)'};
-      /* 12px on phones (and below 900px wide); bigger screens below */
-      font: 500 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+      /* 12px on phones (and below 900px wide); bigger screens below. Generic families only: the page's own
+         fonts apply in here too, and one named "Segoe UI" per character would learn the names the box draws */
+      font: 500 12px/1.3 system-ui, sans-serif;
       position: fixed; bottom: 6em; z-index: 2147483647; background: var(--bg); color: var(--ink);
       border: 1px solid var(--line); box-shadow: 0 .4em 1.6em var(--shadow); }
     .anim { animation: shiori-in .15s ease-out; }
@@ -165,8 +166,16 @@ export function renderPageIndicator(info) {
   // act only while the box can be seen (a page could make it invisible over bait)
   const visible = () => {
     if (!st.host.isConnected || (st.host.checkVisibility && !st.host.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    // the page has no business cutting, filtering or blending Shiori's own element (a filter on <html>, Dark
+    // Reader's, is not on it)
+    const hs = getComputedStyle(st.host);
+    if (hs.clipPath !== 'none' || (hs.maskImage || hs.webkitMaskImage || 'none') !== 'none' || hs.filter !== 'none' || hs.mixBlendMode !== 'normal') return false;
     let o = 1;
-    for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+    for (let n = st.host; n && n.nodeType === 1; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      o *= Number(s.opacity);
+      for (const m of String(s.filter).matchAll(/opacity\(([\d.]+)(%?)\)/g)) o *= Number(m[1]) / (m[2] ? 100 : 1); // filter: opacity() fades it too
+    }
     return o >= 0.5;
   };
   // send to the background; the button says how it went (the box itself is redrawn by the background)
@@ -236,16 +245,19 @@ export function renderPageIndicator(info) {
     folder.name = 'folder';
     const current = kind === 'pin' ? info.pinFolder : info.folder;
     for (const [n, name] of folders) { const o = el('option'); o.textContent = String(name); /* (option text is not searchable) */ o.value = String(n); o.selected = n === current; folder.append(o); }
+    // a field's value or placeholder can be searched by the page (window.find), a label can't: the field holds only
+    // the page's own chapter, yours is named in the label, and the field left empty keeps it (Pin: starts there)
     const chap = el('input');
     chap.name = 'chap'; chap.type = 'number'; chap.min = '0'; chap.step = 'any';
-    const startAt = [info.here, info.read].filter(has);
-    chap.value = kind === 'pin' ? (startAt.length ? String(Math.max(...startAt)) : '') : has(info.read) ? String(info.read) : '';
-    chap.placeholder = kind === 'pin' ? 'not started' : '';
-    if (kind === 'edit' && chap.value !== '') chap.required = true; // a chapter can be corrected, not removed
+    const yours = kind === 'pin' ? Math.max(...[info.here, info.read].filter(has)) : has(info.read) ? info.read : -Infinity;
+    const own = kind === 'pin' && has(info.here) && info.here === yours;
+    chap.value = own ? String(yours) : '';
+    const named = !own && Number.isFinite(yours);
     const name = el('input');
-    name.name = 'name'; name.type = 'text'; name.maxLength = 300; name.placeholder = 'from the page';
+    name.name = 'name'; name.type = 'text'; name.maxLength = 300;
     const row = el('div', 'two');
-    row.append(field('Folder', folder), field(kind === 'pin' ? 'Start at chapter' : 'Read up to chapter', chap));
+    const chapLabel = kind === 'pin' ? `Start at chapter (${named ? ch(yours) : 'not started'} if empty)` : `Read up to chapter (${named ? `now ${ch(yours)}` : 'not started'})`;
+    row.append(field('Folder', folder), field(chapLabel, chap));
     const acts = el('div', 'acts');
     // back to the small box, with what the background sent meanwhile; focus back on Pin / Edit
     const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.sig = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
@@ -270,7 +282,7 @@ export function renderPageIndicator(info) {
     let asking = false;
     const ok = button(kind === 'pin' ? 'Pin' : 'Save', 'btn', 'submit', () => {
       if (asking) return; // the question below is open (Enter in the chapter field)
-      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2", -3, or emptied in Edit: say so, don't guess
+      if (!chap.checkValidity()) { chap.reportValidity(); return; } // "1-2" or -3: say so, don't guess
       if (finished && folder.value !== folder0 && Number(folder.value) === finished.folder) {
         // finished before: keep that date or use today (the library's series window asks the same)
         asking = true;
@@ -284,7 +296,7 @@ export function renderPageIndicator(info) {
       submit(ok);
     });
     acts.append(cancel, ok);
-    if (kind === 'pin') box.append(head, field('Name', name), row, acts); else box.append(head, row, acts);
+    if (kind === 'pin') box.append(head, field('Name (from the page if empty)', name), row, acts); else box.append(head, row, acts);
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel.click(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); ok.click(); } });
     setTimeout(() => (kind === 'pin' ? name : folder).focus(), 0);
     return box;
@@ -310,10 +322,10 @@ export function renderPageIndicator(info) {
       b.title = 'You really read this chapter: save it as your progress';
       acts.append(b);
     }
-    if (nextUp) {
-      const a = link(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', nextUp.url);
-      a.title = `Next series with new chapters: ${nextUp.name}`;
-      acts.append(a);
+    if (nextUp) { // opened by the background: a link's address would tell the page where you go next
+      const b = button(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', () => ask(b, { type: 'openNextUp', url: page }, 'Opening…', 'Open failed'));
+      b.title = `Next series with new chapters: ${nextUp.name}`;
+      acts.append(b);
     }
     if (moveTo && !held) {
       // release checks only look at one folder: reading this series means you want its new chapters

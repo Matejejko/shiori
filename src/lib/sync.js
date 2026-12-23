@@ -2,7 +2,7 @@
 // Covers are content-addressed files /Shiori/covers/<bytes>-<md5>.webp, uploaded once.
 
 import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels, mergeSites } from './merge.js';
-import { coverKeyToFile, coverFileToKey, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
+import { coverKeyToFile, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
 import { md5 } from './md5.js';
 import { b64ToBytes, bytesToB64 } from './base64.js';
 import { DavError } from './webdav.js';
@@ -18,7 +18,7 @@ const OLDEST_READ = 3;
 const pathsFor = (dir = REMOTE_DIR) => ({ DIR: dir, DOC: `${dir}/library.json`, COVERS: `${dir}/covers`, BACKUPS: `${dir}/backups` });
 // Server-side snapshots of library.json (the undo for a final delete or a wrong replace import):
 // the server's copy is saved before the first overwrite of each day and before the push that
-// follows a replace import; the newest KEEP_SNAPSHOTS stay. Covers on the server are never
+// follows a replace import; the newest KEEP_SNAPSHOTS of each kind stay. Covers on the server are never
 // deleted, so a snapshot + /covers is a complete restore (Import -> Replace with the snapshot).
 export const KEEP_SNAPSHOTS = 14;
 const SNAP_RE = /^library-[0-9T:-]+(-before-import)?\.json$/;
@@ -47,17 +47,18 @@ export function docOf(lib, now = Date.now()) {
   };
 }
 export const toDoc = (lib, now) => JSON.stringify(docOf(lib, now));
+const FIX_DOC = ' Delete it on your server and the next sync writes it again from this device (the backups folder next to it keeps its last good copies).';
 
 export function fromDoc(text) {
   let d;
-  try { d = JSON.parse(text); } catch { throw new DavError('library.json on the server is not valid JSON — refusing to overwrite it', 0, 'format'); }
+  try { d = JSON.parse(text); } catch { throw new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'); }
   return libFromDoc(d, 'library.json on the server');
 }
 
 /** Parsed library.json (or the library inside a backup) -> library. */
 export function libFromDoc(d, what = 'library') {
   if (!d || d.format !== FORMAT || !Array.isArray(d.entries)) {
-    throw new DavError(`${what} is not a Shiori library — refusing to overwrite it`, 0, 'format');
+    throw new DavError(`${what} is not a Shiori library, so Shiori won't overwrite it.${what === 'library.json on the server' ? FIX_DOC : ''}`, 0, 'format');
   }
   if (!(typeof d.version === 'number' && d.version <= LIB_VERSION)) {
     throw new DavError(`${what} was written by a newer Shiori (format ${d.version}). Update Shiori on this device; until then it does not sync, so it can't damage the newer data.`, 0, 'format');
@@ -95,6 +96,7 @@ function checkClock(remote, t) {
   throw new DavError(`This computer's clock is ${Math.abs(min)} min ${min > 0 ? 'ahead of' : 'behind'} the server's. Sync is paused until it is fixed (set the time automatically), because every merge decision compares times.`, 0, 'clock');
 }
 
+const isEmpty = (lib) => libraryFingerprint(lib) === libraryFingerprint({ entries: new Map(), tombs: new Map(), folds: new Set(), labels: emptyLabels(), days: {}, seen: {}, sites: {} });
 const sameContent = (a, b) => libraryFingerprint(a) === libraryFingerprint(b)
   && JSON.stringify(a.order) === JSON.stringify(b.order)
   && (a.layoutTs || 0) === (b.layoutTs || 0);
@@ -113,16 +115,21 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const day = iso.slice(0, 10);
     if (!st.snapNext && st.snapDay === day) return;
     const name = st.snapNext ? `library-${iso.slice(0, 23).replace(/[:.]/g, '-')}-before-import.json` : `library-${day}.json`;
+    let taken = false;
     try {
       await dav.mkcol(BACKUPS);
       // another device may have taken today's snapshot already: that one is older, keep it
       if (st.snapNext || !(await dav.head(`${BACKUPS}/${name}`))) await dav.put(`${BACKUPS}/${name}`, text, { contentType: 'application/json' });
-      await store.setSyncState({ snapDay: day, snapNext: false }); // taken: a failing cleanup below must not repeat it
+      taken = true;
+      await store.setSyncState({ snapDay: day, snapNext: false, snapError: null }); // taken: a failing cleanup below must not repeat it
       const list = (await dav.propfind(BACKUPS + '/', 1)) || [];
-      const old = list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map((x) => x.name).sort().slice(0, -KEEP_SNAPSHOTS);
+      const names = list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map((x) => x.name);
+      // each kind on its own: a day of imports must not push out the daily copies
+      const old = [false, true].flatMap((imp) => names.filter((n) => n.endsWith('-before-import.json') === imp).sort().slice(0, -KEEP_SNAPSHOTS));
       for (const n of old) await dav.delete(`${BACKUPS}/${n}`);
     } catch (err) {
       log(`snapshot failed, sync continues: ${err.message}`); // a missing snapshot must never block sync
+      if (!taken) await store.setSyncState({ snapError: err.message }); // shown in Status: the undo is missing
     }
   }
   const state = await store.getSyncState();
@@ -135,22 +142,25 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     await store.setSyncState({ dirsOk: true });
   }
 
-  let merged;
+  let merged, unchanged = false, head = null;
   // Cheap no-op check: nothing changed locally and the server still has what we last saw. The ETag
   // alone is not enough: Nextcloud (35, verified) can keep it for a different file written in the same
   // second, so the size must match too, and a full read happens at least hourly whatever HEAD says.
   if (!state.dirty && state.etag && now() - (state.readAt || 0) < FULL_READ_MS) {
-    const head = await dav.head(DOC);
-    if (head && head.etag === state.etag && (!head.size || !state.size || head.size === state.size)) merged = await store.loadLibrary();
+    head = await dav.head(DOC);
+    if (head && head.etag === state.etag && (!head.size || !state.size || head.size === state.size)) { merged = await store.loadLibrary(); unchanged = true; }
   }
   while (!merged) {
     stats.attempts++;
     if (stats.attempts > 6) throw new DavError('gave up after repeated 412 conflicts', 412, 'conflict');
     let remote;
     try {
-      remote = await dav.getText(DOC);
+      // its time grows with its size: as HEAD just said or as last read here (a new device doesn't know it: up to 5 MB)
+      remote = await dav.getText(DOC, { size: Math.max(head?.size || 0, state.size || 0) || 5e6 });
     } catch (err) {
       if (err.status === 409) await store.setSyncState({ dirsOk: false });
+      // timed out: the file may have grown on another device since this one last read it; the next try allows 5 MB
+      if (err.kind === 'network' && state.size) await store.setSyncState({ size: 0 });
       throw err;
     }
     checkClock(remote || { date: dav.lastDate }, now());
@@ -160,10 +170,12 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const plan = await store.withLock(async () => {
       const local = await store.loadLibrary();
       const m = remoteLib ? mergeLibraries(remoteLib, local) : local;
-      if (!sameContent(m, local)) { onMerge(local, m); stats.pulled = await store.saveLibrary(m, { silent: true }); } // what this merge changed, nothing done meanwhile
+      if (!sameContent(m, local)) { stats.pulled = await store.saveLibrary(m, { silent: true }); onMerge(local, m); } // what this merge changed (saved), nothing done meanwhile
       return { m, needPush: !remoteLib || !sameContent(m, remoteLib) };
     });
     if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null, size: bytes(remote.text), readAt: now() }); break; }
+    // nothing at all to create it from (a new device): one wrong 404 would put an empty library over everyone's
+    if (!remote && isEmpty(plan.m)) { merged = plan.m; break; }
 
     if (remote) await snapshot(remote.text);
     const body = toDoc(plan.m, now());
@@ -187,7 +199,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       // creating library.json at the same moment would clobber each other. Read it back; if
       // it is not what we wrote, go round again and merge with the winner via If-Match.
       // (Any remaining overwrite is healed on the next sync: local data is never discarded.)
-      const check = await dav.getText(DOC);
+      const check = await dav.getText(DOC, { size: bytes(body) });
       if (!check || check.text !== body) { stats.conflicts++; log('first write was overwritten by another device, re-merging'); continue; }
       res.etag = check.etag;
     }
@@ -200,15 +212,23 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   await store.setSyncState({ syncedSeq: seqAtStart });
 
   // ---- covers ---------------------------------------------------------------------------
-  const listing = await dav.propfind(COVERS + '/', 1);
+  // nothing changed on either side since a cover pass that went through: no cover to move either (a new
+  // cover comes with a change to its series; one another device uploads late comes with the hourly full read)
+  if (unchanged && state.coversOk) {
+    await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats });
+    return stats;
+  }
+  if (state.coversOk) await store.setSyncState({ coversOk: false }); // until this pass is through (a worker stopped mid-way)
+  const needed = referencedImgKeys([...merged.entries.values()]);
+  // the listing grows with the covers (~400 B each on OpenCloud): 5,000 of them are 2 MB, more than 30 s on a slow link
+  const listing = await dav.propfind(COVERS + '/', 1, { size: needed.length * 500 });
   if (listing === null) { await store.setSyncState({ dirsOk: false }); throw new DavError('covers folder missing on server', 404); }
   const remoteFiles = new Set(listing.filter((x) => !x.self && !x.dir).map((x) => x.name));
-  const needed = referencedImgKeys([...merged.entries.values()]);
   const localKeys = new Set(await store.coverKeys());
 
   // one cover the server refuses must not stop the others: remember the first error, go on
   let coverErr = null;
-  const notUploaded = new Set();
+  const got = []; // covers downloaded, stored 50 at a time: each store rewrites the list of all covers
   for (const key of needed) {
     const file = coverKeyToFile(key);
     if (!file) continue; // not a local:<bytes>:<md5>.webp key (e.g. a plain URL) — nothing to sync
@@ -227,30 +247,25 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       const bytes = await dav.getBytes(`${COVERS}/${file}`);
       const p = parseCoverKey(key);
       if (bytes && bytes.length === p.bytes && md5(bytes) === p.md5) {
-        await store.putCovers([[key, bytesToB64(bytes)]]);
+        got.push([key, bytesToB64(bytes)]);
+        if (got.length >= 50) await store.putCovers(got.splice(0));
         stats.coversDown++;
       } else {
         log(`cover ${file} on server does not match its name — ignored`);
       }
     }
     } catch (err) {
-      if (localKeys.has(key)) notUploaded.add(key);
-      // the library itself synced, so a refused cover is that file, not your login
-      coverErr ||= err && err.kind === 'auth' ? new Error(`The server refused cover ${file} (HTTP ${err.status}); the rest synced.`) : err;
       log(`cover ${file} failed: ${err.message}`);
+      // a refused login (refused again and again, it gets your address locked out), "too many requests",
+      // maintenance or no answer: every other cover would fail the same way, so stop here
+      if (err.status === 401 || err.status === 429 || err.status === 503 || err.kind === 'network') { coverErr = err; break; }
+      // the library itself synced, so a refused cover (403) is that file, not your login
+      coverErr ||= err.kind === 'auth' ? new Error(`The server refused cover ${file} (HTTP ${err.status}); the rest synced.`) : err;
     }
   }
-  // remember which covers the server has (lets the UI show "missing everywhere")
-  const after = new Set(remoteFiles);
-  for (const key of needed) if (localKeys.has(key) && !notUploaded.has(key)) after.add(coverKeyToFile(key));
-  if (coverErr) {
-    await store.setSyncState({ remoteCovers: [...after].map(coverFileToKey).filter(Boolean) });
-    throw coverErr;
-  }
+  await store.putCovers(got);
+  if (coverErr) throw coverErr;
 
-  await store.setSyncState({
-    lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart,
-    remoteCovers: [...after].map(coverFileToKey).filter(Boolean),
-  });
+  await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart, coversOk: true });
   return stats;
 }

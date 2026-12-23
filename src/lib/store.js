@@ -8,7 +8,7 @@
 //   cidx        array of cover keys present locally
 //   cfg         settings (never contains the token)
 //   secret      { token, origin }  — local only, never synced, never logged; only sent to `origin`
-//   sync        sync bookkeeping { etag, lastOk, lastAttempt, lastError, syncedSeq, dirsOk, remoteCovers }
+//   sync        sync bookkeeping { etag, lastOk, lastAttempt, lastError, syncedSeq, dirsOk, coversOk }
 //   dseq        local change counter (bumped by every non-silent library save)
 //   relchk, relerr, coverTry   release-check and cover-lookup bookkeeping (background.js writes these directly)
 
@@ -220,7 +220,7 @@ export class Store {
   /** Sync bookkeeping. `seq` counts local changes; `dirty` = changes not yet synced. */
   async getSyncState() {
     const { sync, dseq } = await this.area.get(['sync', 'dseq']);
-    const st = { etag: null, lastOk: 0, lastAttempt: 0, lastError: '', syncedSeq: 0, dirsOk: false, remoteCovers: [], ...(sync || {}) };
+    const st = { etag: null, lastOk: 0, lastAttempt: 0, lastError: '', syncedSeq: 0, dirsOk: false, ...(sync || {}) };
     st.seq = dseq || 0;
     st.dirty = st.seq > st.syncedSeq;
     return st;
@@ -230,6 +230,7 @@ export class Store {
       const { sync } = await this.area.get('sync');
       const next = { ...(sync || {}), ...patch };
       delete next.seq; delete next.dirty; // derived
+      delete next.remoteCovers; // no longer kept (older versions: 250 KB at 5,000 series)
       await this.area.set({ sync: next });
       return next;
     });

@@ -8,7 +8,7 @@ is tracked, and how each site is read. Building or testing Shiori: [development.
 All network requests come from the background worker. A sync reads `Shiori/library.json`, merges it with
 the library in this browser, and writes it back with `If-Match` (the server refuses the write if another
 device wrote in between; Shiori then reads again and merges again). It runs 5 s after a change and every
-15 min. What is on the server, in `/Shiori/`:
+15 min; while a release check is running, at most once a minute. What is on the server, in `/Shiori/`:
 
 - `library.json` — entries + tombstones + labels + merge metadata (`format: shiori-library`, `version`).
   A device that meets a newer `version` stops syncing and asks to be updated instead of rewriting it.
@@ -19,6 +19,10 @@ device wrote in between; Shiori then reads again and merges again). It runs 5 s 
   your cloud and Import → *Replace* with it. Its covers come from the server.
 
 Each device drops covers that no series uses any more (deleted series); the server keeps them all.
+
+When nothing changed here or on the server, a sync is one `HEAD` of `library.json`. The full file is read
+at least hourly anyway, and the `covers/` folder is listed only then, after a change, or after covers that
+did not all go through.
 
 A bare server address (`https://cloud.example.com`) is looked up as `/remote.php/webdav/`, then
 `/dav/files/<user>/` (OpenCloud, Nextcloud, ownCloud); any other address is used as given.
@@ -141,7 +145,9 @@ than assumed here — tell me.
 - **409 for a stale `If-Match` (ownCloud Infinite Scale 7)** instead of 412: treated as a conflict when the
   upload carried `If-Match` (without it, 409 still means the folder is missing).
 - **Lockout after failed logins (Nextcloud).** After a refused password (401/403) automatic sync pauses until
-  you *Save* or press *Sync now*; otherwise every chapter you read would be one more failed login.
+  you *Save* or press *Sync now*; otherwise every chapter you read would be one more failed login. A 401 while
+  covers go up or down stops the covers there and pauses sync too. "Too many requests" (429), maintenance
+  (503) or no answer stop the covers until the next sync; a single cover refused (403) is skipped.
 
 
 OpenCloud 9.2 **ignores `If-None-Match: *`** on PUT (it overwrites with 204 instead of 412). Shiori
@@ -178,7 +184,9 @@ starts at the right chapter there.
 
 ## How reading is tracked
 
-A chapter page of a pinned series counts as read once it has stayed open **5 seconds** (a site's script
+A chapter page of a pinned series counts as read once its tab has been in front for **5 seconds** (chapters
+opened in background tabs count when you switch to them; turning pages in a reader that puts the page
+in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing). Progress only moves forward. A chapter more than
 one past everything Shiori knows (your progress, the newest chapter) is **not saved** right away: a page
 script could have set that address. Shiori asks the site's chapter list at once and saves it if the
@@ -186,15 +194,21 @@ chapter is there; otherwise the box on the page says *not saved* with a **Save c
 
 ## Notices
 
-When a sync or import changes something you may not expect, a notice appears at the top right of the
-library page and the popup, in your accent colour, and stays until you press × (keep the change) or its fix:
+When a sync or import changes something you may not expect, or your library has no backup, a notice appears
+at the top right of the library page and the popup, in your accent colour, and stays until you press × (keep
+the change) or its fix:
 
 - **A deleted series came back** (a backup was imported on another device): **Delete it again**.
-- **Older progress came back**: a series you deleted and pinned again got its old chapter from a leftover
-  copy (an old export, a device that was offline): **Set back to ch N**.
+- **Older progress came back**: **Replace my library with the file** gave a series you pinned again its
+  old chapter from the file (an old export or backup): **Set back to ch N**.
 
 - **A site moved?** a built-in site stopped working and another domain of it shows your series:
   **Switch to …** (see Sites that move). × means not now: no notice for that domain for a week.
+- **Back up your library**: without sync your series are only in this browser, and removing Shiori deletes
+  them. A week after your first series, then 30 days after each export or reminder: **Open Import / Export**.
+- **Shiori X is out**: `latest` in this repository's `sites.json` (read at most daily) names a newer version
+  than yours. It is set once that release is published. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
+  same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page.
 
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
 
@@ -221,7 +235,8 @@ Release checks work there too: Shiori fetches the series page and reads this ser
 it. That gives the newest chapter; the next one only when the page links it (a page drawn by script, or
 one listing only some chapters, may not). A page that shows no chapter list at all says *check failed*.
 MangaPin's own reader (`my.mangapin.com`) is never checked: its pages have no chapter links. Nor is an address
-on this machine or your home network (a series' address comes from a file or a sync, like covers below).
+on this machine or your home network (a series' address comes from a file or a sync, like covers below;
+a redirect there is the exception covers below describe).
 
 The box is small and grows upwards: the series and chapter on top, the buttons underneath. Its text is
 12 px on phones (below 900 px wide) and grows with bigger screens: ~12.6 px on a laptop (1366 wide),
@@ -277,7 +292,8 @@ wrong one. × makes the box small; ☰ → **Settings** turns it off.
 It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
 it or restyle its inside (it can still hide or cover the box, which sits in the page; Shiori refuses to act
 while the box is made invisible), and its actions (Pin, Edit, Save ch N, Move) only ever act on the series
-of the tab it is on, checked again in the background.
+of the tab it is on, checked again in the background. **Next: …** is opened by the background too, so the
+page never learns which series you read next.
 
 ## Appearance
 
@@ -295,8 +311,9 @@ servers refuse requests that don't come from their own pages — gets it looked 
 comix's embedded page data, the asura, ezmanga and vortex APIs, valir's page data (the cover next to the
 series' own address), and for every other site the page's link-preview image (`og:image`), else the image
 the page marks as the series' (MangaThemesia's `itemprop="image"`). A series whose address is on this
-machine or your home network is never looked up, and a cover is never fetched from there (also not
-after a redirect). That happens automatically after release checks (a few series
+machine or your home network is never looked up, and a cover is never fetched from there. A site that
+redirects there still gets the browser to send that one request (without your cookies), and Shiori drops
+the answer: extensions can't stop a redirect halfway without one more permission. That happens automatically after release checks (a few series
 per run, a failed site asked again after a week; off when release checks are off), or at once with
 *Find cover* in the series window. *Upload image…* there takes any image file. A new cover syncs like any edit.
 
@@ -320,8 +337,8 @@ Your series store the site and series, not the domain, so a move needs no change
   other domains (at most twice a day per site).
 - **Where it looks.** The site's other known domains, its own page that lists its working domains
   (comix: mycomix.info), its "we moved" page, a redirect to another domain of its name, and `sites.json`
-  in this repository (read at most daily: add a site's new domain there and every Shiori finds it,
-  no new version needed).
+  in this repository (read at most daily: add a site's new domain of its name there, like comix.ws, and
+  every Shiori finds it, no new version needed; a domain under another name needs a new version).
 - **Checking.** Shiori opens up to 3 of your series of that site on each domain. A domain counts only
   when the pages show your series (by name, no bot check): a clone or parked domain doesn't.
 - **Switching.** Then a notice asks: **Switch to comix.st**. The choice syncs (`library.json` → `sites`),
@@ -338,6 +355,15 @@ background fetches it once from the site (no cookies), keeps it in this browser 
 doesn't ask while new-chapter checks are off. A site that gives none (bot check) shows its first letter.
 
 ## Sites
+
+Built-in support (reading and new-chapter checks): **Comix**, **Asura Scans**, **Vortex Scans**,
+**Thunderscans**, **Arena Scans**, **King of Shojo**, **Rolia Scans**, **EZ Manga**, **Valir Scans**,
+**MangaRead**, **MangaNato** (and Natomanga, Mangakakalot, Nelomanga), **Weeb Central** and **MangaDex**.
+On **MangaFire**, Shiori tracks your reading but can't check for new chapters. **Kagane** is recognised,
+but its chapters can't be tracked (its addresses carry no chapter number).
+
+**Most other manga sites work too.** On a page that looks like a manga series or chapter, Shiori shows its box
+and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
 valir): a series shows them as new when they are free to read, and *next* never points at a paywall.
@@ -361,5 +387,7 @@ valir): a series shows them as new when they are free to read, and *next* never 
 | hostnames (generic) | chapter links in the series page | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); never complete (no guessed next); not `my.mangapin.com` |
 
 Release checks run for the folder chosen in ☰ → Sync settings (default: Reading), each series at most
-every 6 h, 1.5 s apart per host. Sites that answer with a bot challenge are reported per series in the
-library ("check failed") instead of being retried in a loop.
+every 6 h, 1.5 s apart per host. A site that answers with a bot challenge or "too many requests" (429),
+or 3 times in a row doesn't answer, cuts its page off or fails with its own error (5xx), is not asked again
+in that run: the series that failed says why ("check failed"), and the site's other series wait for the
+next run. Shiori reads at most 10 MB of a page (a series page is far smaller).

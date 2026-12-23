@@ -20,7 +20,8 @@ function utf8b64(s) {
 
 const encodePath = (p) => p.split('/').map((seg) => encodeURIComponent(seg)).join('/');
 
-const netError = (method, path, err) => new DavError(`${method} ${path}: ${err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timed out' : 'network/TLS error'} (server unreachable, offline, or certificate not trusted)`, 0, 'network');
+// plain words first; the request last, for a bug report
+const netError = (method, path, err) => new DavError(`${err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'The server timed out' : 'The server can’t be reached: offline, a wrong address, or a certificate this browser doesn’t trust'} (${method} ${path || '/'})`, 0, 'network');
 
 export class WebDav {
   /**
@@ -46,12 +47,17 @@ export class WebDav {
 
   url(path) { return this.root + encodePath(path.replace(/^\/+/, '')); }
 
-  async request(method, path, { headers = {}, body, okStatuses } = {}) {
+  async request(method, path, { headers = {}, body, okStatuses, size = 0 } = {}) {
     // one deadline for the whole exchange, body included: a connection that stalls mid-download
-    // must not keep the sync waiting forever
+    // must not keep the sync waiting forever. A big file gets 1 s more per 20 KB, sent or expected back
+    // (`size`): a 2.6 MB library.json still goes through a 0.2 Mbit/s link.
+    // shortcut: so a stall is noticed only at that deadline ("Syncing…" 80 s for a 1 MB library.json, 4.7 min for a new
+    // device's first read, which allows 5 MB; nothing is lost, the sync fails and retries). A deadline for the answer's
+    // headers and then one per piece of its body would notice it in 30 s: worth it once stalls are reported
+    const ms = this.timeoutMs + Math.ceil(Math.max(size, typeof body === 'string' ? new Blob([body]).size : body?.byteLength || 0) / 20);
     let res;
     for (let i = 0; ; i++) {
-      const signal = AbortSignal.timeout(this.timeoutMs);
+      const signal = AbortSignal.timeout(ms);
       try {
         res = await this.fetch(this.url(path), {
           method,
@@ -70,19 +76,24 @@ export class WebDav {
       await new Promise((r) => setTimeout(r, 250 * 2 ** i));
     }
     this.lastDate = res.headers.get('date'); // the server's clock, from any answer (see sync.checkClock)
+    // sent on to another server: the browser leaves the password behind, so its "no" there is no password problem
+    if (res.redirected && new URL(res.url).origin !== new URL(this.root).origin) {
+      throw new DavError(`The server sends Shiori on to ${new URL(res.url).origin}: enter that address in Sync settings (${method} ${path || '/'})`, res.status, 'http');
+    }
     if (res.status === 401 || res.status === 403) {
-      throw new DavError(`${method} ${path}: ${res.status} — check username and app password`, res.status, 'auth');
+      throw new DavError(`The server refused this username and app password: check both (${res.status}, ${method} ${path || '/'})`, res.status, 'auth');
     }
     if (okStatuses && !okStatuses.includes(res.status)) {
       const kind = res.status === 412 ? 'conflict' : 'http';
-      throw new DavError(`${method} ${path}: HTTP ${res.status}`, res.status, kind);
+      const why = { 507: 'Your cloud is full: free some space there (nothing was lost)', 413: 'The server refuses a file this big: raise its upload limit (nginx: client_max_body_size)' }[res.status];
+      throw new DavError(why ? `${why} (HTTP ${res.status}, ${method} ${path || '/'})` : `The server answered HTTP ${res.status} (${method} ${path || '/'})`, res.status, kind);
     }
     return res;
   }
 
   /** @returns {Promise<{text:string, etag:string|null}|null>} null if missing */
-  async getText(path) {
-    const res = await this.request('GET', path, { okStatuses: [200, 404] });
+  async getText(path, { size } = {}) {
+    const res = await this.request('GET', path, { okStatuses: [200, 404], size });
     if (res.status === 404) return null;
     return { text: await res.text().catch((e) => { throw netError('GET', path, e); }), etag: etagOf(res), date: res.headers.get('date') };
   }
@@ -122,12 +133,13 @@ export class WebDav {
   }
 
   /** PROPFIND; returns [{name, href, etag, size, dir}] for the children (Depth 1) or the item (Depth 0). */
-  async propfind(path, depth = 1) {
+  async propfind(path, depth = 1, { size } = {}) {
     const body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>';
     const res = await this.request('PROPFIND', path, {
       headers: { Depth: String(depth), 'Content-Type': 'application/xml; charset=utf-8' },
       body,
       okStatuses: [207, 404],
+      size, // the answer's expected size (a long listing gets more time)
     });
     if (res.status === 404) return null;
     return parseMultistatus(await res.text().catch((e) => { throw netError('PROPFIND', path, e); }), this.url(path));

@@ -22,7 +22,11 @@ node --test test/*.test.mjs
   writes `test/opencloud/env`; or set `SHIORI_DAV_URL`, `SHIORI_DAV_USER`, `SHIORI_DAV_TOKEN`. Skipped otherwise.
   For Nextcloud: `test/nextcloud/start.sh` (needs PHP 8.2+ with SQLite; downloads Nextcloud once, serves it
   on `127.0.0.1:9300`), then `SHIORI_DAV_ENV=test/nextcloud/env node --test test/sync.test.mjs`.
-- **Headless Chromium e2e** needs Playwright (`npm i -D playwright`, dev only). Skipped otherwise.
+- **Headless Chromium e2e** needs Playwright (`npm i -D playwright`, dev only). Skipped otherwise. Its
+  browser reaches no real site: every name but this machine's (and the sync tests' server) resolves to
+  nowhere. It can't see Chrome stop the worker after 30 s without an extension API call either (waiting on a
+  fetch doesn't count): Playwright's DevTools session on the worker turns that stop off. Long network work in
+  the worker runs inside `keepingAlive()` for that reason; check such changes with Chromium launched by hand.
 
 ## Layout
 

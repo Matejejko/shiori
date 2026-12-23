@@ -15,7 +15,7 @@ const toMangaPin = new Function(`${block}; return toMangaPin;`)();
 
 for (const fx of exportFixtures()) {
   test(`[${fx.name}] MangaPin -> Shiori backup -> MangaPin keeps every entry byte for byte and every cover`, () => {
-    const plan = planImport(emptyLibrary(), new Set(), fx.text, 'replace', 1000, 'mangapin');
+    const plan = planImport(emptyLibrary(), new Set(), fx.text, 'replace', Date.now(), 'mangapin');
     const backup = exportBackup(plan.lib, (k) => plan.covers.get(k));
     const out = toMangaPin(backup);
     assert.equal(mangapinContent(out.text), mangapinContent(fx.text));
@@ -25,7 +25,7 @@ for (const fx of exportFixtures()) {
     assert.equal(out.entries, parseExport(fx.text).entries.length);
     // and MangaPin's own shape: version 1, entries, imgs — which Shiori reads back as MangaPin
     assert.deepEqual(Object.keys(JSON.parse(out.text)), ['version', 'entries', 'imgs']);
-    assert.equal(planImport(emptyLibrary(), new Set(), out.text, 'replace', 1000, 'mangapin').lib.entries.size, plan.lib.entries.size);
+    assert.equal(planImport(emptyLibrary(), new Set(), out.text, 'replace', Date.now(), 'mangapin').lib.entries.size, plan.lib.entries.size);
   });
 }
 
@@ -42,7 +42,7 @@ test('the converter carries the same MangaPin tag table as Shiori; tags MangaPin
 
 test('a server snapshot converts too (covers reported missing), other files are refused', () => {
   const fx = exportFixtures()[0];
-  const plan = planImport(emptyLibrary(), new Set(), fx.text, 'replace', 1000, 'mangapin');
+  const plan = planImport(emptyLibrary(), new Set(), fx.text, 'replace', Date.now(), 'mangapin');
   const out = toMangaPin(toDoc(plan.lib));
   assert.equal(out.entries, plan.lib.entries.size);
   assert.equal(out.covers, 0);
@@ -78,4 +78,11 @@ test('an accent Shiori no longer offers (the old Red) shows as Shiori\'s orange 
   assert.equal(accentOf({ accent: '#b91c1c' }), '');
   assert.equal(accentOf({ accent: '#7a1f33' }), '#7a1f33');
   assert.equal(accentOf({}), '');
+});
+
+test('sites.json announces no version newer than this one (set "latest" once its release is on GitHub)', () => {
+  const read = (f) => JSON.parse(readFileSync(join(import.meta.dirname, '..', f), 'utf8'));
+  const { latest } = read('sites.json'), mine = read('manifest.json').version;
+  assert.match(latest, /^\d+(\.\d+){0,3}$/);
+  assert.ok(latest.localeCompare(mine, 'en', { numeric: true }) <= 0, `latest ${latest} is newer than manifest.json's ${mine}`);
 });

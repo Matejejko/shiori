@@ -271,3 +271,36 @@ test('covers for series without one: per-site source, the series\' own image, ht
   const vx = { siteId: 'vortex', slug: 'a-space-marine-got-a-status-window' };
   assert.equal(coverFromResponse(vx, t('vortex-post-api.json'), coverSource(vx)), 'https://storage.vortexscans.org/upload/series/featured/4/0e4535c6-25fa-4b45-8819-a32375461e2f.png');
 });
+
+test('a page of unclosed tags does not stall the worker: cover, icon and locked-chapter lookups stay linear', async () => {
+  const { coverFromResponse } = await import('../src/lib/adapters.js');
+  const { iconLinks } = await import('../src/lib/sitehealth.js');
+  const evil = (tag) => `<${tag} `.repeat(50000); // ~300 KB, no tag ever closed
+  const t = performance.now();
+  assert.equal(coverFromResponse({ siteId: 'nosuchsite' }, evil('meta') + evil('img'), 'https://x.example/'), null);
+  assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, evil('script'), 'https://comix.to/'), null);
+  assert.deepEqual(iconLinks(evil('link'), 'https://x.example/').filter((u) => !u.endsWith('/favicon.ico')), []);
+  getAdapter('thunder').list.parse({ slug: 'x' }, '<li data-num="1"><a '.repeat(15000), { url: 'https://x.example/' }, {}, { extractChapterLinks: () => [] });
+  const ms = performance.now() - t;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+  // and real tags still match
+  assert.equal(coverFromResponse({ siteId: 'nosuchsite' }, '<meta property="og:image" content="/c.webp">', 'https://x.example/s/'), 'https://x.example/c.webp');
+});
+
+test('a page of unclosed tags does not stall the worker: Weeb Central\'s chapter list and Comix\'s poster stay linear too', async () => {
+  const { coverFromResponse } = await import('../src/lib/adapters.js');
+  const wc = getAdapter('weebcentral');
+  const link = (id) => `<a href="/chapters/${id.repeat(26)}">`;
+  const t = performance.now();
+  // 300 KB of "<" between two chapter links took ~48 s; 10,000 unclosed initial-data scripts ~0.7 s per 300 KB
+  const { chapters } = wc.list.parse({ slug: 'x' }, link('A') + '<'.repeat(300000) + link('B') + 'Chapter 2</a>', { url: 'https://weebcentral.com/' }, {}, {});
+  assert.deepEqual(chapters.map((c) => c.chap), [2]);
+  assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, '<script id="initial-data">'.repeat(40000), 'https://comix.ws/'), null);
+  assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, '<script ' + 'id="initial-data"'.repeat(20000), 'https://comix.ws/'), null); // one tag never closed: 9.4 s
+  const ms = performance.now() - t;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+  // and real pages still read
+  assert.deepEqual(wc.list.parse({ slug: 'x' }, `${link('A')}<span class="x">Chapter 7</span></a>`, { url: 'https://weebcentral.com/' }, {}, {}).chapters.map((c) => c.chap), [7]);
+  const data = JSON.stringify({ queries: { '["detail"]': { poster: { large: 'https://static.comix.ws/p.webp' } } } });
+  assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, `<script type="application/json" id="initial-data">${data}</script>`, 'https://comix.ws/'), 'https://static.comix.ws/p.webp');
+});

@@ -14,7 +14,7 @@ body { min-height: 100vh; }
   min-height: 60px; padding: 0 var(--s3); box-shadow: inset 0 -2px 0 transparent;
 }
 .tab:hover { color: var(--ink); filter: none; }
-.tab.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ai); }
+.tab.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ai-text); }
 .tab:focus-visible { outline-offset: -4px; }
 @media (prefers-reduced-motion: no-preference) { .tab { transition: color .16s, box-shadow .16s; } }
 
@@ -67,6 +67,8 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .tile {
   display: flex; flex-direction: column; gap: var(--s2); padding: 0; min-height: 0; text-align: left;
   background: none; border: 0; border-radius: var(--r-cover); color: var(--ink); font-weight: 400; cursor: pointer;
+  /* a big library: tiles off screen are laid out once scrolled to (the clip margin keeps the hover shadow) */
+  content-visibility: auto; contain-intrinsic-size: auto 150px auto 320px; overflow-clip-margin: 24px;
 }
 .tile:hover { filter: none; }
 .tile:focus-visible { outline-offset: 4px; }
@@ -94,11 +96,16 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 
 /* states */
 #grid:empty::before { content: "Loading library…"; grid-column: 1 / -1; padding: var(--s6) 0; text-align: center; color: var(--ink-2); }
-.grid > p.empty {
+.grid > .empty {
   grid-column: 1 / -1; margin: var(--s4) 0; padding: var(--s6) var(--s5); text-align: center; font-size: 16px; color: var(--ink-2);
   border-radius: var(--r-float); background-color: var(--sheet);
   background-image: radial-gradient(var(--line) 1.2px, transparent 1.4px); background-size: 7px 7px;
 }
+.grid > .welcome { justify-self: center; max-width: 640px; background-image: none; border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--s3); text-align: left; font-size: 15px; color: var(--ink); line-height: 1.5; }
+.welcome h2 { margin: 0; font-size: 20px; }
+.welcome p, .welcome ol { margin: 0; }
+.welcome ol { padding-left: 1.3em; display: flex; flex-direction: column; gap: var(--s2); }
+.welcome .muted { color: var(--ink-2); }
 
 /* ---- series dialog: details view, then "Edit details" form ------------------------- */
 dialog#edit {
@@ -259,7 +266,7 @@ body:not(.in-settings) #settingsNav { display: none; }
 .stat-tile { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r-float); padding: var(--s4); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stat-tile .v { font-size: 28px; line-height: 1.1; font-weight: 760; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .stat-tile .l { color: var(--ink-2); font-size: 14px; }
-.stat-tile .sub { color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-tile .sub { color: var(--ink-2); font-size: 12px; }
 .stat-tile.hero { background-color: var(--sheet); background-image: radial-gradient(var(--line) 1.1px, transparent 1.3px); background-size: 7px 7px; }
 .stat-tile.hero .v { font-size: 36px; color: var(--ai-text); }
 .stat-grid.five { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
@@ -275,7 +282,7 @@ body:not(.in-settings) #settingsNav { display: none; }
 .wk-plot { position: relative; height: 140px; display: grid; grid-template-columns: repeat(var(--n, 12), 1fr); gap: 2px; align-items: end; border-bottom: 1px solid var(--line); padding-top: 18px; }
 .wk-max { position: absolute; top: 0; left: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .wk-col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; outline: none; cursor: default; }
-.wk-bar { width: min(24px, 70%); background: var(--ai); border-radius: 4px 4px 0 0; }
+.wk-bar { width: min(24px, 70%); background: var(--ai-text); border-radius: 4px 4px 0 0; }
 .wk-val { font-size: 12px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; margin-bottom: 2px; }
 .wk-axis { display: grid; grid-template-columns: repeat(var(--n, 12), 1fr); gap: 2px; font-size: 11px; }
 .wk-axis span { text-align: center; white-space: nowrap; }
@@ -365,3 +372,4 @@ dialog#syncHelp[open] { display: flex; flex-direction: column; }
 .help-dl { margin: 0 0 var(--s2); }
 .help-dl dt { font-weight: 600; margin-top: var(--s2); }
 .help-dl dd { margin: 0; color: var(--ink-2); }
+.diag { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }

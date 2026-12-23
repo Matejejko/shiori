@@ -19,7 +19,8 @@ const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 /**
  * Why a fetch failed, from the response (or none: not answering).
  * down: no answer (DNS, connection, timeout) · moved: sent to another domain or to a "we moved" page ·
- * blocked: a bot check (works in your browser) · missing: 404/410 · error: the site's own error (5xx).
+ * blocked: a bot check (works in your browser) · busy: too many requests (429) · missing: 404/410 ·
+ * error: the site's own error (5xx).
  */
 export function failKind({ requested, res, text } = {}) {
   if (!res) return 'down';
@@ -31,6 +32,7 @@ export function failKind({ requested, res, text } = {}) {
     if (/(^|\/)(domain[-_]?(move|moved|change)|moved|new[-_]?domains?|domains)(\/|\.|$)/i.test(to.pathname)) return 'moved';
   }
   if (text !== undefined && isBlockedPage(text)) return 'blocked';
+  if (res.status === 429) return 'busy';
   if (res.status === 404 || res.status === 410) return 'missing';
   if (res.status >= 500) return 'error';
   return null; // it answered: anything wrong is the page itself (layout)
@@ -55,7 +57,8 @@ export function hostsIn(siteId, html) {
 export function candidates(siteId, { pages = [], listed = [] } = {}) {
   const a = getAdapter(siteId);
   if (!a) return [];
-  const all = [...(a.mirrors || []), ...pages.flatMap((p) => hostsIn(siteId, p)), ...listed];
+  // sites.json too: only domains of the site's name (a Switch takes no other), or its series would be shown to them
+  const all = [...(a.mirrors || []), ...pages.flatMap((p) => hostsIn(siteId, p)), ...listed.filter((h) => isFamily(siteId, String(h).toLowerCase()))];
   const out = [];
   for (const h of all.map((x) => String(x).toLowerCase())) {
     if (bare(h) === bare(a.host) || out.some((o) => bare(o) === bare(h))) continue;
@@ -72,10 +75,13 @@ export function onHost(url, host) {
 /** Does this page show that series? It answered, is no bot check, and names it. */
 export function showsSeries(text, entry) {
   if (typeof text !== 'string' || isBlockedPage(text)) return false;
-  const t = text.toLowerCase();
-  const name = String(entry.name || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 24);
+  const t = plain(text);
+  const name = plain(String(entry.name || '')).replace(/\s+/g, ' ').trim().slice(0, 24);
   return name.length >= 3 && t.includes(name);
 }
+// a page writes "Hell's" as Hell&#x27;s in its HTML and Hell\u0026#039;s in its data (Next.js, React): both read as "hell's"
+const plain = (s) => s.toLowerCase().replace(/\\u0026/g, '&').replace(/\\u0027/g, "'").replace(/\\"/g, '"')
+  .replace(/&(?:#0*39|#x0*27|apos);/g, "'").replace(/&(?:#0*34|#x0*22|quot);/g, '"').replace(/&(?:#0*38|#x0*26|amp);/g, '&');
 
 /** Verified: at least two of the series checked (or the only one) showed on it. */
 export const verified = (checked, of) => of > 0 && checked >= Math.min(2, of);
@@ -134,7 +140,7 @@ export async function findDomains(siteId, { entries, pages = [], listed = [], fe
  */
 export function iconLinks(html, base) {
   const found = [];
-  for (const tag of String(html || '').match(/<link\b[^>]*>/gi) || []) {
+  for (const tag of String(html || '').match(/<link\b[^<>]*>/gi) || []) {
     const attr = (n) => (tag.match(new RegExp(`\\b${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')) || []).slice(1).find((v) => v !== undefined);
     const rel = (attr('rel') || '').toLowerCase();
     if (!/\bicon\b|apple-touch-icon/.test(rel)) continue;

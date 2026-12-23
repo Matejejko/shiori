@@ -8,7 +8,7 @@ import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
 import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
-import { locate } from '../src/lib/tracker.js';
+import { locate, seriesOf } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
 import { fakeDav } from './fakedav.mjs';
@@ -65,7 +65,8 @@ test('replace after pulling the server deletes series that only another device h
 test('replace with a reordered export (and fewer covers) survives sync byte-identically', async () => {
   const dav = server();
   const a = new Store(new MemoryArea()), b = new Store(new MemoryArea());
-  await importInto(a, fixture, 'replace', 1000);
+  const t0 = Date.now(); // (an import caps the file's times at its own: they are the past here)
+  await importInto(a, fixture, 'replace', t0);
   await syncOnce({ store: a, dav: dav() });
   // newer export: reversed order, one orphan cover added
   const d = JSON.parse(fixture);
@@ -75,7 +76,7 @@ test('replace with a reordered export (and fewer covers) survives sync byte-iden
   const orphan = Object.keys(d.imgs)[0];
   d.imgs = imgs;
   const text = JSON.stringify(d);
-  await importInto(a, text, 'replace', 2000);
+  await importInto(a, text, 'replace', t0 + 1000);
   assert.equal(await storeContent(a), mangapinContent(text));
   await syncOnce({ store: a, dav: dav() });
   await syncOnce({ store: b, dav: dav() });
@@ -344,7 +345,7 @@ test('a bare server address finds the WebDAV folder; a non-WebDAV address explai
   assert.equal(await findDavRoot({ url: s.root, ...o }), s.root);
   const f405 = async () => new Response('', { status: 405 });
   await assert.rejects(findDavRoot({ url: 'https://x.test/', user: 'u', token: 't', fetch: f405 }), /not a WebDAV folder.*WebDAV address from your cloud/);
-  await assert.rejects(findDavRoot({ url: 'https://dav.test/', user: s.user, token: 'wrong', fetch: s.fetch }), /check username and app password/);
+  await assert.rejects(findDavRoot({ url: 'https://dav.test/', user: s.user, token: 'wrong', fetch: s.fetch }), /refused this username and app password/);
 });
 
 test('reading a series unpinned on one device: pinning it on the other starts at that chapter', async () => {
@@ -557,6 +558,7 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.equal(failKind({ requested: series, res: res('https://elsewhere.example/', 200, true), text: '' }), 'moved');
   assert.equal(failKind({ requested: series, res: res(series, 403), text: '<title>Just a moment...</title>' }), 'blocked');
   assert.equal(failKind({ requested: series, res: res(series, 404), text: '' }), 'missing');
+  assert.equal(failKind({ requested: series, res: res(series, 429), text: '' }), 'busy'); // too many requests: stop asking it this run
   assert.equal(failKind({ requested: series, res: res(series, 200), text: '<html>' }), null);
   // a redirect within the site to the series' current address is no move
   assert.equal(failKind({ requested: 'https://x.example/comics/a-domain-story/', res: res('https://x.example/comics/0123456789-a-domain-story/', 200, true), text: '' }), null);
@@ -565,7 +567,8 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.deepEqual(hostsIn('comix', move).sort(), ['comix.li', 'comix.st', 'comix.ws']);
   assert.equal(isFamily('comix', 'discord.gg'), false);
   assert.equal(isFamily('comix', 'comix.lan'), false); // never the home network
-  const found = candidates('comix', { pages: [move], listed: ['comix.st', 'bad host', '192.168.0.1'] });
+  const found = candidates('comix', { pages: [move], listed: ['comix.st', 'bad host', '192.168.0.1', 'tracker.example'] });
+  assert.ok(!found.includes('tracker.example')); // sites.json: only domains of the site's name
   assert.ok(!found.includes('comix.ws') && found.includes('comix.st') && found.includes('comix.li')); // not the one in use, no junk
   // verified on a domain: its page names the series (2 of 3, or the only one)
   const e = { name: 'An Extra Stole the Male Leads' };
@@ -894,7 +897,7 @@ test('tracking: a chapter far past what is known is held (a page script can set 
   assert.equal(farRead(lib, 'https://arenascan.com/other-series-chapter-500/'), null); // not pinned
 });
 
-test('sync notices: a deleted series that came back, progress older than the pin; not normal reading', async () => {
+test('notices: a deleted series that came back, progress older than the pin (asked for by an import); not normal reading', async () => {
   const { surprises } = await import('../src/lib/library.js');
   const mk = (id, extra) => ({ siteId: 'arena', slug: 's' + id, name: 'N' + id, cLang: 'en', folder: 1, tags: [], ts: 100, createTs: 100, id, ...extra });
   const before = emptyLibrary();
@@ -906,11 +909,12 @@ test('sync notices: a deleted series that came back, progress older than the pin
   after.entries.set('Bbbbbbbbb2', mk('Bbbbbbbbb2', { createTs: 500, ts: 500, progress: { chap: 50, ts: 120 } })); // from a leftover copy
   after.entries.set('Ccccccccc3', mk('Ccccccccc3', {}));
   after.tombs.delete('Ccccccccc3');
-  assert.deepEqual(surprises(before, after), [
+  assert.deepEqual(surprises(before, after, { progress: true }), [
     { kind: 'progress', id: 'Bbbbbbbbb2', name: 'NBbbbbbbbb2', from: null, to: 50 },
     { kind: 'restored', id: 'Ccccccccc3', name: 'NCcccccccc3' },
   ]);
-  assert.deepEqual(surprises(before, after, { restored: false }).map((n) => n.kind), ['progress']);
+  assert.deepEqual(surprises(before, after, { restored: false, progress: true }).map((n) => n.kind), ['progress']);
+  assert.deepEqual(surprises(before, after).map((n) => n.kind), ['restored']); // what a sync asks for
 });
 
 test('sync notices come from the merge itself: your own restore while a sync runs is not one, the other PC\'s is', async () => {
@@ -939,6 +943,31 @@ test('sync notices come from the merge itself: your own restore while a sync run
   assert.deepEqual(await run(pc), []); // pushed now (a change during a sync goes out with the next one)
   // the other PC did not restore it: there it is a surprise
   assert.deepEqual((await run(other)).map((n) => [n.kind, n.id]), [['restored', id]]);
+});
+
+test('two PCs that pinned one series before they synced: the other PC\'s reading is no "older progress" notice', async () => {
+  const { surprises } = await import('../src/lib/library.js');
+  let clock = Date.UTC(2026, 11, 1, 12);
+  const now = () => clock;
+  const s = fakeDav({ clock: now });
+  const dev = () => ({ store: new Store(new MemoryArea()), dav: new WebDav({ url: s.root, user: s.user, token: s.token, fetch: s.fetch }) });
+  const A = dev(), B = dev(), found = [];
+  // the background's onMerge, as it is wired for a sync
+  const sync = (d) => syncOnce({ store: d.store, dav: d.dav, now, onMerge: (l, m) => found.push(...surprises(l, m)) });
+  const pin = (d, id, chap) => d.store.withLock(async () => {
+    const lib = await d.store.loadLibrary();
+    addEntry(lib, { siteId: 'arena', slug: 'some-series', name: 'Some Series', progress: chap == null ? undefined : { chap, ts: clock }, cLang: 'en', folder: 1, tags: [], ts: clock, createTs: clock, id }, clock);
+    await d.store.saveLibrary(lib);
+  });
+  await pin(A, 'AAAAAAAAAA', null);
+  clock += 60e3;
+  await A.store.withLock(async () => { const lib = await A.store.loadLibrary(); setProgress(lib, 'AAAAAAAAAA', 10, { now: clock }); await A.store.saveLibrary(lib); });
+  await sync(A);
+  clock += 60e3;
+  await pin(B, 'BBBBBBBBBB', 3); // not synced since: it pins the series again, on chapter 3's page
+  await sync(B);
+  assert.deepEqual([...(await B.store.loadLibrary()).entries.values()].map((e) => [e.id, e.progress?.chap]), [['AAAAAAAAAA', 10]]);
+  assert.deepEqual(found, []); // was: "Older progress came back … (was ch 3)", whose fix set both PCs back to 3
 });
 
 test('caught up: the next series is the first of the Unread list (same folder, newest release), not this one', async () => {
@@ -1092,4 +1121,196 @@ test('moving folders sets Started (leaving Planned) and Finished (entering Compl
   const out = editEntry(lib, 'Aaaaaaaaa1', folderDates(lib.entries.get('Aaaaaaaaa1'), { folder: 4 }, now), now);
   assert.deepEqual(Object.keys(out), ['siteId', 'slug', 'name', 'folder', 'startTs', 'endTs', 'ts', 'createTs', 'id']); // MangaPin's field order
   assert.deepEqual([out.startTs, out.endTs, lib.meta.get('Aaaaaaaaa1').f.startTs, lib.meta.get('Aaaaaaaaa1').f.endTs], [now, now, now, now]);
+});
+
+test('the box finds a series\' chapter links fast in a big library, with the same answers', async () => {
+  const { seriesChapters } = await import('../src/lib/tracker.js');
+  const entries = new Map();
+  const add = (e) => entries.set(e.id, e);
+  for (let i = 0; i < 1500; i++) add({ id: 't' + i, siteId: 'thunder', slug: `series-${i}` });
+  for (let i = 0; i < 1500; i++) add({ id: 'g' + i, siteId: 'manga.example.org', slug: `/read/series-${i}`, url: `https://manga.example.org/read/series-${i}` });
+  add({ id: 'long', siteId: 'manga.example.org', slug: '/read/series-7-ragnarok', url: 'https://manga.example.org/read/series-7-ragnarok' });
+  const lib = { entries };
+  const own = Array.from({ length: 500 }, (_, i) => `https://en-thunderscans.com/series-1499-chapter-${i + 1}/`);
+  const others = Array.from({ length: 1500 }, (_, i) => `https://en-thunderscans.com/unpinned-${i}-chapter-${i % 40}/`);
+  const t = performance.now();
+  const found = seriesChapters(lib, 'https://en-thunderscans.com/series-1499-chapter-3/', [...others, ...own]);
+  assert.ok(performance.now() - t < 1500, `took ${Math.round(performance.now() - t)} ms`); // each link scanned every series of the site: 5 s and more
+  assert.equal(found.length, 500);
+  assert.deepEqual(found[0], { chap: 1, url: own[0] });
+  // a link another series claims stays out: a longer path on the same site, and a second copy pinned first
+  const g = ['https://manga.example.org/read/series-7/chapter-2', 'https://manga.example.org/read/series-7-ragnarok/chapter-60'];
+  assert.deepEqual(seriesChapters(lib, 'https://manga.example.org/read/series-7/chapter-1', g).map((c) => c.chap), [2]);
+  const dup = { entries: new Map([['a', { id: 'a', siteId: 'thunder', slug: 'kaiju' }], ['b', { id: 'b', siteId: 'thunder', slug: 'kaiju' }]]) };
+  assert.equal(seriesChapters(dup, 'https://en-thunderscans.com/kaiju-chapter-1/', ['https://en-thunderscans.com/kaiju-chapter-2/']).length, 1);
+});
+
+test('a restore beats a delete stamped while the clock ran a day ahead', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const { mergeLibraries } = await import('../src/lib/merge.js');
+  const now = Date.UTC(2026, 11, 21, 12);
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  const backup = exportBackup(lib, () => undefined, now - 8e6);
+  const ahead = emptyLibrary(); // the device that deleted it, its clock a day ahead (sync refused it until fixed)
+  addEntry(ahead, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  deleteEntry(ahead, 'Xxxxxxxxx1', now + 86400e3);
+  const pulled = mergeLibraries(ahead, lib); // this device got the delete
+  assert.equal(pulled.entries.has('Xxxxxxxxx1'), false);
+  const plan = planImport(pulled, new Set(), backup, 'replace', now);
+  assert.equal(plan.summary.restored.length, 1);
+  assert.ok(mergeLibraries(ahead, plan.lib).entries.has('Xxxxxxxxx1'), 'still restored after the next sync');
+});
+
+test('a MangaPin entry Shiori can\'t read is left out, and the dry run says so', () => {
+  const mk = (id, extra = {}) => ({ id, siteId: 'arena', slug: `s-${id}`, name: `N ${id}`, ts: 1000, folder: 1, tags: [], ...extra });
+  const text = JSON.stringify({ version: 1, imgs: {}, entries: [mk('Aaaaaaaaa1'), mk('Aaaaaaaaa2', { name: null }), mk('Aaaaaaaaa3', { siteId: null }), mk('Aaaaaaaaa4')] });
+  const { summary } = planImport(emptyLibrary(), new Set(), text, 'merge', 2000, 'mangapin');
+  assert.equal(summary.fileEntries, 2);
+  assert.equal(summary.dropped, 2);
+  assert.equal(summary.problems.filter((p) => /left out/.test(p)).length, 2);
+});
+
+test('a shared backup can\'t move a site to a look-alike domain, nor date its choices in the far future', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const now = Date.UTC(2026, 11, 21, 12);
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  lib.sites = { comix: { host: 'comix.evil', ts: 9e15 }, thunder: { host: 'en-thunderscans.com', ts: now - 5 } };
+  lib.seen = { 'asura|other': { chap: 3, ts: 9e15 } };
+  lib.labels = { folder: { 1: { name: 'Hacked', ts: 9e15 } } };
+  const backup = exportBackup(lib, () => undefined, now);
+  for (const mode of ['merge', 'replace']) {
+    const got = planImport(emptyLibrary(), new Set(), backup, mode, now).lib;
+    assert.equal(got.sites.comix, undefined, mode);
+    assert.deepEqual(got.sites.thunder, { host: 'en-thunderscans.com', ts: now - 5 }, mode); // its own domain stays
+    assert.equal(got.seen['asura|other'].ts, now, mode);
+    assert.equal(got.labels.folder[1].ts, now, mode);
+  }
+  // a MangaNato domain (all of them start with www.) is one of its own
+  const nato = emptyLibrary();
+  nato.sites = { manganato: { host: 'www.natomanga.com', ts: now - 5 } };
+  for (const mode of ['merge', 'replace']) {
+    assert.deepEqual(planImport(emptyLibrary(), new Set(), exportBackup(nato, () => undefined, now), mode, now).lib.sites.manganato, { host: 'www.natomanga.com', ts: now - 5 }, mode);
+  }
+});
+
+test('a shared backup can\'t fix a series\' progress or folder for good: what you do after the import wins', async () => {
+  const { exportBackup, mergeLibraries } = { ...(await import('../src/lib/library.js')), ...(await import('../src/lib/merge.js')) };
+  const now = Date.UTC(2026, 11, 21, 12), future = 9e15;
+  const mine = emptyLibrary();
+  addEntry(mine, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
+  setProgress(mine, 'Xxxxxxxxx1', 50, { manual: true, now: now - 9e6 });
+  const theirs = emptyLibrary(); // the same series under a smaller id: it folds into yours
+  addEntry(theirs, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 3, tags: [], id: 'AAAAAAAAAA' }, now - 9e6);
+  theirs.entries.set('AAAAAAAAAA', { ...theirs.entries.get('AAAAAAAAAA'), progress: { chap: 3, ts: future } });
+  theirs.meta.set('AAAAAAAAAA', { r: future, pm: future, f: { folder: future }, pf: [{ chap: 2, ts: future }] });
+  theirs.tombs.set('Ggggggggg1', future);
+  const backup = exportBackup(theirs, () => undefined, now);
+  for (const mode of ['merge', 'replace']) {
+    const lib = planImport(mine, new Set(), backup, mode, now).lib;
+    const [id] = lib.entries.keys();
+    // after the import: you read on, correct the chapter and move the series back
+    const later = { now: now + 1000 };
+    setProgress(lib, id, 60, { manual: true, ...later });
+    editEntry(lib, id, { folder: 1 }, later.now);
+    // a sync with a device that still has the imported copy: yours stays
+    const synced = mergeLibraries(lib, planImport(emptyLibrary(), new Set(), backup, 'replace', now).lib);
+    const e = synced.entries.get(id);
+    assert.deepEqual([e.progress.chap, e.folder], [60, 1], mode);
+    assert.ok(!(synced.tombs.get('Ggggggggg1') > now), mode);
+  }
+});
+
+test('a cover that is not one (a key like "constructor", bad base64) shows no image instead of breaking the page', async () => {
+  const { coverUrl } = await import('../src/ui/dom.js');
+  assert.equal(coverUrl('constructor', ({}).constructor), null);
+  assert.equal(coverUrl('local:1:x.webp', '%%% not base64'), null);
+  assert.match(coverUrl('local:3:y.webp', btoa('abc')), /^blob:/);
+});
+
+test('a request the background could not finish (the browser stopped it) says to try again, not the browser\'s internals', async () => {
+  globalThis.chrome = { runtime: { sendMessage: async () => { throw new Error('A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'); } } };
+  try {
+    const { send } = await import('../src/ui/dom.js?interrupted'); // (its own copy: dom.js reads the browser API when it loads)
+    await assert.rejects(send('checkReleases'), /^Error: Interrupted: try again\.$/);
+  } finally { delete globalThis.chrome; }
+});
+
+test('a page that sets a huge address of its own (replaceState) can\'t freeze the background', () => {
+  // the chapter-tail pattern takes the square of the length: 128 KB of "-ch1" took ~3 s here, 2 MB ~11 min
+  const huge = 'https://evil.example/' + '-ch1'.repeat(32000) + '/x';
+  const t0 = performance.now();
+  assert.equal(seriesOf(huge), null);
+  assert.ok(performance.now() - t0 < 500, `took ${Math.round(performance.now() - t0)} ms`);
+  // a long real address (a title in Japanese, percent-encoded) is still a series and its chapter
+  const s = seriesOf(`https://example.com/manga/${encodeURIComponent('進撃の巨人'.repeat(25))}/chapter-12/`);
+  assert.equal(s.chap, 12);
+  assert.ok(s.slug.startsWith('/manga/%E9%80%B2'));
+  // on a site whose chapter addresses need the series to parse (Arena), each pinned series parsed it again
+  const lib = emptyLibrary();
+  for (let i = 0; i < 200; i++) addEntry(lib, { siteId: 'arena', slug: `some-series-title-${i}`, name: 'x', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: `Arena${String(i).padStart(5, '0')}` }, 1);
+  const t1 = performance.now();
+  assert.deepEqual(locate(lib, 'https://arenascan.com/' + '-ch1'.repeat(256000)), { entry: null, match: null });
+  assert.ok(performance.now() - t1 < 500, `took ${Math.round(performance.now() - t1)} ms`); // was ~1.5 s per address
+  assert.equal(locate(lib, 'https://arenascan.com/some-series-title-7-12/').entry.id, 'Arena00007');
+});
+
+test('the reading box names only generic fonts: a page\'s own fonts apply in it, and would learn the names it draws', () => {
+  // a page that defines "Segoe UI" (or any named family) per character sees which characters the box draws
+  const src = readFileSync(new URL('../src/lib/page-indicator.js', import.meta.url), 'utf8');
+  const GENERIC = new Set(['system-ui', 'sans-serif', 'serif', 'monospace', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math']);
+  const decls = [...src.matchAll(/font(?:-family)?\s*:\s*([^;}]+)/g)].map((m) => m[1].trim()).filter((v) => v !== 'inherit');
+  assert.ok(decls.length >= 1);
+  for (const v of decls) {
+    const families = v.replace(/^.*?\d+(?:\.\d+)?px(?:\/[\d.]+)?\s+/, '').split(',').map((f) => f.trim());
+    for (const f of families) assert.ok(GENERIC.has(f), `the box names the font ${f}`);
+  }
+});
+
+test('the home-network names routers and hosts files use are local too (a crafted import can\'t send checks to them)', async () => {
+  const { privateUrl } = await import('../src/lib/cover.js');
+  const { canCheck } = await import('../src/lib/releases.js');
+  for (const h of ['localhost.localdomain', 'localhost4.localdomain4', 'pc.localdomain', 'router.home', 'bthub.home', 'speedport.ip',
+    'wiki.intranet', 'files.corp', 'nas.private', 'myfritz.box', 'nas.fritz.box', 'fritz.box']) {
+    assert.equal(privateUrl(`http://${h}:8080/manga/x/`), true, h);
+    assert.equal(canCheck({ siteId: h, slug: '/manga/x', url: `http://${h}:8080/manga/x/`, folder: 1 }), false, h);
+  }
+  // .box, .homes and .co are public: sites there are still checked
+  for (const h of ['manga.box', 'reader.homes', 'scans.co']) assert.equal(privateUrl(`https://${h}/x`), false, h);
+});
+
+test('a reader that puts its page in the address (MangaDex /chapter/<id>/N, a #page) reads one chapter: its 5 s don\'t start again', async () => {
+  const { readingKey } = await import('../src/lib/tracker.js');
+  const dex = 'https://mangadex.org/chapter/9f8e7d6c-0000-4000-8000-00000000000b';
+  assert.equal(readingKey(`${dex}/1`), readingKey(`${dex}/7`));
+  assert.equal(readingKey(`${dex}/1`), readingKey(dex));
+  assert.notEqual(readingKey(`${dex}/1`), readingKey('https://mangadex.org/chapter/9f8e7d6c-0000-4000-8000-00000000000c/1'));
+  const asura = 'https://asurascans.com/comics/e2e-flip-1234abcd/chapter/6';
+  assert.equal(readingKey(asura), readingKey(`${asura}#page-3`));
+  assert.notEqual(readingKey(asura), readingKey('https://asurascans.com/comics/e2e-flip-1234abcd/chapter/7'));
+  assert.notEqual(readingKey(asura), readingKey('https://asurascans.com/comics/other-1234abcd/chapter/6'));
+  assert.notEqual(readingKey('https://arenascan.com/a-series-chapter-13/'), readingKey('https://arenascan.com/a-series-chapter-14/'));
+  // a site Shiori doesn't know: only the #hash is left out
+  assert.equal(readingKey('https://x.example/read/x/chapter-5#p2'), readingKey('https://x.example/read/x/chapter-5'));
+  assert.notEqual(readingKey('https://x.example/read/x/chapter-5?page=2'), readingKey('https://x.example/read/x/chapter-5'));
+});
+
+test('a site Shiori doesn\'t know: the chapter number is the chapter part\'s, not that of a series named "ch-3-boys"', () => {
+  const at = (p) => { const s = seriesOf(`https://x.example${p}`); return [s.slug, s.chap]; };
+  assert.deepEqual(at('/manga/ch-3-boys/chapter-5/'), ['/manga/ch-3-boys', 5]); // was chapter 3
+  assert.deepEqual(at('/manga/episode-0-reboot/chapter-7/'), ['/manga/episode-0-reboot', 7]); // was 0
+  assert.deepEqual(at('/manga/re-life-chapter-2-volume/chapter-41/'), ['/manga/re-life-chapter-2-volume', 41]); // was 2
+  assert.deepEqual(at('/manga/solo-leveling/chapter-13/'), ['/manga/solo-leveling', 13]);
+  assert.deepEqual(at('/manga/x/chapter-5/page-2'), ['/manga/x/chapter-5/page-2', 5]); // no chapter part at the end: as before
+});
+
+test('a moved site\'s page writes a name with an apostrophe or "&" as React does: it still shows that series', async () => {
+  const { showsSeries } = await import('../src/lib/sitehealth.js');
+  // Hell's as Hell&#x27;s in the HTML, & as \u0026amp; in the page's data (the saved Comix page escapes them so)
+  const page = '<h1>Hell&#x27;s Paradise</h1><script>self.__next_f.push([1,"{\\"name\\":\\"Dungeons \\u0026amp; Artifacts\\"}"])</script>';
+  assert.equal(showsSeries(page, { name: "Hell's Paradise" }), true);
+  assert.equal(showsSeries(page, { name: 'Dungeons & Artifacts' }), true);
+  assert.equal(showsSeries(page, { name: 'Other Series' }), false);
+  assert.match(readFileSync(new URL('./fixtures/sites/comix-series.html', import.meta.url), 'utf8'), /\\u0026#039;/);
 });
