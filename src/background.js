@@ -1188,7 +1188,7 @@ const handlers = {
   async purgeTrash({ id } = {}) {
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      purgeTrash(lib, id ? [id] : undefined);
+      purgeTrash(lib, id == null ? undefined : [String(id)]); // no id: all of it (an id can be "", from an import)
       await store.saveLibrary(lib);
       return {};
     });
