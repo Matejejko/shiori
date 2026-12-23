@@ -283,7 +283,10 @@ export function mergeSites(a, b) {
 /**
  * The trash ({ oldId: {at, e} }): series you deleted, as they were, for 30 days after `at`; a series you
  * restored or deleted for good becomes {at, gone}, so a device that has not heard of that yet can't bring
- * it back. Per id: gone wins, else the later delete. Every device drops what is 30 days old by its own clock.
+ * it back. Per id the latest event wins: a delete at `at`, a restore or a delete for good at `gone` (a tie:
+ * gone), so a series deleted again after a replace import brought its id back stays in the trash. A marker is
+ * written at its event's time (at = gone), so the winner is also the last to expire. Every device drops what
+ * is 30 days old by its own clock.
  */
 export const TRASH_MS = 30 * 86400e3;
 export function mergeTrash(a, b, now = Date.now()) {
@@ -296,9 +299,7 @@ export function mergeTrash(a, b, now = Date.now()) {
       if (gone === null && !(usableEntry(v.e) && v.e.id === id)) continue; // crafted: neither a series nor a marker
       const item = gone === null ? { at: v.at, e: v.e } : { at: v.at, gone };
       const o = out.get(id);
-      if (!o) { out.set(id, item); continue; }
-      if (o.gone !== undefined || item.gone !== undefined) out.set(id, { at: Math.max(o.at, item.at), gone: Math.max(o.gone ?? NEG, item.gone ?? NEG) });
-      else if ((cmp(item.at, o.at) || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
+      if (!o || (cmp(item.gone ?? item.at, o.gone ?? o.at) || cmp(item.gone !== undefined, o.gone !== undefined) || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
     }
   }
   return Object.fromEntries([...out].sort((x, y) => cmp(x[0], y[0])));

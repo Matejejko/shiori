@@ -339,14 +339,17 @@ export function restoreEntry(lib, id, now = Date.now()) {
   const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
   const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
   addEntry(lib, e, now);
-  lib.trash = { ...lib.trash, [id]: { at: t.at, gone: now } };
+  const at = Math.max(now, t.at); // (see purgeTrash)
+  lib.trash = { ...lib.trash, [id]: { at, gone: at } };
   return fresh;
 }
 
 /** Delete series from the trash for good (all of it without ids): on every synced device. */
 export function purgeTrash(lib, ids, now = Date.now()) {
   const trash = mergeTrash(lib.trash, {}, now);
-  for (const id of ids ?? Object.keys(trash)) if (trash[id]?.e) trash[id] = { at: trash[id].at, gone: now };
+  // stamped now, and never before the delete (a computer whose clock is behind): it beats every copy of the
+  // series it was made from, and outlives them
+  for (const id of ids ?? Object.keys(trash)) if (trash[id]?.e) { const at = Math.max(now, trash[id].at); trash[id] = { at, gone: at }; }
   lib.trash = trash;
 }
 

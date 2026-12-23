@@ -38,13 +38,13 @@ test('delete → trash → restore: everything comes back under a new id; refuse
   const fresh = restoreEntry(r, x.id, NOW);
   assert.deepEqual({ ...r.entries.get(fresh), id: x.id, ts: x.ts }, x);
   assert.ok(r.entries.get(fresh).ts >= NOW, 'a change of now: it syncs');
-  assert.deepEqual(r.trash[x.id], { at: NOW - 100, gone: NOW });
+  assert.deepEqual(r.trash[x.id], { at: NOW, gone: NOW });
   assert.throws(() => restoreEntry(r, x.id, NOW), /no longer in the trash/);
   const again = clone(l);
   addEntry(again, entry('ZZZZZZZZZ1', 'kept', { name: 'Pinned again' }), NOW);
   assert.throws(() => restoreEntry(again, x.id, NOW), /“Pinned again” is already in your library/);
   purgeTrash(again, [x.id], NOW);
-  assert.deepEqual(again.trash[x.id], { at: NOW - 100, gone: NOW });
+  assert.deepEqual(again.trash[x.id], { at: NOW, gone: NOW });
 });
 
 test('two computers: a restore on one takes it out of the other\'s trash; a delete there does not bring the old copy back', () => {
@@ -67,6 +67,53 @@ test('two computers: a restore on one takes it out of the other\'s trash; a dele
   editEntry(Bedit, x.id, { name: 'renamed on B' }, NOW - 900);
   const M = mergeLibraries(Bedit, A);
   assert.deepEqual([M.entries.has(x.id), M.trash[x.id].e.name], [false, x.name]);
+});
+
+test('deleted again after a replace import brought its id back: the new trash item survives the sync', () => {
+  const x = entry('XXXXXXXXX1', 'kept');
+  const A = lib(x);
+  trashEntry(A, x.id, NOW - 864e5);
+  const back = lib(x);
+  back.meta.set(x.id, { ...back.meta.get(x.id), rs: NOW - 4e7 });
+  const imported = mergeLibraries(A, back); // what the other computer has: live again, its trash item a marker
+  const again = clone(imported);
+  trashEntry(again, x.id, NOW);
+  const m = mergeLibraries(imported, again);
+  assert.deepEqual([m.entries.has(x.id), m.trash[x.id].e?.name], [false, x.name]);
+  assert.equal(libraryFingerprint(m), libraryFingerprint(mergeLibraries(again, imported)));
+  assert.deepEqual(mergeTrash({ [x.id]: { at: 5, gone: 5 } }, { [x.id]: { at: 5, e: x } }, 10)[x.id], { at: 5, gone: 5 }, 'a tie: the marker');
+});
+
+test('Delete now and Restore beat the delete they undo, also on a computer whose clock is behind, and outlive its copies', () => {
+  const x = entry('XXXXXXXXX1', 'kept');
+  const ahead = lib(x);
+  trashEntry(ahead, x.id, NOW); // deleted on a computer 10 minutes ahead
+  const purged = clone(ahead), restored = clone(ahead);
+  purgeTrash(purged, [x.id], NOW - 6e5);
+  restoreEntry(restored, x.id, NOW - 6e5);
+  assert.deepEqual([mergeLibraries(ahead, purged).trash[x.id].e, mergeLibraries(restored, ahead).trash[x.id].e], [undefined, undefined]);
+  // deleted on day 0 here, on day 5 on a computer that was offline; Delete now on day 6: still out of the trash on day 31
+  const day = 864e5, t0 = NOW - 31 * day;
+  const A = lib(x), B = lib(x);
+  trashEntry(A, x.id, t0);
+  trashEntry(B, x.id, t0 + 5 * day);
+  purgeTrash(A, [x.id], t0 + 6 * day);
+  assert.equal(mergeTrash(A.trash, B.trash, NOW)[x.id]?.e, undefined);
+});
+
+test('mergeTrash: the same result whatever the order of merges (random items, ties included)', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const ids = ['AAAAAAAAA1', 'AAAAAAAAA2'], times = [NOW - 3000, NOW - 2000, NOW - 1000];
+  const item = (id) => { const at = pick(times); return rnd() < 0.4 ? { at, gone: pick(times) } : { at, e: entry(id, pick(['a', 'b'])) }; };
+  const side = () => Object.fromEntries(ids.filter(() => rnd() < 0.7).map((id) => [id, item(id)]));
+  for (let i = 0; i < 3000; i++) {
+    const a = side(), b = side(), c = side(), ab = mergeTrash(a, b, NOW);
+    assert.deepEqual(ab, mergeTrash(b, a, NOW));
+    assert.deepEqual(mergeTrash(ab, c, NOW), mergeTrash(a, mergeTrash(b, c, NOW), NOW));
+    assert.deepEqual(mergeTrash(ab, ab, NOW), mergeTrash(ab, {}, NOW));
+  }
 });
 
 test('a series in the trash that is live again (a replace import restored its id) leaves the trash', () => {
