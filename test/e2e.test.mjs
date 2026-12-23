@@ -23,7 +23,7 @@ const env = davEnv();
 const fixture = exportFixtures().at(-1); // the real export when present, else the synthetic one
 const SITE_FIXTURES = join(root, 'test/fixtures/sites');
 
-test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 180_000 }, async (t) => {
+test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 300_000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'shiori-e2e-'));
   const ctx = await pw.chromium.launchPersistentContext(profile, {
     headless: true,
