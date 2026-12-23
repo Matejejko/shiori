@@ -172,14 +172,14 @@ export function planCsv(local, input, now = Date.now()) {
       continue;
     }
     const status = cell('folder');
-    let folder = folders.get(norm(status)) ?? STATUS[norm(status)];
+    let folder = folders.get(norm(status)) ?? (Object.hasOwn(STATUS, norm(status)) ? STATUS[norm(status)] : undefined); // ("constructor" is no status)
     if (folder === undefined) { if (status) warn(`Row ${line}: no folder "${status.slice(0, 40)}": put in Reading`); folder = 1; }
     const score = number('score', 'Score');
     const fields = {
       siteId: s.siteId, slug: s.slug, url: keepUrl(s.siteId, s.slug, matchUrl(u), u),
       name: cell('name').replace(/\s+/g, ' ').slice(0, 300) || nameFromSlug(s.slug),
       progress: chap !== undefined ? { chap, ts: time('readTs', 'Last read') ?? now } : undefined,
-      cLang: 'en', folder, tags: normalizeTags(cell('tags').split(/[,;|]/)), score,
+      cLang: 'en', folder, tags: normalizeTags(cell('tags').split(/[,;|]/)).slice(0, 80) /* as Pin: a cell can't flood your tags */, score,
       startTs: time('startTs', 'Started'), endTs: time('endTs', 'Finished'), ts: now, createTs: time('createTs', 'Added') ?? now,
       id: idFor(key, taken),
     };
