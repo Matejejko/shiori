@@ -10,15 +10,17 @@ the library in this browser, and writes it back with `If-Match` (the server refu
 device wrote in between; Shiori then reads again and merges again). It runs 5 s after a change and every
 15 min; while a release check is running, at most once a minute. What is on the server, in `/Shiori/`:
 
-- `library.json` — entries + tombstones + labels + merge metadata (`format: shiori-library`, `version`).
-  A device that meets a newer `version` stops syncing and asks to be updated instead of rewriting it.
+- `library.json` — entries + tombstones + the trash + labels + merge metadata (`format: shiori-library`,
+  `version`). A device that meets a newer `version` stops syncing and asks to be updated instead of
+  rewriting it.
 - `covers/<bytes>-<md5>.webp` — content-addressed covers, uploaded once, never deleted.
 - `backups/library-YYYY-MM-DD.json` — the server's `library.json` as it was before the first change of
   each day, plus `library-…-before-import.json` before the push that follows a *replace* import; the
-  newest 14 are kept. **This is the undo** (deletes are final and spread everywhere): download one from
-  your cloud and Import → *Replace* with it. Its covers come from the server.
+  newest 14 are kept. **This is the undo** once a deleted series has left the trash (30 days, or *Delete
+  now*): download one from your cloud and Import → *Replace* with it. Its covers come from the server.
 
-Each device drops covers that no series uses any more (deleted series); the server keeps them all.
+Each device drops covers that no series uses any more (deleted series, once they leave the trash); the
+server keeps them all.
 
 When nothing changed here or on the server, a sync is one `HEAD` of `library.json`. The full file is read
 at least hourly anyway, and the `covers/` folder is listed only then, after a change, or after covers that
@@ -59,9 +61,15 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
-- `library.json` is format 4 since 0.5.0: it adds `sites`, the domain each built-in site is used on
-  (☰ → Sites). Format 3 files still read; a Shiori before 0.5.0 refuses format 4 and stops syncing
-  until it is updated.
+- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series deleted in the
+  series window, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
+  `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id `gone` wins, else the later
+  delete; every device drops what is 30 days old; an id that is live again (a *replace* import) leaves the
+  trash. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
+  can't merge it back; it is refused when the series is in the library again. Sync and backups carry the
+  covers of series in the trash. Only the series window's Delete feeds it, not sync, imports or Move.
+  Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
+  updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage
   without `v: 2`) is refused with a message, never misread. To move a device from 0.2: remove and
   reinstall Shiori there, then let it sync (or import a 0.3 backup).
@@ -116,8 +124,8 @@ Two deliberate deviations from "progress by newer progress.ts, rest by newer ts"
    folder/tag edit made on the offline laptop. Shiori keeps the time of the last *user edit* of the rest
    fields in a sidecar (`meta`), next to the entries in its own storage and `library.json`.
 
-Import: choose what the file is — **Shiori backup** (default; also a server snapshot) or **MangaPin
-export**; a file of the other kind is refused with a hint. Modes (both show a dry-run summary first; applying re-checks it and asks again if a sync changed
+Import: choose what the file is — **Shiori backup** (default; also a server snapshot), **MangaPin
+export** or **CSV**; a file of the other kind is refused with a hint. Modes (both show a dry-run summary first; applying re-checks it and asks again if a sync changed
 the library meanwhile):
 
 - **merge**: file entries merge in exactly like a sync. Series you deleted (on any device) are *not* re-added
@@ -126,6 +134,17 @@ the library meanwhile):
   before applying.
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).
+- **CSV** (merge only, `src/lib/csv.js`): comma, semicolon or tab, found from the header line; RFC 4180
+  quoting; at most 20,000 rows. Columns by name, case and `_`/`-` ignored: *Name / Title / Series*,
+  *Address / URL / Link* (required), *Folder / Status / List* (your folder names, or words like *plan to
+  read* or *on hold*; unknown → Reading, with a warning), *Chapter / Progress / Last chapter read*,
+  *Tags / Genres* (split on `,` `;` `|`), *Score / Rating*, *Started*, *Finished*, *Added*, *Last read*
+  (dates as `YYYY-MM-DD`). Each address goes through the same rules as Pin (built-in sites, or the page's
+  host and path). A series you have gets only a further chapter; everything else of it stays. A row without
+  a usable address is left out and named in Warnings. New series get ids from their address, so the dry run
+  and the import agree. Export CSV writes Name, Address, Site, Folder, Chapter, Latest, Tags, Score,
+  Started, Finished, Added, Last read; with a BOM (Excel shows accents), and a cell starting with `=` `+`
+  `-` `@` gets a leading `'`, so a spreadsheet doesn't run a site's series name as a formula.
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
   deleted series in the file come back, and the file's order becomes the library's. Shiori syncs first, so
   series that so far only exist on another device are included. Per entry it still merges like sync: it never

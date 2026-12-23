@@ -20,12 +20,26 @@ for self-hosted servers.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
   default; change it in ☰ → Sync settings). **Check releases** checks now.
 - **The library** (popup → Library): folders across the top, search, tag and site filters, *Unread only*.
+  **Grid / List** switches between covers and rows (each computer keeps its own choice); a row shows the
+  new chapters and when you last read it. Sort: recently updated, name, most unread, recently added, latest
+  release, or **Last read**.
   Click a series to see it, edit it, find or upload a cover, or delete it.
+- **Add series:** in the library, paste the address of a series or chapter page, on any manga site. Shiori
+  reads the name from the page (type it if the page can't be read), starts at the chapter in the address
+  (or the one you type, 0 = not started), and finds the cover. A series you already have opens instead.
+- **Trash:** a series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
+  **Restore** brings it back with its chapter, folder, tags, score, dates and cover; **Delete now** and
+  **Empty trash** delete for good, on every computer.
 - **Started and finished dates** fill in by themselves: *Started* is the day you pin a series (or the day
   it leaves *Planned*, if you pinned it there), *Finished* the day you move it to *Completed*. A series
   you finished before asks whether to keep that date or use today. Change either in *Edit details*.
 - **Import from MangaPin:** ☰ → Import / Export → choose *MangaPin export* → pick the file. You see what
   will change before anything is applied.
+- **CSV (a spreadsheet, or another tracker's list):** ☰ → Import / Export → **Export CSV** writes one row per
+  series. To import one, choose *CSV*: each row needs the series' address (a column named Address, URL or
+  Link); name, folder or status, chapter or progress, tags or genres, score or rating and the dates are read
+  when they are there. A CSV only adds: new series come in with their row, and a series you have only moves
+  to a further chapter, never back, keeping its own folder, name and tags.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
   Without sync, a notice reminds you every 30 days.
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
