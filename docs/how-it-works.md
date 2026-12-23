@@ -139,16 +139,22 @@ the library meanwhile):
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).
 - **CSV** (merge only, `src/lib/csv.js`): comma, semicolon or tab, found from the header line; RFC 4180
-  quoting; at most 20,000 rows. Columns by name, case and `_`/`-` ignored: *Name / Title / Series*,
-  *Address / URL / Link* (required), *Folder / Status / List* (your folder names, or words like *plan to
-  read* or *on hold*; unknown → Reading, with a warning), *Chapter / Progress / Last chapter read*,
-  *Tags / Genres* (split on `,` `;` `|`), *Score / Rating*, *Started*, *Finished*, *Added*, *Last read*
-  (dates as `YYYY-MM-DD`). Each address goes through the same rules as Pin (built-in sites, or the page's
-  host and path). A series you have gets only a further chapter; everything else of it stays. A row without
-  a usable address is left out and named in Warnings. New series get ids from their address, so the dry run
-  and the import agree. Export CSV writes Name, Address, Site, Folder, Chapter, Latest, Tags, Score,
-  Started, Finished, Added, Last read; with a BOM (Excel shows accents), and a cell starting with `=` `+`
-  `-` `@` gets a leading `'`, so a spreadsheet doesn't run a site's series name as a formula.
+  quoting (a quote never closed refuses the file); at most 20,000 rows. Columns by name, case and `_`/`-`
+  ignored; of two columns for one thing, the one first here wins: *Name / Series name / Title / Series*,
+  *Address / Series URL / URL / Link* (required), *Folder / Reading status / List / Status* (your folder
+  names, or words like *plan to read* or *on hold*; unknown → Reading, with a warning), *Last chapter read
+  / Chapters read / Progress / Chapter*, *Tags / Genres* (split on `,` `;` `|`; at most 80), *Score /
+  Rating*, *Started*, *Finished*, *Added*, *Last read* (dates as `YYYY-MM-DD`, or that with a time; a date
+  that is no real day is left empty, with a warning; no *Last read*: read at no known time, not now). Each
+  address goes through the same rules as Pin (built-in sites, or the page's host and path; `www.` or not is
+  one series). A series you have gets only a further chapter; everything else of it stays. A row without a
+  usable address, or with a tracker's page (MyAnimeList, AniList, MangaUpdates, Kitsu, Anime-Planet,
+  Kenmei, MangaBaka), is left out and named in Warnings. New series get ids from their address, so the dry
+  run and the import agree, and their fields are dated 0: the same series pinned on your other computer
+  meanwhile keeps its own name, folder and tags at the next sync. Export CSV writes Name, Address, Site,
+  Folder, Chapter, Latest, Tags, Score, Started, Finished, Added, Last read; with a BOM (Excel shows
+  accents), and a cell starting with `=` `+` `-` `@` gets a leading `'`, so a spreadsheet doesn't run a
+  site's series name as a formula (the import takes it off again).
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
   deleted series in the file come back, and the file's order becomes the library's. Shiori syncs first, so
   series that so far only exist on another device are included. Per entry it still merges like sync: it never
@@ -253,6 +259,13 @@ Checked on manganato.gg, kunmanga.online and nyxscans.com (2026-12). Sites whose
 name the series or the chapter (mangadot's `/chapter/3355938`) can't be followed from the address and get
 no box. Start points at chapter 1 only when the page links it: these sites often list only the newest
 chapters first (manganato: 99 down to 50), so their lowest link is no first chapter.
+
+**Pin and Add series** there take the series from the address: its path up to the chapter part
+(`/manga/title/chapter-12` → `/manga/title`). A site's list of series (`/manga/`, `/series`, `/en/`, …) is no
+series: as one it would take over every series under it. Add series on a series page reads the page too:
+when it links its chapters only elsewhere under the same name (`/title-chapter-12/`, as the MangaThemesia
+theme does), the series is that path, as pinning one of those chapters makes it, and the page stays its
+address. A page that answers 404 is not added.
 
 Release checks work there too: Shiori fetches the series page and reads this series' chapter links from
 it. That gives the newest chapter; the next one only when the page links it (a page drawn by script, or

@@ -21,12 +21,14 @@
 - **Sort by Last read**, next to the other sorts.
 - **Add series** by its address. Paste a series or chapter page, on any manga site: Shiori reads the name
   from the page, starts at the chapter in the address and finds the cover. You don't have to open the page
-  and pin it. A series you already have opens instead; addresses on your home network are refused.
+  and pin it. A series you already have opens instead. A tracker's page (MyAnimeList…), a page that doesn't
+  exist and addresses on your home network are refused.
 - **CSV import and export** (☰ → Import / Export).
   - **Export CSV**: a spreadsheet of your library, one row per series.
   - **Import a CSV**: a list from another tracker or a spreadsheet. It only adds: new series come in with
     their row, and a series you already have only moves to a further chapter, never back, keeping its own
-    folder, name and tags. Rows without a series address are left out and listed in Warnings.
+    folder, name and tags. Rows without a series address, or with a tracker's page (MyAnimeList…) as
+    their address, are left out and listed in Warnings.
 
 ### Changes you'll notice
 

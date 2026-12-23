@@ -26,7 +26,9 @@ for self-hosted servers.
   Click a series to see it, edit it, find or upload a cover, or delete it.
 - **Add series:** in the library, paste the address of a series or chapter page, on any manga site. Shiori
   reads the name from the page (type it if the page can't be read), starts at the chapter in the address
-  (or the one you type, 0 = not started), and finds the cover. A series you already have opens instead.
+  (or the one you type, 0 = not started), and finds the cover. It goes in your release-check folder, as Pin
+  does, unless you pick another. A series you already have opens instead. A tracker's page (MyAnimeList,
+  AniList, MangaUpdates…) is no series to read: paste the series' page on the site you read it on.
 - **Trash:** a series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
   **Restore** brings it back with its chapter, folder, tags, score, dates and cover; **Delete now** and
   **Empty trash** delete for good, on every computer.
@@ -39,7 +41,9 @@ for self-hosted servers.
   series. To import one, choose *CSV*: each row needs the series' address (a column named Address, URL or
   Link); name, folder or status, chapter or progress, tags or genres, score or rating and the dates are read
   when they are there. A CSV only adds: new series come in with their row, and a series you have only moves
-  to a further chapter, never back, keeping its own folder, name and tags.
+  to a further chapter, never back, keeping its own folder, name and tags. A row whose address is a
+  tracker's page (MyAnimeList, AniList…) is left out: Shiori needs the series' page on the site you read it
+  on. From Excel, save as *CSV UTF-8*: its plain *CSV* turns accented letters into �.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
   Without sync, a notice reminds you every 30 days.
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
