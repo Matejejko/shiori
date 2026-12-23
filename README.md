@@ -151,8 +151,9 @@ In a folder called `Shiori`:
 
 > [!TIP]
 > **Deleted a series by mistake?** It waits in ☰ → Trash for 30 days, on every device: **Restore** brings it
-> back. After that, the backups are your undo: download one from your cloud, then in ☰ → Import / Export
-> choose **Replace my library with the file**.
+> back. After that it is gone. Deleted it for good by mistake (**Delete now**, **Empty trash**)? A backup from
+> before you deleted it still has it while your cloud keeps it (the newest 14): download it, then in
+> ☰ → Import / Export choose **Replace my library with the file**.
 
 **Your app password** stays only in this browser's extension storage: Shiori never syncs it, never
 exports it, sends it only over https, and only to the server you saved it for.

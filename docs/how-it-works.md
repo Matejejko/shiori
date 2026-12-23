@@ -16,8 +16,11 @@ device wrote in between; Shiori then reads again and merges again). It runs 5 s 
 - `covers/<bytes>-<md5>.webp` — content-addressed covers, uploaded once, never deleted.
 - `backups/library-YYYY-MM-DD.json` — the server's `library.json` as it was before the first change of
   each day, plus `library-…-before-import.json` before the push that follows a *replace* import; the
-  newest 14 are kept. **This is the undo** once a deleted series has left the trash (30 days, or *Delete
-  now*): download one from your cloud and Import → *Replace* with it. Its covers come from the server.
+  newest 14 are kept. **This is the undo** for a series deleted for good by mistake (*Delete now*, *Empty
+  trash*): download one from **before you deleted it** and Import → *Replace* with it (that also deletes
+  what you added since: the dry run lists it). Its covers come from the server. A backup from while the
+  series sat in the trash can't bring it back: its trash item loses to the later *Delete now*, and the 30
+  days still count from the delete.
 
 Each device drops covers that no series uses any more (deleted series, once they leave the trash); the
 server keeps them all.
@@ -63,9 +66,10 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
 - `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series deleted in the
   series window, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
-  `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id `gone` wins, else the later
-  delete; every device drops what is 30 days old; an id that is live again (a *replace* import) leaves the
-  trash. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
+  `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
+  delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
+  time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
+  an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
   can't merge it back; it is refused when the series is in the library again. Sync and backups carry the
   covers of series in the trash. Only the series window's Delete feeds it, not sync, imports or Move.
   Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
