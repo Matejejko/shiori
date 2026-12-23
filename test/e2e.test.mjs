@@ -943,6 +943,26 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     } finally { await pg.close(); await ctx.unroute(url); }
   });
 
+  await t.test('after you set progress back, the popup and the series window link the chapter after it, not the next one found before', async () => {
+    const r = await sw.evaluate(async () => {
+      const { store, handlers } = self.shiori, now = Date.now(), id = 'E2eNextBk1';
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary(), base = lib.entries.get(lib.order[0]);
+        lib.entries.set(id, { ...base, id, siteId: 'arena', slug: 'e2e-next-back', url: undefined, name: 'Next back', img: undefined,
+          progress: { chap: 50, ts: now - 60e3 }, next: { chap: 51, ts: now - 30e3 }, latest: { chap: 60, ts: now - 30e3 } });
+        lib.order.push(id);
+        await store.saveLibrary(lib);
+      });
+      const before = (await handlers.library()).urls[id].next;
+      await handlers.setProgress({ id, chap: 40, manual: true }); // you set it back to 40
+      const after = (await handlers.library()).urls[id].next;
+      await handlers.remove({ id }).catch(() => {});
+      return { before, after };
+    });
+    assert.equal(r.before, 'https://arenascan.com/e2e-next-back-chapter-51/');
+    assert.equal(r.after, null, 'was the link to ch 51: reading it saved 51 and undid your correction');
+  });
+
   await t.test('reading box on a manga site Shiori has no adapter for (the page is asked), not on a book', async () => {
     const site = 'https://e2e-anymanga.example';
     const chapLink = (n) => `<a href="/manga/e2e-any/chapter-${n}">Chapter ${n}</a>`;

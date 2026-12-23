@@ -8,7 +8,7 @@ import { syncOnce } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE } from './lib/adapters.js';
@@ -1144,7 +1144,8 @@ const handlers = {
       relerr,
       urls: Object.fromEntries(lib.order.map((id) => {
         const e = lib.entries.get(id);
-        const next = e.next && (!e.progress || e.next.chap > e.progress.chap) ? e.next : null;
+        // as the reading box: a next found before you set progress back would skip chapters (and reading it undo that)
+        const next = e.next && (!e.progress || (e.next.chap > e.progress.chap && freshNext(e))) ? e.next : null;
         return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: next ? chapterUrl(e, next) : null }];
       })),
     };
