@@ -1707,6 +1707,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       // its chapters at the site's root, as the MangaThemesia theme keeps them
       '/manga/sun-and-shield': '<!doctype html><title>Sun and Shield</title><h1>Sun and Shield</h1><a href="/sun-and-shield-chapter-2/">Chapter 2</a><a href="/sun-and-shield-chapter-1/">Chapter 1</a>',
       '/manga/slow-series': '<!doctype html><title>Slow Series</title><h1>Slow Series</h1>',
+      // the name the page shows: not the commented-out heading, no control characters
+      '/manga/plain-name': '<!doctype html><!-- <h1>Old Theme Name</h1> --><title>T</title><h1>Plain\u0001 Na&#150;me\u202e</h1>',
     };
     await ctx.route(`${site}/**`, async (r) => {
       const page = Object.entries(pages).find(([p]) => new URL(r.request().url()).pathname.startsWith(p));
@@ -1751,6 +1753,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.waitForSelector('#edit[open]');
       const sun = (await ours()).find((e) => e.name === 'Sun and Shield');
       assert.deepEqual([sun?.slug, sun?.url], ['/sun-and-shield', `${site}/manga/sun-and-shield/`], 'reading /sun-and-shield-chapter-3/ counts');
+      await closeSeries();
+      await add({ url: `${site}/manga/plain-name` });
+      await app.waitForSelector('#edit[open]');
+      assert.ok((await ours()).some((e) => e.name === 'Plain Name'), JSON.stringify((await ours()).map((e) => e.name)));
       await closeSeries();
       await add({ url: `${site}/manga/slow-series/` }); // Esc and Cancel while it is being added: it can't be called back, so the dialog stays
       await app.keyboard.press('Escape');

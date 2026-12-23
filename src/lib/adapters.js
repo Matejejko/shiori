@@ -375,14 +375,16 @@ function firstText(html, tag) {
   const end = new RegExp(`</${tag}\\s*>`, 'i').exec(rest);
   return end ? decodeHtml(rest.slice(0, end.index).replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
 }
+// what a browser doesn't show: an <h1> in a comment, a script's string or a template is not the page's
+const HIDDEN = /<!--[\s\S]*?(?:-->|$)|<(script|style|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
 /** A page's candidates for the series name, read from its HTML as text (no DOM in the background): its first <h1>, link-preview title and <title>. */
 export function htmlTitles(html) {
-  const s = String(html);
+  const s = String(html).replace(HIDDEN, ' ');
   let ogTitle = '';
   for (const [tag] of s.matchAll(/<meta\b[^<>]*>/gi)) {
     if (!/(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["']/i.test(tag)) continue;
     const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
-    if (c) { ogTitle = decodeHtml(c[1] ?? c[2]).replace(/\s+/g, ' ').trim(); break; }
+    if (c) { ogTitle = decodeHtml((c[1] ?? c[2]).slice(0, 2000)).replace(/\s+/g, ' ').trim(); break; } // (a title is short, as in firstText)
   }
   return { h1: firstText(s, 'h1'), ogTitle, title: firstText(s, 'title') };
 }

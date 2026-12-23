@@ -921,9 +921,12 @@ function scrapePage() {
   return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres: [...new Set(genres)].slice(0, 80) }; // a page can't flood your tags
 }
 
+// in a name, from a page or typed: control characters show as boxes, and U+202E turns the text after it around
+const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g; // (\t…\r: spaces)
+
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
 export function cleanName(s, hostname = '', chapterPage = false) {
-  let n = String(s || '').replace(/\s+/g, ' ').trim();
+  let n = String(s || '').replace(CONTROLS, '').replace(/\s+/g, ' ').trim();
   n = n.replace(/^read\s+/i, '').replace(/\s*[|–—-]\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
   n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
   const label = hostname.toLowerCase().replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/g, '');
@@ -998,7 +1001,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   return addSeries({ siteId, slug, url: keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
 }
 
-const typedName = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, 300);
+const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
 function startAt(lib, url, siteId, slug, chap) {
