@@ -1405,6 +1405,45 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate(async (x) => { for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); }, ids);
   });
 
+  await t.test('a site that sends Shiori on to another of its own domains: a bot check there stops the run as one here does', async () => {
+    const challenge = readFileSync(join(SITE_FIXTURES, 'cf-challenge-asura-series-403.html'), 'utf8');
+    const { siteHealth } = await sw.evaluate(() => chrome.storage.local.get('siteHealth'));
+    const ids = await sw.evaluate(async () => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary(), base = lib.entries.get(lib.order[0]), out = [];
+      for (let i = 0; i < 4; i++) {
+        const id = `E2eCmxRd${i}x`, slug = `e2e${i}x-redirected-${i}`;
+        lib.entries.set(id, { ...base, id, siteId: 'comix', slug, url: `https://comix.ws/title/${slug}`, name: `Redirected ${i}`, img: undefined });
+        lib.order.push(id); out.push(id);
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }));
+    try {
+      const r = await sw.evaluate(async ([x, body]) => {
+        // comix.ws sends each request on to comix.st, which answers with a bot check. (A redirect routed by the
+        // test never reaches the worker's fetch: it fails as "no connection". So the fetch is stood in for.)
+        const real = self.fetch, asked = [];
+        self.fetch = async (url, opts) => {
+          const u = new URL(url);
+          if (u.hostname !== 'comix.ws') return real(url, opts);
+          asked.push(u.pathname);
+          const res = new Response(body, { status: 403, headers: { 'content-type': 'text/html' } });
+          Object.defineProperty(res, 'url', { value: `https://comix.st${u.pathname}` });
+          Object.defineProperty(res, 'redirected', { value: true });
+          return res;
+        };
+        try { return { ...(await self.shiori.runReleaseChecks({ ids: x, force: true })), asked }; } finally { self.fetch = real; }
+      }, [ids, challenge]);
+      assert.equal(r.asked.length, 1, `was: every series asked, the bot check read as a series page (${JSON.stringify(r.errors)})`);
+      assert.match(r.errors.find((e) => e.id === ids[0]).error, /comix\.ws answered with a bot check/);
+    } finally {
+      await sw.evaluate(async ([x, h]) => {
+        for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {});
+        await chrome.storage.local.set({ siteHealth: h || {} });
+      }, [ids, siteHealth]);
+    }
+  });
+
   await t.test('a check of one series (a pin, the series window, a far read) does not wait for a run of many', async () => {
     // after a big import the first run takes an hour (1.5 s between requests to a site): here 3 answers of 2.5 s
     await ctx.route('https://e2e-slow.example/**', async (r) => { await new Promise((res) => setTimeout(res, 2500)); await r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });

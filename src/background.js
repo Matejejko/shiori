@@ -580,14 +580,15 @@ async function fetchText(req, siteId = null) {
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
     const text = await readPage(res, host);
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
-    if (to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname)) movedTo.set(siteId, to.hostname);
-    else {
-      const kind = failKind({ requested: req.url, res, text });
-      if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-      if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
-      if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
-      if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
-    }
+    // another domain of the site itself is no move by itself, only noted; what it answered there is read like
+    // any answer (a bot check, a 429 or a "we moved" page on it stop the run as they would here)
+    const family = !!(to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname));
+    if (family) movedTo.set(siteId, to.hostname);
+    const kind = failKind({ requested: family ? to.href : req.url, res, text });
+    if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
+    if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
+    if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     return text;
   } finally { clearTimeout(t); }
 }
