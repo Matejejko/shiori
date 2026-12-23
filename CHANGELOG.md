@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.7.0
+
+> [!IMPORTANT]
+> **Update every computer you sync.** 0.7.0 adds the trash to the synced library. Once one computer
+> syncs with 0.7.0, a computer still on 0.6 stops syncing and says "written by a newer Shiori" until you
+> update it too. Nothing is lost meanwhile: it syncs again, with everything, once it runs 0.7.0. A 0.7.0
+> backup can't be imported into 0.6 either.
+
+**How to update:** as for 0.6.2: the release's files into the **same folder**, then ↻ on Shiori's card in
+`chrome://extensions`.
+
+### New
+
+- **Trash.** A series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
+  **Restore** brings it back with its chapter, folder, tags, score, dates and cover, on either computer.
+  **Delete now** and **Empty trash** delete for good. Until now, Delete was final at once.
+- **List view.** **Grid / List** above the library: a row per series with its chapter, new chapters and
+  when you last read it. Each computer keeps its own choice.
+- **Sort by Last read**, next to the other sorts.
+- **Add series** by its address. Paste a series or chapter page, on any manga site: Shiori reads the name
+  from the page, starts at the chapter in the address and finds the cover. You don't have to open the page
+  and pin it. A series you already have opens instead; addresses on your home network are refused.
+- **CSV import and export** (☰ → Import / Export).
+  - **Export CSV**: a spreadsheet of your library, one row per series.
+  - **Import a CSV**: a list from another tracker or a spreadsheet. It only adds: new series come in with
+    their row, and a series you already have only moves to a further chapter, never back, keeping its own
+    folder, name and tags. Rows without a series address are left out and listed in Warnings.
+
+### Changes you'll notice
+
+- Delete asks "It stays in Trash for 30 days…" instead of saying it is gone everywhere.
+- The library toolbar has an **Add series** button. Below 1360 px wide the toolbar takes two rows.
+
 ## 0.6.2
 
 **How to update:** download the release, put its files in the **same folder** as before, replacing the
