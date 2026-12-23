@@ -9,7 +9,7 @@ import { planImport, exportBackup, editEntry, setProgress, deleteEntry, trashEnt
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, trackerHost, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl } from './lib/adapters.js';
@@ -1048,15 +1048,20 @@ async function addByUrl({ url, name: typed, folder, chap }) {
   if (entry) return { already: true, id: entry.id };
   const s = seriesOf(u.href);
   if (!s || s.slug === '/') throw new Error(match?.kind === 'chapter' ? 'Shiori can\'t tell the series from this chapter\'s address: paste the address of its series page.' : 'That address is not a series or chapter page.');
-  const { siteId, slug } = s;
-  const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
+  const { siteId } = s;
   let name = typed ? typedName(typed) : '';
+  // a series page on a site Shiori doesn't know: the page is read for where it keeps its chapters too
+  const look = !getAdapter(siteId) && typeof s.chap !== 'number';
+  let html = null, why = '';
+  if (!name || look) try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { why = e.message; }
+  const slug = html && look ? chapterSeries(s, html, u.href) : s.slug;
+  const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
   if (!name) {
-    let why = '';
-    try { name = pageName(htmlTitles(await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null)), siteId, u.href, chapterPage); } catch (e) { why = e.message; }
+    try { if (html) name = pageName(htmlTitles(html), siteId, u.href, chapterPage); } catch (e) { why = e.message; }
     if (!name) throw new Error(`Shiori couldn't read the series name from that page${why ? ` (${why})` : ''}. Type its name and add it again.`);
   }
-  return addSeries({ siteId, slug, url: keepUrl(siteId, slug, match, u.href), name, cover: null, read, folder });
+  // its chapters elsewhere: the page you pasted stays its address (and is known as it)
+  return addSeries({ siteId, slug, url: slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0], name, cover: null, read, folder });
 }
 
 // ---------------------------------------------------------------------------------------

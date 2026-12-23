@@ -1,6 +1,6 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter } from './adapters.js';
+import { matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
@@ -192,6 +192,24 @@ export function seriesOf(url) {
   if (LIST_PATH.test(slug)) return null;
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
   return { siteId: u.hostname, slug, chap: genericChapter(tail ? tail[0] : u.pathname), generic: true };
+}
+
+/**
+ * The series of a series page `s` on a site Shiori doesn't know, by where the page links its chapters: under
+ * its own path (/manga/x/chapter-3), it is `s`; only elsewhere under the same name (/x-chapter-3/, as the
+ * MangaThemesia theme does; /read/x/ch3-…), it is that path, as pinning one of those chapters makes it:
+ * else reading them would never count, and Pin would add the series a second time.
+ */
+export function chapterSeries(s, html, url) {
+  const tail = s.slug.slice(s.slug.lastIndexOf('/'));
+  let other = null;
+  for (const u of urlsIn(html, url)) {
+    const o = seriesOf(u.href);
+    if (!o || o.siteId !== s.siteId || typeof o.chap !== 'number') continue;
+    if (o.slug === s.slug) return s.slug;
+    if (!other && o.slug.slice(o.slug.lastIndexOf('/')) === tail) other = o.slug;
+  }
+  return other ?? s.slug;
 }
 
 /**

@@ -1320,3 +1320,17 @@ test('a site\'s list of series (/manga/, /series, /en/) is no series: it would t
   const slugs = ['https://m.example/manga/solo-leveling/', 'https://m.example/solo-leveling/', 'https://m.example/read/solo-leveling-chapter-3', 'https://m.example/manga/x/chapter-2', 'https://m.example/a-portrait-of-pride-chapter-22/', 'https://m.example/op/chapter-1000'].map((u) => seriesOf(u)?.slug);
   assert.deepEqual(slugs, ['/manga/solo-leveling', '/solo-leveling', '/read/solo-leveling', '/manga/x', '/a-portrait-of-pride', '/op']);
 });
+
+test('Add series on a site Shiori doesn\'t know: a series page whose chapters live elsewhere under its name is that series (MangaThemesia: /x-chapter-3/)', async () => {
+  const { chapterSeries } = await import('../src/lib/tracker.js');
+  const at = (file, host) => { // a saved page of a built-in site, moved to a host Shiori doesn't know
+    const raw = readFileSync(join(FIXTURES, 'sites', file), 'utf8').split(host).join('mirror.example');
+    const url = (/Source: (\S+)/.exec(raw) || /<link rel="canonical" href="([^"]+)"/.exec(raw))[1];
+    return chapterSeries(seriesOf(url), raw, url);
+  };
+  assert.equal(at('arena-series.html', 'arenascan.com'), '/a-portrait-of-pride');
+  assert.equal(at('kingofshojo-series.html', 'kingofshojo.com'), '/anyone-can-see-its-a-beast');
+  assert.equal(at('rolia-series.html', 'roliascan.com'), '/read/goblin-corporation');
+  assert.equal(at('mangareadorg-series.html', 'www.mangaread.org'), '/manga/a-i-doctor', 'chapters under its path: as pasted');
+  assert.equal(at('vortex-series.html', 'vortexscans.org'), '/series/a-space-marine-got-a-status-window');
+});

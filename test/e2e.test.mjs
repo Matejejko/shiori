@@ -1702,9 +1702,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
 
   await t.test('Add series: by its address on any manga site, named from the page, at the chapter in the address; one you have opens; the home network is refused', async () => {
     const site = 'https://e2e-addmanga.example';
-    await ctx.route(`${site}/**`, (r) => (new URL(r.request().url()).pathname.startsWith('/manga/moon-and-sword')
-      ? r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Read Moon &amp; Sword Manga Online - Addmanga</title><meta property="og:title" content="Moon &amp; Sword"><h1>Moon &amp; Sword Chapter 7</h1>' })
-      : r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' })));
+    const pages = {
+      '/manga/moon-and-sword': '<!doctype html><title>Read Moon &amp; Sword Manga Online - Addmanga</title><meta property="og:title" content="Moon &amp; Sword"><h1>Moon &amp; Sword Chapter 7</h1>',
+      // its chapters at the site's root, as the MangaThemesia theme keeps them
+      '/manga/sun-and-shield': '<!doctype html><title>Sun and Shield</title><h1>Sun and Shield</h1><a href="/sun-and-shield-chapter-2/">Chapter 2</a><a href="/sun-and-shield-chapter-1/">Chapter 1</a>',
+    };
+    await ctx.route(`${site}/**`, (r) => {
+      const page = Object.entries(pages).find(([p]) => new URL(r.request().url()).pathname.startsWith(p));
+      return page ? r.fulfill({ status: 200, contentType: 'text/html', body: page[1] }) : r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' });
+    });
     const ours = () => sw.evaluate(async (host) => [...(await self.shiori.store.loadLibrary()).entries.values()].filter((e) => e.siteId === host), new URL(site).hostname);
     const add = async (fields) => {
       await app.click('#addOpen');
@@ -1724,6 +1730,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.waitForSelector('#edit[open]');
       assert.equal(await app.textContent('#announce'), 'That series is already in your library.');
       assert.equal((await ours()).length, 1, 'not added twice');
+      await closeSeries();
+      await add({ url: `${site}/manga/sun-and-shield/`, name: 'Sun and Shield' }); // its chapters elsewhere: that is the series, also with a name typed
+      await app.waitForSelector('#edit[open]');
+      const sun = (await ours()).find((e) => e.name === 'Sun and Shield');
+      assert.deepEqual([sun?.slug, sun?.url], ['/sun-and-shield', `${site}/manga/sun-and-shield/`], 'reading /sun-and-shield-chapter-3/ counts');
       await closeSeries();
       await add({ url: 'http://192.168.1.10/manga/home-made' });
       await app.waitForSelector('#addErr:not([hidden])');
