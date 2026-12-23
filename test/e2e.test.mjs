@@ -1684,7 +1684,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.setInputFiles('#file', { name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
     await app.waitForSelector('#summary .summary');
     const facts = await app.$$eval('#summary dl dt', (dts) => Object.fromEntries(dts.map((dt) => [dt.textContent, dt.nextElementSibling.textContent])));
-    assert.deepEqual([facts['In file'], facts['Left out'], facts.New, facts.Updated, facts.File], ['2 series', '1 row without a series address (see Warnings)', '1', '1', 'CSV']);
+    assert.deepEqual([facts['In file'], facts['Left out'], facts.New, facts.Updated, facts.File], ['2 series', '1 row with no series Shiori can add (see Warnings)', '1', '1', 'CSV']);
+    assert.match(await app.textContent('#summary .summary'), /one you have only moves on to a further chapter/, 'not "newer edits win": the file\'s never do');
     await app.click('#summary button:has-text("Merge 2 changes")');
     await app.waitForSelector('#summary .ok-text');
     const [after, moon] = await sw.evaluate(async (id) => { const l = await self.shiori.store.loadLibrary(); return [l.entries.get(id), [...l.entries.values()].find((e) => e.siteId === 'e2e-csv.example')]; }, mine.id);

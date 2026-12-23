@@ -139,6 +139,11 @@ test('CSV import: a tracker\'s page (MyAnimeList, MangaUpdates, AniList…) is n
   assert.deepEqual([summary.added.length, summary.dropped, summary.problems[1]], [0, 3, 'Row 3: myanimelist.net is a tracker, not a site you read on (use the series\' address on the site you read it on): left out']);
 });
 
+test('CSV import: an address without https:// is called that, not "no series"', () => {
+  const { summary } = planCsv(emptyLibrary(), 'Name,URL\nSolo,asurascans.com/series/solo-leveling-abc12345\n', NOW);
+  assert.deepEqual(summary.problems, ['Row 2: "asurascans.com/series/solo-leveling-abc12345" is not a full address (https://…): left out']);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);

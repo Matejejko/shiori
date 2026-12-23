@@ -157,7 +157,11 @@ export function planCsv(local, input, now = Date.now()) {
     let s = null, u = null;
     try { u = /^https?:\/\//i.test(href) ? new URL(href).href : null; s = u && seriesOf(u); } catch { /* not an address */ }
     if (s && trackerHost(s.siteId)) { summary.dropped++; warn(`Row ${line}: ${s.siteId} is a tracker, not a site you read on (use the series' address on the site you read it on): left out`); continue; }
-    if (!s || s.slug === '/') { summary.dropped++; warn(`Row ${line}: ${href ? `no series in "${href.slice(0, 80)}" (use the address of its series page)` : 'no address'}: left out`); continue; }
+    if (!s || s.slug === '/') {
+      summary.dropped++;
+      warn(`Row ${line}: ${!href ? 'no address' : !u ? `"${href.slice(0, 80)}" is not a full address (https://…)` : `no series in "${href.slice(0, 80)}" (use the address of its series page)`}: left out`);
+      continue;
+    }
     summary.fileEntries++;
     const key = keyOf(s.siteId, s.slug);
     const chap = number('chap', 'Chapter');

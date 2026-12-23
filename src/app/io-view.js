@@ -31,13 +31,14 @@ async function dryRun() {
     h('h2', { text: `Dry run — ${mode === 'replace' ? 'replace' : 'merge'}` }),
     h('p', { class: 'muted small', text: mode === 'replace'
       ? 'Series not in the file are deleted on all devices; series in the file are kept and merged like sync (newer reading and edits are never rolled back).'
-      : 'Series from the file are merged in like sync (newer reading and edits win).' }),
+      : s.kind === 'csv' ? 'A series from the file that you don\'t have is added; one you have only moves on to a further chapter (its name, folder, tags and dates stay yours).'
+        : 'Series from the file are merged in like sync (newer reading and edits win).' }),
     s.syncWarning ? h('p', { class: 'err-text small', text: s.syncWarning }) : null,
     // MangaPin makes new ids on every export: a series deleted here is not recognised as deleted
     mode === 'merge' && s.kind !== 'shiori' && s.kind !== 'snapshot' && s.added.length ? h('p', { class: 'small', text: s.kind === 'csv' ? 'A CSV has no ids, so a series you deleted in Shiori shows under New and would come back: check that list.' : 'MangaPin gives every series a new id in each export, so a series you deleted in Shiori shows under New and would come back: check that list.' }) : null,
     h('dl', {},
       h('dt', { text: 'In file' }), h('dd', { text: s.kind === 'csv' ? `${s.fileEntries} series` : `${s.fileEntries} entries, ${s.fileCovers} covers` }),
-      s.dropped ? [h('dt', { text: 'Left out' }), h('dd', { class: 'err-text', text: s.kind === 'csv' ? `${s.dropped} ${s.dropped === 1 ? 'row' : 'rows'} without a series address (see Warnings)` : `${s.dropped} entries Shiori can't read (see Warnings)` })] : null,
+      s.dropped ? [h('dt', { text: 'Left out' }), h('dd', { class: 'err-text', text: s.kind === 'csv' ? `${s.dropped} ${s.dropped === 1 ? 'row' : 'rows'} with no series Shiori can add (see Warnings)` : `${s.dropped} entries Shiori can't read (see Warnings)` })] : null,
       h('dt', { text: 'New' }), h('dd', { text: String(s.added.length) }),
       h('dt', { text: 'Updated' }), h('dd', { text: String(s.updated.length) }),
       h('dt', { text: 'Unchanged' }), h('dd', { text: String(s.unchanged) }),
