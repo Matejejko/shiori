@@ -1295,3 +1295,12 @@ test('a reader that puts its page in the address (MangaDex /chapter/<id>/N, a #p
   assert.equal(readingKey('https://x.example/read/x/chapter-5#p2'), readingKey('https://x.example/read/x/chapter-5'));
   assert.notEqual(readingKey('https://x.example/read/x/chapter-5?page=2'), readingKey('https://x.example/read/x/chapter-5'));
 });
+
+test('a site Shiori doesn\'t know: the chapter number is the chapter part\'s, not that of a series named "ch-3-boys"', () => {
+  const at = (p) => { const s = seriesOf(`https://x.example${p}`); return [s.slug, s.chap]; };
+  assert.deepEqual(at('/manga/ch-3-boys/chapter-5/'), ['/manga/ch-3-boys', 5]); // was chapter 3
+  assert.deepEqual(at('/manga/episode-0-reboot/chapter-7/'), ['/manga/episode-0-reboot', 7]); // was 0
+  assert.deepEqual(at('/manga/re-life-chapter-2-volume/chapter-41/'), ['/manga/re-life-chapter-2-volume', 41]); // was 2
+  assert.deepEqual(at('/manga/solo-leveling/chapter-13/'), ['/manga/solo-leveling', 13]);
+  assert.deepEqual(at('/manga/x/chapter-5/page-2'), ['/manga/x/chapter-5/page-2', 5]); // no chapter part at the end: as before
+});

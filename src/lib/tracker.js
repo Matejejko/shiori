@@ -182,8 +182,10 @@ export function seriesOf(url) {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   if (u.pathname.length > MAX_PATH) return null; // (see MAX_PATH)
   // generic site: like MangaPin's local sites, the slug is the series path on that host
-  const slug = u.pathname.replace(GENERIC_CHAPTER_TAIL, '').replace(/\/+$/, '') || '/';
-  return { siteId: u.hostname, slug, chap: genericChapter(u.pathname), generic: true };
+  const tail = GENERIC_CHAPTER_TAIL.exec(u.pathname);
+  const slug = (tail ? u.pathname.slice(0, tail.index) : u.pathname).replace(/\/+$/, '') || '/';
+  // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
+  return { siteId: u.hostname, slug, chap: genericChapter(tail ? tail[0] : u.pathname), generic: true };
 }
 
 /**
