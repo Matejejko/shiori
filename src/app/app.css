@@ -34,7 +34,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 }
 .filters { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .filters select { max-width: 170px; }
-.viewctl { display: flex; gap: var(--s2); align-items: center; justify-content: flex-end; }
+.viewctl { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-content: flex-end; }
 .viewswitch { display: inline-flex; }
 .viewswitch button { padding: 0 10px; border-radius: 0; }
 .viewswitch button:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
@@ -104,7 +104,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .grid.list { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .grid.list .tile {
   flex-direction: row; align-items: center; gap: var(--s3); padding: var(--s2) var(--s1);
-  border-bottom: 1px solid var(--line); border-radius: 0; contain-intrinsic-size: auto 600px auto 72px;
+  border-bottom: 1px solid var(--line); border-radius: 0; contain-intrinsic-size: auto 600px auto 56px; /* a drawn row's content: else the page jumps as rows draw */
 }
 .grid.list .tile:hover { background: var(--ai-soft); }
 .grid.list .spine { width: 40px; flex: none; }
@@ -338,7 +338,7 @@ body:not(.in-settings) #settingsNav { display: none; }
   #folderTabs { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; }
   #folderTabs .tab { min-height: 44px; white-space: nowrap; }
   .toolbar { grid-template-columns: 1fr; }
-  .viewctl { justify-content: space-between; flex-wrap: wrap; }
+  .viewctl { justify-content: space-between; }
   main { padding-left: var(--s4); padding-right: var(--s4); }
   .top { padding: var(--s2) var(--s4) 0; }
   #menu { right: var(--s4); }

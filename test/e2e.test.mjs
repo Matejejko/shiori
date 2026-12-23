@@ -174,6 +174,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual([await app.getAttribute('#viewGrid', 'aria-pressed'), await app.getAttribute('#viewList', 'aria-pressed')], ['false', 'true']);
     const row = await app.$eval('#grid .tile', (t) => [t.getBoundingClientRect().height, t.querySelector('.spine').getBoundingClientRect().width]);
     assert.ok(row[0] < 100 && row[1] < 60, `a row with a small cover, not a tile (${row[0]} px high, cover ${row[1]} px wide)`);
+    const [drawn, far] = await app.$$eval('#grid .tile', (ts) => [ts[0], ts.at(-1)].map((t) => ({ h: Math.round(t.getBoundingClientRect().height), top: t.getBoundingClientRect().top })));
+    assert.ok(far.top > app.viewportSize().height, 'the last row is not drawn yet');
+    assert.equal(far.h, drawn.h, 'a row not drawn yet keeps a drawn row\'s room: the page doesn\'t jump as you scroll');
+    const vp = app.viewportSize();
+    await app.setViewportSize({ width: 720, height: vp.height });
+    assert.equal(await app.evaluate(() => document.documentElement.scrollWidth), 720, 'no sideways scrolling at 720 px (the view controls wrap)');
+    await app.setViewportSize(vp);
     await app.selectOption('#sort', 'read');
     const read = await sw.evaluate(async () => Object.fromEntries([...(await self.shiori.store.loadLibrary()).entries.values()].map((e) => [e.id, e.progress?.ts || 0])));
     const shown = (await app.$$eval('#grid .tile', (ts) => ts.map((t) => t.dataset.id))).map((id) => read[id]);
