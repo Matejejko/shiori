@@ -1672,6 +1672,53 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('Add series: by its address on any manga site, named from the page, at the chapter in the address; one you have opens; the home network is refused', async () => {
+    const site = 'https://e2e-addmanga.example';
+    await ctx.route(`${site}/**`, (r) => (new URL(r.request().url()).pathname.startsWith('/manga/moon-and-sword')
+      ? r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Read Moon &amp; Sword Manga Online - Addmanga</title><meta property="og:title" content="Moon &amp; Sword"><h1>Moon &amp; Sword Chapter 7</h1>' })
+      : r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' })));
+    const ours = () => sw.evaluate(async (host) => [...(await self.shiori.store.loadLibrary()).entries.values()].filter((e) => e.siteId === host), new URL(site).hostname);
+    const add = async (fields) => {
+      await app.click('#addOpen');
+      for (const [k, v] of Object.entries(fields)) await app.fill(`#addForm [name=${k}]`, v);
+      await app.click('#addForm button[type=submit]');
+    };
+    const closeSeries = async () => { await app.keyboard.press('Escape'); await app.waitForSelector('#edit[open]', { state: 'detached' }).catch(() => {}); };
+    try {
+      await app.click('#folderTabs button[data-folder=""]');
+      await add({ url: `${site}/manga/moon-and-sword/chapter-7` });
+      await app.waitForSelector('#edit[open]'); // its series window opens
+      let mine = await ours();
+      assert.equal(mine.length, 1);
+      assert.deepEqual([mine[0].name, mine[0].slug, mine[0].progress?.chap, mine[0].folder], ['Moon & Sword', '/manga/moon-and-sword', 7, 1]);
+      await closeSeries();
+      await add({ url: `${site}/manga/moon-and-sword` }); // the same series, by its own page
+      await app.waitForSelector('#edit[open]');
+      assert.equal(await app.textContent('#announce'), 'That series is already in your library.');
+      assert.equal((await ours()).length, 1, 'not added twice');
+      await closeSeries();
+      await add({ url: 'http://192.168.1.10/manga/home-made' });
+      await app.waitForSelector('#addErr:not([hidden])');
+      assert.match(await app.textContent('#addErr'), /home network/);
+      await app.fill('#addForm [name=url]', `${site}/manga/gone-series`); // a page that can't be read: the name is asked for
+      await app.click('#addForm button[type=submit]');
+      await app.waitForFunction(() => /Type its name/.test(document.querySelector('#addErr').textContent));
+      await app.fill('#addForm [name=name]', 'Gone Series');
+      await app.fill('#addForm [name=chap]', '0');
+      await app.selectOption('#addForm [name=folder]', '3');
+      await app.click('#addForm button[type=submit]');
+      await app.waitForSelector('#edit[open]');
+      mine = await ours();
+      const gone = mine.find((e) => e.slug === '/manga/gone-series');
+      assert.deepEqual([gone?.name, gone?.progress?.chap, gone?.folder, gone?.startTs], ['Gone Series', 0, 3, undefined], 'as typed, in Planned (not started yet)');
+      await closeSeries();
+    } finally {
+      await app.evaluate(() => document.querySelector('#addSeries').open && document.querySelector('#addSeries').close());
+      await ctx.unroute(`${site}/**`);
+      await sw.evaluate(async (ids) => { for (const id of ids) await self.shiori.handlers.remove({ id }); }, (await ours()).map((e) => e.id));
+    }
+  });
+
   await t.test('no console errors on extension pages', () => {
     assert.deepEqual(consoleErrors.filter((e) => !/net::ERR_|Failed to load resource/.test(e)), []);
   });

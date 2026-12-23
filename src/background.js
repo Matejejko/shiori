@@ -11,7 +11,7 @@ import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
@@ -995,31 +995,40 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     // shortcut: CDNs that require the page as Referer give no cover (the background cannot send one); pin then has no cover
     try { cover = await makeCover(await fetchImage(src)); break; } catch { /* try next */ }
   }
-  const now = Date.now();
-  // furthest of: the chapter on this page, the chapters you read before pinning
-  const here = seriesOf(tab.url);
-  const before = seenFor(lib0.seen, siteId, slug);
+  const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
+  // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
+  const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || slug;
+  return addSeries({ siteId, slug, url: keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
+}
+
+const typedName = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, 300);
+
+/** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
+function startAt(lib, url, siteId, slug, chap) {
+  const here = seriesOf(url);
   const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.generic ? undefined : here.chapSlug } : null;
-  let readSoFar = [page, before].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
-  if (chap === null) readSoFar = null;
-  else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap !== readSoFar?.chap) readSoFar = { chap };
+  let read = [page, seenFor(lib.seen, siteId, slug)].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
+  if (chap === null) read = null;
+  else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap < 1e6 && chap !== read?.chap) read = { chap };
+  return { read, chapterPage: !!page };
+}
+
+/** A new series in the library (Pin, Add series), unless it is in it already: then that one's id. */
+function addSeries({ siteId, slug, url, name, cover, read, folder, tags }) {
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const dup = findBySeries(lib, siteId, slug);
     if (dup) return { already: true, id: dup.id };
-    const e = {};
-    const into = Number(folder) || 1;
+    const now = Date.now(), into = Number(folder) || 1;
     const fields = {
-      siteId, slug,
-      url: keepUrl(siteId, slug, match, tab.url),
-      // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
-      name: (nameOverride ? String(nameOverride).replace(/\s+/g, ' ').trim().slice(0, 300) : pageName(scraped, siteId, tab.url, !!page)) || slug,
+      siteId, slug, url, name,
       img: cover ? cover.key : undefined,
-      progress: readSoFar ? (readSoFar.slug ? { chap: readSoFar.chap, slug: readSoFar.slug, ts: now } : { chap: readSoFar.chap, ts: now }) : undefined,
-      cLang: 'en', folder: into, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */
+      progress: read ? (read.slug ? { chap: read.chap, slug: read.slug, ts: now } : { chap: read.chap, ts: now }) : undefined,
+      cLang: 'en', folder: into, tags: normalizeTags(tags || []),
       // Started: the day you pin (not in Planned: not started yet); Finished too when pinned straight into Completed
       startTs: into !== PLANNED ? now : undefined, endTs: into === COMPLETED ? now : undefined, ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,
     };
+    const e = {};
     for (const k of ENTRY_FIELD_ORDER) if (fields[k] !== undefined) e[k] = fields[k];
     if (cover) await store.putCovers([[cover.key, cover.b64]]);
     addEntry(lib, e, now);
@@ -1028,6 +1037,28 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     if (canCheck(e) && (await store.getConfig()).releaseChecks) setTimeout(() => runReleaseChecks({ ids: [e.id], force: true }).catch(() => {}), 0);
     return { pinned: true, id: e.id, cover: !!cover };
   });
+}
+
+/** Add series (library page): a series by its address, like Pin without its page open. Its name comes from the page's HTML. */
+async function addByUrl({ url, name: typed, folder, chap }) {
+  let u;
+  try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series page (https://…).'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http:// or https://');
+  if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
+  const lib0 = await store.loadLibrary();
+  const { entry, match } = locate(lib0, u.href);
+  if (entry) return { already: true, id: entry.id };
+  const s = seriesOf(u.href);
+  if (!s || s.slug === '/') throw new Error('That address is not a series or chapter page.');
+  const { siteId, slug } = s;
+  const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
+  let name = typed ? typedName(typed) : '';
+  if (!name) {
+    let why = '';
+    try { name = pageName(htmlTitles(await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null)), siteId, u.href, chapterPage); } catch (e) { why = e.message; }
+    if (!name) throw new Error(`Shiori couldn't read the series name from that page${why ? ` (${why})` : ''}. Type its name and add it again.`);
+  }
+  return addSeries({ siteId, slug, url: keepUrl(siteId, slug, match, u.href), name, cover: null, read, folder });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1053,6 +1084,12 @@ const handlers = {
     // its cover can take two minutes (20 s per image that hangs), and the popup that asked is gone at your first click
     const r = await keepingAlive(() => pinTab(tabId, { name, folder }));
     api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url), () => {});
+    return r;
+  },
+  async addByUrl(req) {
+    const r = await keepingAlive(() => addByUrl(req || {}));
+    // its cover after it is in your library: a slow image doesn't hold the dialog up
+    if (r.pinned) keepingAlive(() => findCover(r.id, { ifMissing: true })).catch((e) => console.info('[shiori covers]', e.message));
     return r;
   },
   async setProgress({ id, chap, manual = true }) {

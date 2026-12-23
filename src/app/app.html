@@ -62,6 +62,7 @@
         </select>
         <span id="count" class="muted small"></span>
         <button id="checkAll" type="button" class="ghost" title="Check releases for the release folder now">Check releases</button>
+        <button id="addOpen" type="button" class="ghost">Add series</button>
         </div>
       </div>
       <div id="grid" class="grid"></div>
@@ -193,6 +194,23 @@
       <div class="c-actions">
         <button value="cancel" class="ghost" autofocus>Cancel</button>
         <button value="ok" class="danger c-ok">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="addSeries" aria-labelledby="addTitle">
+    <form id="addForm" class="add-box">
+      <h2 id="addTitle">Add a series</h2>
+      <label>Address of its page, or of one of its chapters, on any manga site
+        <input name="url" type="url" required autocomplete="off" spellcheck="false"></label>
+      <div class="two">
+        <label>Folder <select name="folder"></select></label>
+        <label>Start at chapter (empty: the one in the address) <input name="chap" type="number" min="0" step="any"></label>
+      </div>
+      <label>Name (empty: read from the page) <input name="name" type="text" maxlength="300"></label>
+      <p id="addErr" class="err-text small" role="alert" hidden></p>
+      <div class="c-actions">
+        <button type="button" class="ghost" value="cancel">Cancel</button>
+        <button type="submit">Add</button>
       </div>
     </form>
   </dialog>

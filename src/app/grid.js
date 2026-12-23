@@ -80,9 +80,38 @@ function welcome() {
       h('li', {}, h('strong', { text: 'New chapters. ' }), 'Shiori checks the series in your Reading folder every 6 hours. The number on its toolbar icon says how many of them have new chapters.')),
     h('div', { class: 'row tight' },
       h('button', { type: 'button', text: 'Import a backup or MangaPin export', on: { click: () => showTab('io') } }),
+      h('button', { type: 'button', class: 'ghost', text: 'Add a series by its address', on: { click: openAdd } }),
       h('button', { type: 'button', class: 'ghost', text: 'Set up sync (optional)', on: { click: () => showTab('settings') } })),
     h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }));
 }
+
+// Add series: a series by its address, on a site Shiori knows or not (like Pin)
+const addForm = $('addForm');
+function openAdd() {
+  addForm.reset();
+  clear(addForm.folder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === 1 })));
+  $('addErr').hidden = true;
+  $('addSeries').showModal();
+}
+$('addOpen').addEventListener('click', openAdd);
+addForm.querySelector('button[value=cancel]').addEventListener('click', () => $('addSeries').close());
+addForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault(); // (the browser checked the address and the chapter first)
+  const btn = addForm.querySelector('button[type=submit]');
+  if (btn.getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
+  btn.setAttribute('aria-disabled', 'true'); btn.textContent = 'Adding…';
+  $('addErr').hidden = true;
+  try {
+    const chap = addForm.chap.value.trim();
+    const r = await send('addByUrl', { url: addForm.url.value, name: addForm.name.value, folder: Number(addForm.folder.value), chap: chap === '' ? undefined : Number(chap) });
+    $('addSeries').close();
+    await load();
+    announce(r.already ? 'That series is already in your library.' : 'Added.');
+    openEditor(r.id);
+  } catch (e) {
+    $('addErr').textContent = e.message; $('addErr').hidden = false;
+  } finally { btn.removeAttribute('aria-disabled'); btn.textContent = 'Add'; }
+});
 
 // grid or list: kept on this device, like the tab you left
 let view = 'grid';

@@ -357,6 +357,32 @@ function itemImage(html) {
   return null;
 }
 
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
+const decodeHtml = (t) => t.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (m, k) => {
+  if (k[0] !== '#') return ENTITIES[k.toLowerCase()] ?? m;
+  const n = k[1] === 'x' || k[1] === 'X' ? parseInt(k.slice(2), 16) : Number(k.slice(1));
+  return n >= 32 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ';
+});
+/** The text of the first <tag>…</tag>, its inner tags dropped; looked for within 2,000 characters (a title is short). */
+function firstText(html, tag) {
+  const open = new RegExp(`<${tag}\\b[^<>]*>`, 'i').exec(html);
+  if (!open) return '';
+  const rest = html.slice(open.index + open[0].length, open.index + open[0].length + 2000);
+  const end = new RegExp(`</${tag}\\s*>`, 'i').exec(rest);
+  return end ? decodeHtml(rest.slice(0, end.index).replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+}
+/** A page's candidates for the series name, read from its HTML as text (no DOM in the background): its first <h1>, link-preview title and <title>. */
+export function htmlTitles(html) {
+  const s = String(html);
+  let ogTitle = '';
+  for (const [tag] of s.matchAll(/<meta\b[^<>]*>/gi)) {
+    if (!/(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["']/i.test(tag)) continue;
+    const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    if (c) { ogTitle = decodeHtml(c[1] ?? c[2]).replace(/\s+/g, ' ').trim(); break; }
+  }
+  return { h1: firstText(s, 'h1'), ogTitle, title: firstText(s, 'title') };
+}
+
 /** The link-preview image a page declares (og:image / twitter:image), in either attribute order. */
 function metaImage(html) {
   for (const [tag] of String(html).matchAll(/<meta\b[^<>]*>/gi)) {

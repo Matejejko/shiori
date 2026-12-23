@@ -41,7 +41,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .viewswitch button:last-child { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; margin-left: -1px; }
 .viewswitch button[aria-pressed="true"] { background: var(--ai-soft); font-weight: 600; }
 #count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-2); padding: 0 var(--s1); white-space: nowrap; }
-@media (max-width: 1100px) {
+@media (max-width: 1360px) { /* one row needs about that much: search, filters, view, sort, Check releases, Add series */
   .toolbar { grid-template-columns: 1fr auto; }
   .toolbar .search { grid-column: 1 / -1; }
 }
@@ -249,6 +249,13 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .icon { width: var(--ctl-h); padding: 0; flex: none; }
 
 /* confirmation (delete / replace) */
+dialog#addSeries { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
+@media (prefers-reduced-motion: no-preference) { dialog#addSeries[open] { animation: rise .14s ease-out; } }
+.add-box { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s5) 0; }
+.add-box label { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink-2); }
+.add-box input, .add-box select { color: var(--ink); font-size: 14px; }
+.add-box .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: end; }
+.add-box #addErr { margin: 0; }
 dialog#confirm {
   width: min(420px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float);
   background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); overflow: hidden;
