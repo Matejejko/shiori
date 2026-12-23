@@ -1279,3 +1279,19 @@ test('the home-network names routers and hosts files use are local too (a crafte
   // .box, .homes and .co are public: sites there are still checked
   for (const h of ['manga.box', 'reader.homes', 'scans.co']) assert.equal(privateUrl(`https://${h}/x`), false, h);
 });
+
+test('a reader that puts its page in the address (MangaDex /chapter/<id>/N, a #page) reads one chapter: its 5 s don\'t start again', async () => {
+  const { readingKey } = await import('../src/lib/tracker.js');
+  const dex = 'https://mangadex.org/chapter/9f8e7d6c-0000-4000-8000-00000000000b';
+  assert.equal(readingKey(`${dex}/1`), readingKey(`${dex}/7`));
+  assert.equal(readingKey(`${dex}/1`), readingKey(dex));
+  assert.notEqual(readingKey(`${dex}/1`), readingKey('https://mangadex.org/chapter/9f8e7d6c-0000-4000-8000-00000000000c/1'));
+  const asura = 'https://asurascans.com/comics/e2e-flip-1234abcd/chapter/6';
+  assert.equal(readingKey(asura), readingKey(`${asura}#page-3`));
+  assert.notEqual(readingKey(asura), readingKey('https://asurascans.com/comics/e2e-flip-1234abcd/chapter/7'));
+  assert.notEqual(readingKey(asura), readingKey('https://asurascans.com/comics/other-1234abcd/chapter/6'));
+  assert.notEqual(readingKey('https://arenascan.com/a-series-chapter-13/'), readingKey('https://arenascan.com/a-series-chapter-14/'));
+  // a site Shiori doesn't know: only the #hash is left out
+  assert.equal(readingKey('https://x.example/read/x/chapter-5#p2'), readingKey('https://x.example/read/x/chapter-5'));
+  assert.notEqual(readingKey('https://x.example/read/x/chapter-5?page=2'), readingKey('https://x.example/read/x/chapter-5'));
+});

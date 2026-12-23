@@ -186,6 +186,19 @@ export function seriesOf(url) {
   return { siteId: u.hostname, slug, chap: genericChapter(u.pathname), generic: true };
 }
 
+/**
+ * What an address is for the 5-s read: another page of the same chapter (a reader's page number, a #page)
+ * is still it; another chapter or series is not. Only what the address itself says: the series and number
+ * of a chapter id are learnt meanwhile, and would change the key in the middle of a read.
+ */
+export function readingKey(url) {
+  const [bare] = String(url).split('#');
+  let long = true;
+  try { long = new URL(bare).pathname.length > MAX_PATH; } catch { /* not an address */ }
+  const m = long ? null : matchUrl(bare);
+  return m?.kind === 'chapter' ? [m.siteId, m.cid ?? `${m.slug}|${m.chapSlug ?? m.chap}`].join('|') : bare;
+}
+
 const MANGA_WORDS = /manga|manhwa|manhua|webtoon|comic|scans?\b|toon/i;
 
 /**

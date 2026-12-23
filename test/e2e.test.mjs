@@ -927,6 +927,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await bg.close();
   });
 
+  await t.test('a reader that writes its page into the address (#page-N) as you turn pages: the chapter counts after 5 s in front', async () => {
+    const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
+    const prog = () => sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).progress.chap, id);
+    const url = 'https://arenascan.com/e2e-pin-test-chapter-13/';
+    await ctx.route(url, (r) => r.fulfill({ status: 200, contentType: 'text/html',
+      body: '<!doctype html><title>Chapter 13</title><h1>Chapter 13</h1><script>let n = 1; setInterval(() => history.replaceState(null, "", location.pathname + "#page-" + ++n), 1500)</script>' }));
+    const pg = await ctx.newPage();
+    try {
+      await pg.bringToFront();
+      await pg.goto(url);
+      let chap = null;
+      for (let i = 0; i < 100 && chap !== 13; i++) { chap = await prog(); if (chap !== 13) await pg.waitForTimeout(100); }
+      assert.equal(chap, 13, `was: never saved (each new #page started the 5 s again); the address is now ${pg.url()}`);
+    } finally { await pg.close(); await ctx.unroute(url); }
+  });
+
   await t.test('reading box on a manga site Shiori has no adapter for (the page is asked), not on a book', async () => {
     const site = 'https://e2e-anymanga.example';
     const chapLink = (n) => `<a href="/manga/e2e-any/chapter-${n}">Chapter ${n}</a>`;
