@@ -1304,3 +1304,13 @@ test('a site Shiori doesn\'t know: the chapter number is the chapter part\'s, no
   assert.deepEqual(at('/manga/solo-leveling/chapter-13/'), ['/manga/solo-leveling', 13]);
   assert.deepEqual(at('/manga/x/chapter-5/page-2'), ['/manga/x/chapter-5/page-2', 5]); // no chapter part at the end: as before
 });
+
+test('a moved site\'s page writes a name with an apostrophe or "&" as React does: it still shows that series', async () => {
+  const { showsSeries } = await import('../src/lib/sitehealth.js');
+  // Hell's as Hell&#x27;s in the HTML, & as \u0026amp; in the page's data (the saved Comix page escapes them so)
+  const page = '<h1>Hell&#x27;s Paradise</h1><script>self.__next_f.push([1,"{\\"name\\":\\"Dungeons \\u0026amp; Artifacts\\"}"])</script>';
+  assert.equal(showsSeries(page, { name: "Hell's Paradise" }), true);
+  assert.equal(showsSeries(page, { name: 'Dungeons & Artifacts' }), true);
+  assert.equal(showsSeries(page, { name: 'Other Series' }), false);
+  assert.match(readFileSync(new URL('./fixtures/sites/comix-series.html', import.meta.url), 'utf8'), /\\u0026#039;/);
+});

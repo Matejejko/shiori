@@ -75,10 +75,13 @@ export function onHost(url, host) {
 /** Does this page show that series? It answered, is no bot check, and names it. */
 export function showsSeries(text, entry) {
   if (typeof text !== 'string' || isBlockedPage(text)) return false;
-  const t = text.toLowerCase();
-  const name = String(entry.name || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 24);
+  const t = plain(text);
+  const name = plain(String(entry.name || '')).replace(/\s+/g, ' ').trim().slice(0, 24);
   return name.length >= 3 && t.includes(name);
 }
+// a page writes "Hell's" as Hell&#x27;s in its HTML and Hell\u0026#039;s in its data (Next.js, React): both read as "hell's"
+const plain = (s) => s.toLowerCase().replace(/\\u0026/g, '&').replace(/\\u0027/g, "'").replace(/\\"/g, '"')
+  .replace(/&(?:#0*39|#x0*27|apos);/g, "'").replace(/&(?:#0*34|#x0*22|quot);/g, '"').replace(/&(?:#0*38|#x0*26|amp);/g, '&');
 
 /** Verified: at least two of the series checked (or the only one) showed on it. */
 export const verified = (checked, of) => of > 0 && checked >= Math.min(2, of);
