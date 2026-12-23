@@ -1053,7 +1053,9 @@ async function addByUrl({ url, name: typed, folder, chap }) {
   // a series page on a site Shiori doesn't know: the page is read for where it keeps its chapters too
   const look = !getAdapter(siteId) && typeof s.chap !== 'number';
   let html = null, why = '';
-  if (!name || look) try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { why = e.message; }
+  if (!name || look) {
+    try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
+  }
   const slug = html && look ? chapterSeries(s, html, u.href) : s.slug;
   const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
   if (!name) {

@@ -1711,6 +1711,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await ctx.route(`${site}/**`, async (r) => {
       const page = Object.entries(pages).find(([p]) => new URL(r.request().url()).pathname.startsWith(p));
       if (page?.[0] === '/manga/slow-series') await new Promise((res) => setTimeout(res, 2000)); // time to press Esc
+      if (new URL(r.request().url()).pathname.startsWith('/manga/gone-series')) return r.fulfill({ status: 403, contentType: 'text/html', body: '<title>Forbidden</title>' });
       return page ? r.fulfill({ status: 200, contentType: 'text/html', body: page[1] }) : r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' });
     });
     const ours = () => sw.evaluate(async (host) => [...(await self.shiori.store.loadLibrary()).entries.values()].filter((e) => e.siteId === host), new URL(site).hostname);
@@ -1756,7 +1757,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.fill('#addForm [name=url]', 'https://weebcentral.com/chapters/01J76XBCGPAXB5YDDE8YDQQG8M'); // a chapter whose address doesn't say its series
       await app.click('#addForm button[type=submit]');
       await app.waitForFunction(() => /can't tell the series from this chapter/.test(document.querySelector('#addErr').textContent));
-      await app.fill('#addForm [name=url]', `${site}/manga/gone-series`); // a page that can't be read: the name is asked for
+      await app.fill('#addForm [name=url]', `${site}/manga/no-such-series`); // a mistyped address (404): not added, even with a name
+      await app.fill('#addForm [name=name]', 'No Such Series');
+      await app.click('#addForm button[type=submit]');
+      await app.waitForFunction(() => /That page doesn't exist \(HTTP 404/.test(document.querySelector('#addErr').textContent));
+      await app.fill('#addForm [name=name]', '');
+      await app.fill('#addForm [name=url]', `${site}/manga/gone-series`); // a page that can't be read (403): the name is asked for
       await app.click('#addForm button[type=submit]');
       await app.waitForFunction(() => /Type its name/.test(document.querySelector('#addErr').textContent));
       await app.fill('#addForm [name=name]', 'Gone Series');
