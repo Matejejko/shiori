@@ -63,12 +63,13 @@ export function parseCsv(input) {
 }
 
 const norm = (t) => String(t).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-// header names Shiori's own export, spreadsheets and other trackers use (compared lowercased, _ and - as spaces)
+// header names Shiori's own export, spreadsheets and other trackers use (compared lowercased, _ and - as spaces),
+// the most specific first: a list's "Reading Status" over a "Status" that is the series' own, "Chapters read" over "Chapter"
 const ALIASES = {
-  name: ['name', 'title', 'series', 'series name', 'series title', 'manga'],
-  url: ['address', 'url', 'link', 'series url', 'series link'],
-  chap: ['chapter', 'chapters read', 'progress', 'last chapter read', 'last read chapter', 'read chapter'],
-  folder: ['folder', 'status', 'list', 'reading status', 'shelf'],
+  name: ['name', 'series name', 'series title', 'title', 'series', 'manga'],
+  url: ['address', 'series url', 'series link', 'url', 'link'],
+  chap: ['last chapter read', 'last read chapter', 'chapters read', 'read chapter', 'progress', 'chapter'],
+  folder: ['folder', 'reading status', 'list', 'shelf', 'status'],
   tags: ['tags', 'tag', 'genres', 'genre'],
   score: ['score', 'rating'],
   startTs: ['started', 'start date', 'started at', 'date started'],
@@ -110,7 +111,7 @@ export function planCsv(local, input, now = Date.now()) {
   if (!lines.length) throw new Error('this file is empty');
   const head = lines.shift()[0].map(norm);
   const col = {};
-  for (const [field, names] of Object.entries(ALIASES)) { const i = head.findIndex((x) => names.includes(x)); if (i >= 0) col[field] = i; }
+  for (const [field, names] of Object.entries(ALIASES)) for (const n of names) { const i = head.indexOf(n); if (i >= 0) { col[field] = i; break; } }
   if (col.url === undefined) throw new Error('this CSV has no Address column (or URL, Link): Shiori finds each series by its address');
 
   const lib = { ...local, entries: new Map(local.entries), meta: new Map(local.meta), order: [...local.order] };

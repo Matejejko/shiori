@@ -110,6 +110,13 @@ test('CSV import: a date that is no real day (0000-00-00, 2024-02-31) is left em
   assert.match(summary.problems[0], /^Row 2: Started "0000-00-00" is not a date like 2024-05-31: left empty$/);
 });
 
+test('CSV import: of two columns for one thing, the more specific wins (Reading Status over Status, Chapters read over Chapter)', () => {
+  const { lib } = planCsv(emptyLibrary(), 'Title,URL,Status,Reading Status\nX,https://d.example/manga/x,Completed,Reading\nY,https://d.example/manga/y,Hiatus,Plan to read\n', NOW);
+  assert.deepEqual([...lib.entries.values()].map((e) => [e.name, e.folder]), [['X', 1], ['Y', 3]]);
+  const have = planCsv(lib1(), 'Title,URL,Chapter,Chapters read\nKept,https://arenascan.com/manga/kept-series/,120,11\n', NOW).lib;
+  assert.equal(have.entries.get('KeptSeries').progress.chap, 11);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);
