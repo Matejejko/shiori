@@ -151,6 +151,13 @@ test('CSV import: at most 80 tags a series, as Pin; a status word is only one Sh
   assert.deepEqual([e.tags.length, e.tags[79], e.folder, summary.problems], [80, 'T79', 1, ['Row 2: no folder "constructor": put in Reading']]);
 });
 
+test('CSV import, a row without a Last read date: read at a time not known (0), not "just now"; exported as an empty cell', () => {
+  const { lib } = planCsv(emptyLibrary(), 'Name,URL,Chapter\nA,https://d.example/manga/a,5\n', NOW);
+  const [e] = [...lib.entries.values()];
+  assert.equal(e.progress.ts, 0);
+  assert.match(libraryCsv(lib), /\r\nA,https:\/\/d\.example\/manga\/a,d\.example,Reading,5,,,,,,2026-06-0[12],\r\n$/);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);

@@ -15,7 +15,7 @@ const COLUMNS = ['Name', 'Address', 'Site', 'Folder', 'Chapter', 'Latest', 'Tags
 // ---- writing -------------------------------------------------------------------------------
 
 const pad = (n) => String(n).padStart(2, '0');
-const day = (ts) => { if (typeof ts !== 'number' || !Number.isFinite(ts)) return ''; const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const day = (ts) => { if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return ''; const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }; // (0: not known)
 const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n) : '');
 // names and tags come from sites: text a spreadsheet would run as a formula (= + - @ first) gets a ' in front
 const text = (v) => { const s = typeof v === 'string' ? v : ''; return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
@@ -178,7 +178,8 @@ export function planCsv(local, input, now = Date.now()) {
     const fields = {
       siteId: s.siteId, slug: s.slug, url: keepUrl(s.siteId, s.slug, matchUrl(u), u),
       name: cell('name').replace(/\s+/g, ' ').slice(0, 300) || nameFromSlug(s.slug),
-      progress: chap !== undefined ? { chap, ts: time('readTs', 'Last read') ?? now } : undefined,
+      // when you read it, if the file says: else not known (0), not "just now" (the Last read sort and column, Stats)
+      progress: chap !== undefined ? { chap, ts: time('readTs', 'Last read') ?? 0 } : undefined,
       cLang: 'en', folder, tags: normalizeTags(cell('tags').split(/[,;|]/)).slice(0, 80) /* as Pin: a cell can't flood your tags */, score,
       startTs: time('startTs', 'Started'), endTs: time('endTs', 'Finished'), ts: now, createTs: time('createTs', 'Added') ?? now,
       id: idFor(key, taken),
