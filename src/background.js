@@ -583,6 +583,11 @@ async function fetchText(req, siteId = null) {
     // browser's disk cache, where a virus scanner may flag a page it never showed you
     try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
+    // sent on to this machine or the home network: what answered there is not read (a page there is no series)
+    if (res.url && privateUrl(res.url)) {
+      res.body?.cancel().catch(() => {});
+      throw fail(`${host} sends Shiori to this machine or the home network (${new URL(res.url).host}): Shiori doesn't read it`, 'error');
+    }
     const text = await readPage(res, host);
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
     // another domain of the site itself is no move by itself, only noted; what it answered there is read like
