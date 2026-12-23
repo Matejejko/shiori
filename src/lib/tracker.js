@@ -169,8 +169,9 @@ export function nextUp(lib, folder, exceptId) {
 
 // ---- reading before pinning -------------------------------------------------------------
 
-// a site's list of its series (/manga/, /series, /en/…) is none of them: as a series it would take over every one under it
-const LIST_PATH = /^\/(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?|(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?)$/i;
+// a site's list of its series (/manga/, /series, /en/, /en/manga/…) is none of them: as a series it would take over every one under it
+const LANG = '(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?';
+const LIST_PATH = new RegExp(`^/(?:${LANG}|(?:${LANG}/)?(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?))$`, 'i');
 const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/\d{1,4})?\/?$/i;
 export const SEEN_MAX = 100;
 export const SEEN_TTL = 30 * 86400e3; // forget reads you never pinned after 30 days

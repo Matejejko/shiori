@@ -1316,9 +1316,9 @@ test('a moved site\'s page writes a name with an apostrophe or "&" as React does
 });
 
 test('a site\'s list of series (/manga/, /series, /en/) is no series: it would take over every one under it (Pin, Add series, CSV)', () => {
-  for (const u of ['https://m.example/manga/', 'https://m.example/series', 'https://m.example/comics/', 'https://m.example/en/', 'https://m.example/pt-br/', 'https://m.example/read/', 'https://m.example/manga/chapter-5']) assert.equal(seriesOf(u), null, u);
-  const slugs = ['https://m.example/manga/solo-leveling/', 'https://m.example/solo-leveling/', 'https://m.example/read/solo-leveling-chapter-3', 'https://m.example/manga/x/chapter-2', 'https://m.example/a-portrait-of-pride-chapter-22/', 'https://m.example/op/chapter-1000'].map((u) => seriesOf(u)?.slug);
-  assert.deepEqual(slugs, ['/manga/solo-leveling', '/solo-leveling', '/read/solo-leveling', '/manga/x', '/a-portrait-of-pride', '/op']);
+  for (const u of ['https://m.example/manga/', 'https://m.example/series', 'https://m.example/comics/', 'https://m.example/en/', 'https://m.example/pt-br/', 'https://m.example/read/', 'https://m.example/manga/chapter-5', 'https://m.example/en/manga/', 'https://m.example/pt-br/series']) assert.equal(seriesOf(u), null, u);
+  const slugs = ['https://m.example/manga/solo-leveling/', 'https://m.example/solo-leveling/', 'https://m.example/read/solo-leveling-chapter-3', 'https://m.example/manga/x/chapter-2', 'https://m.example/a-portrait-of-pride-chapter-22/', 'https://m.example/op/chapter-1000', 'https://m.example/en/manga/x/', 'https://m.example/english/'].map((u) => seriesOf(u)?.slug);
+  assert.deepEqual(slugs, ['/manga/solo-leveling', '/solo-leveling', '/read/solo-leveling', '/manga/x', '/a-portrait-of-pride', '/op', '/en/manga/x', '/english']);
 });
 
 test('Add series on a site Shiori doesn\'t know: a series page whose chapters live elsewhere under its name is that series (MangaThemesia: /x-chapter-3/)', async () => {
