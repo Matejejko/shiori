@@ -271,8 +271,8 @@ Release checks work there too: Shiori fetches the series page and reads this ser
 it. That gives the newest chapter; the next one only when the page links it (a page drawn by script, or
 one listing only some chapters, may not). A page that shows no chapter list at all says *check failed*.
 MangaPin's own reader (`my.mangapin.com`) is never checked: its pages have no chapter links. Nor is an address
-on this machine or your home network (a series' address comes from a file or a sync, like covers below;
-a redirect there is the exception covers below describe).
+on this machine or your home network (a series' address comes from a file or a sync; see
+[Your home network](#your-home-network)).
 
 The box is small and grows upwards: the series and chapter on top, the buttons underneath. Its text is
 12 px on phones (below 900 px wide) and grows with bigger screens: ~12.6 px on a laptop (1366 wide),
@@ -347,11 +347,27 @@ servers refuse requests that don't come from their own pages — gets it looked 
 comix's embedded page data, the asura, ezmanga and vortex APIs, valir's page data (the cover next to the
 series' own address), and for every other site the page's link-preview image (`og:image`), else the image
 the page marks as the series' (MangaThemesia's `itemprop="image"`). A series whose address is on this
-machine or your home network is never looked up, and a cover is never fetched from there. A site that
-redirects there still gets the browser to send that one request (without your cookies), and Shiori drops
-the answer: extensions can't stop a redirect halfway without one more permission. That happens automatically after release checks (a few series
+machine or your home network is never looked up, and a cover is never fetched from there (see
+[Your home network](#your-home-network)). The lookup happens automatically after release checks (a few series
 per run, a failed site asked again after a week; off when release checks are off), or at once with
 *Find cover* in the series window. *Upload image…* there takes any image file. A new cover syncs like any edit.
+
+## Your home network
+
+Shiori never asks an address on this machine or your home network. A series, cover or site address there
+(from a file, a sync or a page) is refused before anything is sent. That covers this machine, private IP
+addresses, one-word names (`router`, `nas`) and endings no public site has (`.local`, `.lan`, `.internal`,
+`.home.arpa`, `fritz.box`…).
+
+A site can still redirect Shiori's request there. In Chromium, browser rules stop Shiori's own requests to
+these addresses at every redirect, so the device at home never gets the request. Your sync server is the one
+address let through, also when it is on your home network. The rules need the
+`declarativeNetRequestWithHostAccess` permission, which the browser installs without a warning. Firefox
+doesn't use the rules yet: they are untested there. In Firefox the request goes out, without your cookies.
+In every browser, Shiori doesn't read what answers there, so it never becomes a series name or a cover.
+
+What still gets through: a public name that your own DNS points into your home network. Extensions can't
+see where a name leads.
 
 ## Moving a series to another site
 

@@ -193,6 +193,7 @@ The [site list](docs/how-it-works.md#sites) says what works where.
 | `alarms` | Sync every 15 minutes, check for new chapters every 6 hours |
 | `tabs` | See the address of the page you are reading, to track chapters |
 | `scripting` | Read the series name and cover when you pin, and show the reading box |
+| `declarativeNetRequestWithHostAccess` | Stop Shiori's own requests to your home network, also when a site redirects one there (your sync server is let through). No warning at install |
 | Access to all sites | Check manga sites for new chapters, fetch covers, talk to your cloud |
 
 Shiori collects nothing. It only connects to the manga sites of your series and their image servers

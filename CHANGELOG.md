@@ -35,6 +35,14 @@
 - Delete asks "It stays in Trash for 30 days…" instead of saying it is gone everywhere.
 - The library toolbar has an **Add series** button. Below 1360 px wide the toolbar takes two rows.
 
+### Security
+
+- **A site can't send Shiori into your home network.** A manga site that redirects Shiori's request to
+  your router or another device at home gets nothing through (Chromium; your sync server is let through),
+  and in every browser Shiori never reads what answers there. Until now, the request went out, and a
+  release check read the answer. This uses one new permission, which installs without a
+  warning. See [Your home network](docs/how-it-works.md#your-home-network).
+
 ## 0.6.2
 
 **How to update:** download the release, put its files in the **same folder** as before, replacing the
