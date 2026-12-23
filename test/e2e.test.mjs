@@ -1766,7 +1766,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.waitForSelector('#edit[open]');
       mine = await ours();
       const gone = mine.find((e) => e.slug === '/manga/gone-series');
-      assert.deepEqual([gone?.name, gone?.progress?.chap, gone?.folder, gone?.startTs], ['Gone Series', 0, 3, undefined], 'as typed, in Planned (not started yet)');
+      assert.deepEqual([gone?.name, gone?.progress, gone?.folder, gone?.startTs], ['Gone Series', undefined, 3, undefined], 'as typed, in Planned; 0: not started');
       await closeSeries();
     } finally {
       await app.evaluate(() => document.querySelector('#addSeries').open && document.querySelector('#addSeries').close());

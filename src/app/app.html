@@ -218,7 +218,7 @@
         <input name="url" type="url" required autocomplete="off" spellcheck="false"></label>
       <div class="two">
         <label>Folder <select name="folder"></select></label>
-        <label>Start at chapter (empty: the one in the address) <input name="chap" type="number" min="0" step="any"></label>
+        <label>Start at chapter (empty: the one in the address; 0: not started) <input name="chap" type="number" min="0" max="999999" step="any"></label>
       </div>
       <label>Name (empty: read from the page) <input name="name" type="text" maxlength="300"></label>
       <p id="addErr" class="err-text small" role="alert" hidden></p>

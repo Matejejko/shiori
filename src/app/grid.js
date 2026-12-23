@@ -108,7 +108,7 @@ addForm.addEventListener('submit', async (ev) => {
   const mine = opened;
   try {
     const chap = addForm.chap.value.trim();
-    const r = await send('addByUrl', { url: addForm.url.value, name: addForm.name.value, folder: Number(addForm.folder.value), chap: chap === '' ? undefined : Number(chap) });
+    const r = await send('addByUrl', { url: addForm.url.value, name: addForm.name.value, folder: Number(addForm.folder.value), chap: chap === '' ? undefined : Number(chap) || null /* 0: not started */ });
     const here = mine === opened && addBox.open; // (a second Esc closes it in Chrome all the same: then only the library shows it)
     if (here) addBox.close();
     await load();
