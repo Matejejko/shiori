@@ -86,31 +86,37 @@ function welcome() {
 }
 
 // Add series: a series by its address, on a site Shiori knows or not (like Pin)
-const addForm = $('addForm');
+const addForm = $('addForm'), addBox = $('addSeries');
+// an add on its way can't be called back: until it is done, Esc and Cancel don't close the dialog as if it hadn't happened
+let adding = false, opened = 0;
 function openAdd() {
+  opened++;
   addForm.reset();
   clear(addForm.folder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === 1 })));
   $('addErr').hidden = true;
-  $('addSeries').showModal();
+  addBox.showModal();
 }
 $('addOpen').addEventListener('click', openAdd);
-addForm.querySelector('button[value=cancel]').addEventListener('click', () => $('addSeries').close());
+addBox.addEventListener('cancel', (ev) => { if (adding) ev.preventDefault(); }); // Esc
+addForm.querySelector('button[value=cancel]').addEventListener('click', () => { if (!adding) addBox.close(); });
 addForm.addEventListener('submit', async (ev) => {
   ev.preventDefault(); // (the browser checked the address and the chapter first)
   const btn = addForm.querySelector('button[type=submit]');
-  if (btn.getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
-  btn.setAttribute('aria-disabled', 'true'); btn.textContent = 'Adding…';
+  if (adding) return; // busy (not disabled: that would drop the keyboard focus)
+  adding = true; btn.setAttribute('aria-disabled', 'true'); btn.textContent = 'Adding…';
   $('addErr').hidden = true;
+  const mine = opened;
   try {
     const chap = addForm.chap.value.trim();
     const r = await send('addByUrl', { url: addForm.url.value, name: addForm.name.value, folder: Number(addForm.folder.value), chap: chap === '' ? undefined : Number(chap) });
-    $('addSeries').close();
+    const here = mine === opened && addBox.open; // (a second Esc closes it in Chrome all the same: then only the library shows it)
+    if (here) addBox.close();
     await load();
     announce(r.already ? 'That series is already in your library.' : 'Added.');
-    openEditor(r.id);
+    if (here) openEditor(r.id);
   } catch (e) {
-    $('addErr').textContent = e.message; $('addErr').hidden = false;
-  } finally { btn.removeAttribute('aria-disabled'); btn.textContent = 'Add'; }
+    if (mine === opened && addBox.open) { $('addErr').textContent = e.message; $('addErr').hidden = false; } else announce(e.message);
+  } finally { adding = false; btn.removeAttribute('aria-disabled'); btn.textContent = 'Add'; }
 });
 
 // grid or list: kept on this device, like the tab you left

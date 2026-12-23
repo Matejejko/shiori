@@ -1706,9 +1706,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       '/manga/moon-and-sword': '<!doctype html><title>Read Moon &amp; Sword Manga Online - Addmanga</title><meta property="og:title" content="Moon &amp; Sword"><h1>Moon &amp; Sword Chapter 7</h1>',
       // its chapters at the site's root, as the MangaThemesia theme keeps them
       '/manga/sun-and-shield': '<!doctype html><title>Sun and Shield</title><h1>Sun and Shield</h1><a href="/sun-and-shield-chapter-2/">Chapter 2</a><a href="/sun-and-shield-chapter-1/">Chapter 1</a>',
+      '/manga/slow-series': '<!doctype html><title>Slow Series</title><h1>Slow Series</h1>',
     };
-    await ctx.route(`${site}/**`, (r) => {
+    await ctx.route(`${site}/**`, async (r) => {
       const page = Object.entries(pages).find(([p]) => new URL(r.request().url()).pathname.startsWith(p));
+      if (page?.[0] === '/manga/slow-series') await new Promise((res) => setTimeout(res, 2000)); // time to press Esc
       return page ? r.fulfill({ status: 200, contentType: 'text/html', body: page[1] }) : r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' });
     });
     const ours = () => sw.evaluate(async (host) => [...(await self.shiori.store.loadLibrary()).entries.values()].filter((e) => e.siteId === host), new URL(site).hostname);
@@ -1735,6 +1737,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.waitForSelector('#edit[open]');
       const sun = (await ours()).find((e) => e.name === 'Sun and Shield');
       assert.deepEqual([sun?.slug, sun?.url], ['/sun-and-shield', `${site}/manga/sun-and-shield/`], 'reading /sun-and-shield-chapter-3/ counts');
+      await closeSeries();
+      await add({ url: `${site}/manga/slow-series/` }); // Esc and Cancel while it is being added: it can't be called back, so the dialog stays
+      await app.keyboard.press('Escape');
+      await app.click('#addForm button[value=cancel]');
+      assert.equal(await app.evaluate(() => document.querySelector('#addSeries').open), true, 'still open while adding');
+      await app.waitForSelector('#edit[open]'); // then the series opens, as it does without them
       await closeSeries();
       await add({ url: 'http://192.168.1.10/manga/home-made' });
       await app.waitForSelector('#addErr:not([hidden])');
