@@ -1731,6 +1731,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await app.fill('#addForm [name=url]', 'https://myanimelist.net/manga/21/Death_Note'); // a tracker's page: refused before anything is asked
       await app.click('#addForm button[type=submit]');
       await app.waitForFunction(() => /is a tracker/.test(document.querySelector('#addErr').textContent));
+      await app.fill('#addForm [name=url]', `${site}/manga/`); // the site's list of series: none of them
+      await app.click('#addForm button[type=submit]');
+      await app.waitForFunction(() => /not a series or chapter page/.test(document.querySelector('#addErr').textContent));
+      await app.fill('#addForm [name=url]', 'https://weebcentral.com/chapters/01J76XBCGPAXB5YDDE8YDQQG8M'); // a chapter whose address doesn't say its series
+      await app.click('#addForm button[type=submit]');
+      await app.waitForFunction(() => /can't tell the series from this chapter/.test(document.querySelector('#addErr').textContent));
       await app.fill('#addForm [name=url]', `${site}/manga/gone-series`); // a page that can't be read: the name is asked for
       await app.click('#addForm button[type=submit]');
       await app.waitForFunction(() => /Type its name/.test(document.querySelector('#addErr').textContent));

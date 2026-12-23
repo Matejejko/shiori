@@ -1047,7 +1047,7 @@ async function addByUrl({ url, name: typed, folder, chap }) {
   const { entry, match } = locate(lib0, u.href);
   if (entry) return { already: true, id: entry.id };
   const s = seriesOf(u.href);
-  if (!s || s.slug === '/') throw new Error('That address is not a series or chapter page.');
+  if (!s || s.slug === '/') throw new Error(match?.kind === 'chapter' ? 'Shiori can\'t tell the series from this chapter\'s address: paste the address of its series page.' : 'That address is not a series or chapter page.');
   const { siteId, slug } = s;
   const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
   let name = typed ? typedName(typed) : '';

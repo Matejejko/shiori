@@ -169,6 +169,8 @@ export function nextUp(lib, folder, exceptId) {
 
 // ---- reading before pinning -------------------------------------------------------------
 
+// a site's list of its series (/manga/, /series, /en/…) is none of them: as a series it would take over every one under it
+const LIST_PATH = /^\/(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?|(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?)$/i;
 const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/\d{1,4})?\/?$/i;
 export const SEEN_MAX = 100;
 export const SEEN_TTL = 30 * 86400e3; // forget reads you never pinned after 30 days
@@ -187,6 +189,7 @@ export function seriesOf(url) {
   // generic site: like MangaPin's local sites, the slug is the series path on that host
   const tail = GENERIC_CHAPTER_TAIL.exec(u.pathname);
   const slug = (tail ? u.pathname.slice(0, tail.index) : u.pathname).replace(/\/+$/, '') || '/';
+  if (LIST_PATH.test(slug)) return null;
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
   return { siteId: u.hostname, slug, chap: genericChapter(tail ? tail[0] : u.pathname), generic: true };
 }
