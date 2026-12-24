@@ -656,6 +656,19 @@ test('site moves: the search itself, on comix\'s real move page, with a fake web
   assert.deepEqual([n.to, n.checked, n.of], ['comix.st', 2, 2]);
 });
 
+test('site moves: a parked domain that echoes the address asked ("/title/r0k1-berserk is not here") shows no series', async () => {
+  const { findDomains } = await import('../src/lib/sitehealth.js');
+  const entries = [['a', 'r0k1-berserk', 'Berserk'], ['b', 'x9a2-vagabond', 'Vagabond'], ['c', 'q7c3-monster', 'Monster']].map(([id, slug, name]) => ({ id, siteId: 'comix', slug, name }));
+  const fetchText = async ({ url }) => {
+    const u = new URL(url);
+    if (u.hostname === 'comix.li') return `<title>comix.li may be for sale</title><p>The page you asked for (${u.pathname}) is not here: ${decodeURIComponent(u.href)}</p>`;
+    if (u.hostname === 'comix.st') return `<title>${entries.find((e) => u.pathname.endsWith(e.slug)).name} - Comix</title><link rel="canonical" href="${u.href}">`; // a real one names it, and its own address
+    throw Object.assign(new Error('no'), { kind: 'down' });
+  };
+  const found = await findDomains('comix', { entries, listed: ['comix.li', 'comix.st'], fetchText, now: () => 5 });
+  assert.deepEqual(found.filter((f) => f.host === 'comix.li' || f.host === 'comix.st').map((f) => [f.host, f.checked]).sort(), [['comix.li', 0], ['comix.st', 3]]);
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();

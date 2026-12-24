@@ -72,10 +72,13 @@ export function onHost(url, host) {
   try { const u = new URL(url); u.hostname = host; return u.href; } catch { return null; }
 }
 
-/** Does this page show that series? It answered, is no bot check, and names it. */
-export function showsSeries(text, entry) {
+/** Does this page show that series? It answered, is no bot check, and names it (not only in the address asked, `url`). */
+export function showsSeries(text, entry, url) {
   if (typeof text !== 'string' || isBlockedPage(text)) return false;
-  const t = plain(text);
+  let t = plain(text);
+  // a parked domain may echo the address asked ("/title/r0k1-berserk is not here"): that names no series
+  const path = (() => { try { return new URL(url).pathname.replace(/\/+$/, '').toLowerCase(); } catch { return ''; } })();
+  for (const p of new Set([path, (() => { try { return decodeURIComponent(path); } catch { return path; } })()])) if (p.length > 1) t = t.split(p).join(' ');
   const name = plain(String(entry.name || '')).replace(/\s+/g, ' ').trim().slice(0, 24);
   return name.length >= 3 && t.includes(name);
 }
@@ -127,7 +130,7 @@ export async function findDomains(siteId, { entries, pages = [], listed = [], fe
     for (const e of mine) {
       const url = onHost(seriesUrl(e, { link: true }), host);
       if (!url) continue;
-      try { if (showsSeries(await fetchText({ url }, siteId), e)) checked++; } catch { /* not there */ }
+      try { if (showsSeries(await fetchText({ url }, siteId), e, url)) checked++; } catch { /* not there */ }
     }
     found.push({ host, at: now(), checked, of: mine.length });
   }
