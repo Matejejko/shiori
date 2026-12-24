@@ -216,7 +216,9 @@ starts at the right chapter there.
 A chapter page of a pinned series counts as read once its tab has been in front for **5 seconds** (chapters
 opened in background tabs count when you switch to them; turning pages in a reader that puts the page
 in the address, as MangaDex does, is still that chapter; a site's script
-flicking the address through chapters counts nothing). Progress only moves forward. A chapter more than
+flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
+more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
+Progress only moves forward. A chapter more than
 one past everything Shiori knows (your progress, the newest chapter) is **not saved** right away: a page
 script could have set that address. Shiori asks the site's chapter list at once and saves it if the
 chapter is there; otherwise the box on the page says *not saved* with a **Save ch N** button.
