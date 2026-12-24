@@ -101,6 +101,13 @@ test('CSV import, a series pinned on another computer that has not synced yet: t
   }
 });
 
+test('CSV import: a new series\' id can\'t be worked out from its address (a shared backup could aim at it), and the dry run and the import agree', () => {
+  const csv = 'URL\nhttps://asurascans.com/series/solo-leveling-abc12345\n';
+  const id = (device) => [...planCsv(emptyLibrary(), csv, NOW, device).lib.entries.keys()][0];
+  assert.equal(id('device-1'), id('device-1'), 'the same on one computer');
+  assert.notEqual(id('device-1'), id('device-2'));
+});
+
 test('CSV import: a date that is no real day (0000-00-00, 2024-02-31) is left empty with a warning, not rolled over', () => {
   const rows = ['0000-00-00', '2024-00-00', '2024-02-31', '2024-13-45', '1899-12-31', '2024-02-31T10:00:00Z', '2024-02-29', '2024-05-31T10:00:00+02:00'];
   const { summary, lib } = planCsv(emptyLibrary(), `Name,URL,Started\n${rows.map((d, i) => `S${i},https://d.example/manga/s${i},${d}`).join('\n')}\n`, NOW);

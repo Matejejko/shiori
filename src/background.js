@@ -1331,7 +1331,7 @@ const handlers = {
     }
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      const plan = source === 'csv' ? planCsv(lib, text, Date.now()) : planImport(lib, new Set(await store.coverKeys()), text, mode, Date.now(), source);
+      const plan = source === 'csv' ? planCsv(lib, text, Date.now(), await store.deviceId()) : planImport(lib, new Set(await store.coverKeys()), text, mode, Date.now(), source);
       plan.summary.syncWarning = syncWarning;
       if (apply) {
         if (planId && planId !== plan.summary.planId) throw new Error('PLAN_CHANGED: your library changed since the dry run (a sync ran). Review the new summary.');

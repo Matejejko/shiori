@@ -88,10 +88,11 @@ const STATUS = {
   dropped: 5,
 };
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-// a new series gets the same id in the dry run and when applied (the plan's fingerprint holds the ids), and on two computers importing one file
-function idFor(key, taken) {
+// a new series gets the same id in the dry run and when applied (the plan's fingerprint holds the ids); with this computer's
+// id in it, so a shared backup can't aim at a series by its address (two computers that import one file make two: merged as one series)
+function idFor(key, taken, device) {
   for (let n = 0; ; n++) {
-    const hex = md5(new TextEncoder().encode(`${key}|${n}`));
+    const hex = md5(new TextEncoder().encode(`${device}|${key}|${n}`));
     let id = '';
     for (let i = 0; i < 20; i += 2) id += ALNUM[parseInt(hex.slice(i, i + 2), 16) % 62];
     if (!taken.has(id)) return id;
@@ -107,7 +108,7 @@ const short = (e) => ({ id: e.id, name: e.name, siteId: e.siteId });
  * What importing this CSV would do, as planImport says it ({ summary, lib, covers }), merge only. A row
  * needs the series' address (any manga site, like Pin); rows without one are left out and listed.
  */
-export function planCsv(local, input, now = Date.now()) {
+export function planCsv(local, input, now = Date.now(), device = '') {
   const { rows, delim } = parseCsv(input);
   const lines = rows.map((r, i) => [r, i + 1]).filter(([r]) => r.some((c) => c.trim() !== '')); // [cells, row number]
   if (!lines.length) throw new Error('this file is empty');
@@ -182,7 +183,7 @@ export function planCsv(local, input, now = Date.now()) {
       progress: chap !== undefined ? { chap, ts: time('readTs', 'Last read') ?? 0 } : undefined,
       cLang: 'en', folder, tags: normalizeTags(cell('tags').split(/[,;|]/)).slice(0, 80) /* as Pin: a cell can't flood your tags */, score,
       startTs: time('startTs', 'Started'), endTs: time('endTs', 'Finished'), ts: now, createTs: time('createTs', 'Added') ?? now,
-      id: idFor(key, taken),
+      id: idFor(key, taken, device),
     };
     const e = {};
     for (const k of ENTRY_FIELD_ORDER) if (fields[k] !== undefined) e[k] = fields[k];
