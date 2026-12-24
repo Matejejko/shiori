@@ -48,17 +48,28 @@ test('delete → trash → restore: everything comes back under a new id; refuse
   assert.deepEqual(again.trash[x.id], { at: NOW, gone: NOW });
 });
 
-test('Restore starts at the chapter you read on to while the series was in the trash, as Pin would; an older note does not move it', () => {
-  const read = lib(entry('XXXXXXXXX1', 'a-portrait-of-pride', { progress: { chap: 10, ts: NOW - 5e6 } }));
-  trashEntry(read, 'XXXXXXXXX1', NOW - 4e6); // deleted by mistake
-  for (const [c, t] of [[11, NOW - 3e6], [12, NOW - 2e6]]) assert.ok(noteSeen(read.seen, `https://arenascan.com/a-portrait-of-pride-chapter-${c}/`, t)); // read on: noted as read before pinning
-  const p = read.entries.get(restoreEntry(read, 'XXXXXXXXX1', NOW)).progress;
-  assert.deepEqual([p.chap, p.slug], [12, 'a-portrait-of-pride-chapter-12']);
+test('Restore starts at the next chapter you read while the series was in the trash; one further on waits for you to save it; an older note does not move it', async () => {
+  const one = lib(entry('XXXXXXXXX1', 'a-portrait-of-pride', { progress: { chap: 10, ts: NOW - 5e6 } }));
+  trashEntry(one, 'XXXXXXXXX1', NOW - 4e6); // deleted by mistake
+  assert.ok(noteSeen(one.seen, 'https://arenascan.com/a-portrait-of-pride-chapter-11/', NOW - 3e6)); // read on: noted as read before pinning
+  const p = one.entries.get(restoreEntry(one, 'XXXXXXXXX1', NOW)).progress;
+  assert.deepEqual([p.chap, p.slug], [11, 'a-portrait-of-pride-chapter-11']);
+  // further on (12: 11 read too, or only a look at the newest): not taken (it was not asked); the library asks with Save ch 12
+  const two = lib(entry('XXXXXXXXX3', 'a-portrait-of-pride', { progress: { chap: 10, ts: NOW - 5e6 } }));
+  trashEntry(two, 'XXXXXXXXX3', NOW - 4e6);
+  for (const [c, t] of [[11, NOW - 3e6], [12, NOW - 2e6]]) assert.ok(noteSeen(two.seen, `https://arenascan.com/a-portrait-of-pride-chapter-${c}/`, t));
+  const id2 = restoreEntry(two, 'XXXXXXXXX3', NOW);
+  assert.equal(two.entries.get(id2).progress.chap, 10, 'a skip is not saved without asking');
+  const { takeSeen } = await import('../src/lib/library.js');
+  assert.deepEqual(takeSeen(two, id2, NOW - 4e6, NOW), { id: id2, chap: 12, known: 10, url: 'https://arenascan.com/a-portrait-of-pride-chapter-12/' });
+  assert.equal(two.entries.get(id2).progress.chap, 10);
   // noted before the delete (read before you pinned it, then set back by hand): it comes back where you left it
   const back = lib(entry('XXXXXXXXX2', 'a-portrait-of-pride', { progress: { chap: 5, ts: NOW - 5e6 } }));
   assert.ok(noteSeen(back.seen, 'https://arenascan.com/a-portrait-of-pride-chapter-14/', NOW - 6e6));
   trashEntry(back, 'XXXXXXXXX2', NOW - 4e6);
-  assert.equal(back.entries.get(restoreEntry(back, 'XXXXXXXXX2', NOW)).progress.chap, 5);
+  const id3 = restoreEntry(back, 'XXXXXXXXX2', NOW);
+  assert.equal(back.entries.get(id3).progress.chap, 5);
+  assert.equal(takeSeen(back, id3, NOW - 4e6, NOW), null);
 });
 
 test('two computers: a restore on one takes it out of the other\'s trash; a delete there does not bring the old copy back', () => {

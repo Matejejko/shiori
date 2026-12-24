@@ -144,11 +144,14 @@ export function trackVisit(lib, url, now = Date.now(), { bumpLatest = true } = {
  * site has no number in between), remembered per series by the background.
  * @returns {{id:string, chap:number, known:number|null} | null} known: your progress, null if not started
  */
+/** Read in order: any part of the next chapter (6.2 -> 7.1), or ch 0, 1 of a series you haven't started. Further is a skip. */
+export const inOrder = (chap, read) => chap < Math.floor(read ?? 0) + 2;
+
 export function farRead(lib, url, gap = null) {
   const { entry, match } = locate(lib, url);
   if (!entry || !match || match.kind !== 'chapter' || !isNum(match.chap)) return null;
   const read = isNum(entry.progress?.chap) ? entry.progress.chap : null;
-  if (match.chap < Math.floor(read ?? 0) + 2) return null; // any part of the next chapter (6.2 -> 7.1); a new series: 0, 1
+  if (inOrder(match.chap, read)) return null;
   if (gap && gap.from === read && gap.chap === match.chap) return null;
   // the next chapter the site lists after your progress (63 -> 65), as the last release check found it
   if (entry.next && isNum(entry.next.chap) && entry.next.chap > (read ?? -1) && freshNext(entry) && match.chap === entry.next.chap) return null;

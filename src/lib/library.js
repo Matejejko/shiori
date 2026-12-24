@@ -4,10 +4,10 @@ import { referencedImgKeys, verifyCover, withField, ID_RE } from './mangapin.js'
 import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash } from './merge.js';
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
-import { getAdapter, matchUrl, liveUrl } from './adapters.js';
+import { getAdapter, matchUrl, liveUrl, chapterUrl } from './adapters.js';
 import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
-import { seenFor } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
+import { seenFor, inOrder } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
 
 export function emptyLibrary() {
   return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, trash: {}, layoutTs: 0 };
@@ -344,12 +344,23 @@ export function restoreEntry(lib, id, now = Date.now()) {
   const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
   const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
   addEntry(lib, e, now);
-  // read on while it was in the trash (noted as read before pinning): like Pin and Move, start there (forward only)
-  const r = seenFor(lib.seen, e.siteId, e.slug, now);
-  if (r && r.ts >= t.at) setProgress(lib, fresh, r.chap, { slug: r.slug, now });
+  takeSeen(lib, fresh, t.at, now); // read on while it was in the trash
   const at = Math.max(now, t.at); // (see purgeTrash)
   lib.trash = { ...lib.trash, [id]: { at, gone: at } };
   return fresh;
+}
+
+/**
+ * Where you read on to there before (noted as read before pinning, since `since`), for Move and Restore: the next chapter is
+ * taken (forward only). One further on may have been only a look: it is left as it is, and returned ({id, chap, known, url})
+ * for you to save, as a skip is (a notice asks).
+ */
+export function takeSeen(lib, id, since = 0, now = Date.now()) {
+  const e = lib.entries.get(id), r = e && seenFor(lib.seen, e.siteId, e.slug, now);
+  if (!r || !(r.ts >= since)) return null;
+  const p = e.progress?.chap, read = typeof p === 'number' ? p : null;
+  if (inOrder(r.chap, read)) { setProgress(lib, id, r.chap, { slug: r.slug, now }); return null; }
+  return { id, chap: r.chap, known: read, url: chapterUrl(e, { chap: r.chap, slug: r.slug }) };
 }
 
 /** Delete series from the trash for good (all of it without ids): on every synced device. */

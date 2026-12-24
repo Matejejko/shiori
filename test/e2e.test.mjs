@@ -986,6 +986,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const prog = () => sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)).progress.chap, pinId);
     for (let i = 0; i < 80 && (await prog()) !== 41; i++) await new Promise((res) => setTimeout(res, 100));
     assert.equal(await until((st) => /Undo/.test((st.root.querySelector('.box') ? st.text() : '')) || null, 'Undo'), true);
+    // a page turn (a reader that puts its page in the address): still this chapter's Undo, at once (not only once
+    // the page has counted again, 5 s later)
+    await pg.evaluate(() => history.replaceState({}, '', location.pathname + '?page=1'));
+    await new Promise((res) => setTimeout(res, 1000)); // (the box is drawn again for that address, small)
+    if (!(await isOpen())) { await pg.mouse.move(r.x - 300, r.y); await pg.mouse.move(r.x - 30, r.y, { steps: 4 }); await waitOpen(true, 'reopen after the page turn'); }
+    assert.equal(await inTab((st) => /Undo/.test(st.text())), true, 'Undo on another page of the chapter');
     await inTab((st) => st.click('undo'));
     for (let i = 0; i < 50 && (await prog()) !== 40; i++) await new Promise((res) => setTimeout(res, 100));
     assert.equal(await prog(), 40);
@@ -1481,6 +1487,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       assert.ok(await sw.evaluate((i) => self.shiori.store.getEntry(i), x), 'the series is back');
       const notices = await sw.evaluate(async () => (await chrome.storage.local.get('notices')).notices || []);
       assert.ok(notices.some((n) => n.kind === 'restored' && n.id === x), JSON.stringify(notices));
+      // its Delete it again: into the trash, as any delete (not gone for good)
+      await sw.evaluate((nid) => self.shiori.handlers.notice({ nid, act: 'fix' }), notices.find((n) => n.kind === 'restored' && n.id === x).nid);
+      const lib = await sw.evaluate(async (i) => { const l = await self.shiori.store.loadLibrary(); return { live: l.entries.has(i), trashed: !!l.trash?.[i]?.e }; }, x);
+      assert.deepEqual(lib, { live: false, trashed: true });
     } finally {
       await ctx.unroute('https://dav.test/**');
       await sw.evaluate((k) => chrome.storage.local.set({ ...k, notices: [] }), kept);
@@ -2041,6 +2051,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       }
       assert.deepEqual((await skipped()).map((n) => [n.name, n.chap]), [['Skip B', 40]]);
       assert.equal(await chapOf('E2eSkipB01'), 22);
+      // its notice says why (the box is on here): not "the reading box is off"
+      await app.waitForFunction(() => /Skip B: ch 40 not saved.*this site doesn't let Shiori show it/.test(document.querySelector('#notices')?.textContent || ''), null, { timeout: 5000 });
     } finally {
       await pg.close();
       await sw.evaluate(async () => {
@@ -2076,9 +2088,20 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
-  await t.test('two skip notices made in the same millisecond keep their own Save; page jumps keep the newest 300 series', async () => {
+  await t.test('two skip notices made in the same millisecond keep their own Save; the 20 notices kept lose skips first; page jumps keep the newest 300 series, of one or two missing numbers', async () => {
     await skipSeries();
     try {
+      // 20 notices are kept: skips go first (one per series, and many with the box off), not another kind
+      const kept = await sw.evaluate(async () => {
+        const { notices: before = [] } = await chrome.storage.local.get('notices');
+        await chrome.storage.local.set({ notices: [{ kind: 'restored', id: 'E2eKeptR', name: 'Kept', nid: 'r1', at: 1 }, ...Array.from({ length: 19 }, (_, i) => ({ kind: 'skipped', id: `E2eFake${i}`, name: 'x', chap: 9, url: 'https://arenascan.com/x-chapter-9/', nid: `s${i}`, at: 2 + i }))] });
+        try {
+          await self.shiori.noteSkip({ id: 'E2eSkipA01', chap: 30 }, 'https://arenascan.com/e2e-skip-a-chapter-30/');
+          const { notices } = await chrome.storage.local.get('notices');
+          return [notices.length, notices.some((n) => n.kind === 'restored'), notices.some((n) => n.id === 'E2eFake0'), notices.some((n) => n.id === 'E2eSkipA01')];
+        } finally { await chrome.storage.local.set({ notices: before }); }
+      });
+      assert.deepEqual(kept, [20, true, false, true]);
       const r = await sw.evaluate(async () => {
         const real = Date.now;
         Date.now = () => 1.7e12;
@@ -2095,10 +2118,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
         for (let i = 300; i >= 0; i--) await self.shiori.rememberGap(`https://arenascan.com/manga/e2e-gap-${String(i).padStart(3, '0')}/`, 1, 3);
         const gaps = (await chrome.storage.session.get('gaps')).gaps;
         const keys = (Array.isArray(gaps) ? gaps.map(([k]) => k) : Object.keys(gaps || {})).join(' ');
+        // a next link 18 chapters on (broken, or a page's script) is no gap: reading it asks; two missing numbers are one
+        await self.shiori.rememberGap('https://arenascan.com/manga/e2e-gap-far/', 22, 40);
+        await self.shiori.rememberGap('https://arenascan.com/manga/e2e-gap-two/', 22, 25);
+        const more = JSON.stringify((await chrome.storage.session.get('gaps')).gaps);
         await chrome.storage.session.remove('gaps');
-        return { nids: new Set(mine.map((n) => n.nid)).size, left, a: a.progress.chap, b: b.progress.chap, kept: keys.split(' ').length, newest: keys.includes('e2e-gap-000'), oldest: keys.includes('e2e-gap-300') };
+        return { nids: new Set(mine.map((n) => n.nid)).size, left, a: a.progress.chap, b: b.progress.chap, kept: keys.split(' ').length, newest: keys.includes('e2e-gap-000'), oldest: keys.includes('e2e-gap-300'), far: more.includes('e2e-gap-far'), two: more.includes('e2e-gap-two') };
       });
-      assert.deepEqual(r, { nids: 2, left: ['E2eSkipA01'], a: 22, b: 60, kept: 300, newest: true, oldest: false });
+      assert.deepEqual(r, { nids: 2, left: ['E2eSkipA01'], a: 22, b: 60, kept: 300, newest: true, oldest: false, far: false, two: true });
     } finally {
       await sw.evaluate(async () => {
         const { notices = [] } = await chrome.storage.local.get('notices');
@@ -2150,6 +2177,38 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
+  await t.test('a site that fails one release run is not looked for elsewhere (a site down for a moment); failing the next run too, it is', async () => {
+    const r = await sw.evaluate(async () => {
+      const { store, handlers } = self.shiori, id = 'TwoFail001', S = '01KB7YRNH4N0TQG3M75SB3ZP1A';
+      const cfg = await store.getConfig();
+      const { relchk: relchk0 = {}, siteHealth: health0 = {} } = await chrome.storage.local.get(['relchk', 'siteHealth']);
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary();
+        lib.entries.set(id, { ...lib.entries.get(lib.order[0]), id, siteId: 'weebcentral', slug: S, url: `https://weebcentral.com/series/${S}`, name: 'Two fails', img: undefined, folder: cfg.releaseFolder });
+        lib.order.push(id);
+        await store.saveLibrary(lib);
+      });
+      // a scheduled run with this series the only one due (every other one checked just now), the site never failed before
+      const ids = [...(await store.loadLibrary()).entries.keys()];
+      const due = async () => chrome.storage.local.set({ relchk: Object.fromEntries(ids.filter((k) => k !== id).map((k) => [k, Date.now()])) });
+      const { weebcentral: _, ...rest } = health0;
+      await chrome.storage.local.set({ siteHealth: rest });
+      const looked = async () => (await chrome.storage.local.get('siteHealth')).siteHealth?.weebcentral?.looked;
+      try {
+        await due();
+        const one = await self.shiori.runReleaseChecks({}); // (nothing answers here)
+        const first = await looked();
+        await due();
+        await self.shiori.runReleaseChecks({});
+        return { kind: one.errors?.[0]?.kind, first: first ?? null, second: typeof (await looked()) === 'number' };
+      } finally {
+        await handlers.remove({ id });
+        await chrome.storage.local.set({ relchk: relchk0, siteHealth: health0 });
+      }
+    });
+    assert.deepEqual(r, { kind: 'down', first: null, second: true });
+  });
+
   await t.test('Pin and Move on a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series', async () => {
     // MangaThemesia sites, which Shiori has no adapter for: the series at /manga/x/, its chapters at /x-chapter-N/
     const series = (n) => `<!doctype html><title>${n}</title><h1>${n}</h1><a href="/${n}-chapter-2/">Chapter 2</a><a href="/${n}-chapter-1/">Chapter 1</a>`;
@@ -2161,6 +2220,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     try {
       await pg.goto('https://themesia.example/manga/sun-and-shield/');
       const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+      // the popup's Pin is for the page it showed: the tab gone on to another series meanwhile pins nothing
+      const stale = await sw.evaluate((t) => self.shiori.handlers.pin({ tabId: t, folder: 1, url: 'https://themesia.example/manga/moon-and-spear/' }).then(() => 'pinned', (e) => e.message), tabId);
+      assert.match(stale, /The page changed/);
       const pinned = await sw.evaluate((t) => self.shiori.handlers.pin({ tabId: t, folder: 1 }), tabId);
       const moved = await sw.evaluate(async () => {
         const { store, handlers } = self.shiori, id = 'MoveElse01';
@@ -2172,6 +2234,67 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       assert.deepEqual([b.slug, b.url], ['/moon-and-spear', 'https://themesia.example/manga/moon-and-spear/']);
       await sw.evaluate(async (ids) => { for (const i of ids) await self.shiori.handlers.remove({ id: i }); }, [a.id, b.id]);
     } finally { await pg.close(); await ctx.unroute('https://themesia.example/**'); }
+  });
+
+  await t.test('Move and Restore: the next chapter you read there before is taken; one further on asks in a notice (Save ch N); Move refuses the home network, a tracker and a page that doesn\'t exist', async () => {
+    const page = readFileSync(join(SITE_FIXTURES, 'arena-series.html'), 'utf8');
+    await ctx.route('https://arenascan.com/manga/e2e-move-*/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: page }));
+    const skipped = () => sw.evaluate(async () => (await self.shiori.handlers.notices()).filter((n) => n.kind === 'skipped').map((n) => [n.name, n.chap, n.from, n.why ?? null, n.nid]));
+    const ids = [];
+    try {
+      const r = await sw.evaluate(async () => {
+        const { store, handlers } = self.shiori;
+        await store.withLock(async () => {
+          const lib = await store.loadLibrary();
+          for (const [id, name] of [['E2eMoveA01', 'Move Next'], ['E2eMoveB01', 'Move Far']]) {
+            lib.entries.set(id, { ...lib.entries.get(lib.order[0]), id, slug: id.toLowerCase(), name, img: undefined, progress: { chap: 5, ts: Date.now() - 1e6 } });
+            lib.order.push(id);
+          }
+          // read on the new site before moving there (noted as read before pinning): ch 6, the next one; ch 9, further on
+          lib.seen['arena|e2e-move-next'] = { chap: 6, slug: 'e2e-move-next-chapter-6', ts: Date.now() };
+          lib.seen['arena|e2e-move-far'] = { chap: 9, slug: 'e2e-move-far-chapter-9', ts: Date.now() };
+          await store.saveLibrary(lib);
+        });
+        const refused = [];
+        for (const url of ['http://192.168.1.20/manga/x/', 'https://myanimelist.net/manga/2/Berserk', 'https://arenascan.com/manga/gone-series/'])
+          refused.push(await handlers.move({ id: 'E2eMoveA01', url }).then(() => 'moved', (e) => e.message));
+        const a = await handlers.move({ id: 'E2eMoveA01', url: 'https://arenascan.com/manga/e2e-move-next/' });
+        const b = await handlers.move({ id: 'E2eMoveB01', url: 'https://arenascan.com/manga/e2e-move-far/' });
+        const [ea, eb] = await Promise.all([a.id, b.id].map((i) => store.getEntry(i)));
+        return { refused, ids: [a.id, b.id], chaps: [ea.progress.chap, eb.progress.chap] };
+      });
+      ids.push(...r.ids);
+      assert.match(r.refused[0], /home network/);
+      assert.match(r.refused[1], /myanimelist\.net is a tracker/);
+      assert.match(r.refused[2], /doesn't exist/);
+      assert.deepEqual(r.chaps, [6, 5], 'the next chapter is taken; one further on is not saved without asking');
+      let list = await skipped();
+      assert.deepEqual(list.map((n) => n.slice(0, 4)), [['Move Far', 9, 5, 'move']]);
+      await app.waitForFunction(() => /Move Far: ch 9 not saved.*before you moved the series here/.test(document.querySelector('#notices')?.textContent || ''), null, { timeout: 5000 });
+      await sw.evaluate((nid) => self.shiori.handlers.notice({ nid, act: 'fix' }), list[0][4]); // Save ch 9: its address is the series' on the new site
+      assert.equal(await chapOf(r.ids[1]), 9);
+      // Restore: ch 8 of "Move Next" opened while it was in the trash is further on (it is at 6): asked, not taken
+      const back = await sw.evaluate(async (id) => {
+        const { store, handlers } = self.shiori;
+        await handlers.remove({ id });
+        await store.withLock(async () => { const lib = await store.loadLibrary(); lib.seen['arena|e2e-move-next'] = { chap: 8, slug: 'e2e-move-next-chapter-8', ts: Date.now() + 1 }; await store.saveLibrary(lib); });
+        const { id: fresh } = await handlers.restore({ id });
+        return { id: fresh, chap: (await store.getEntry(fresh)).progress.chap };
+      }, r.ids[0]);
+      ids.push(back.id);
+      assert.equal(back.chap, 6);
+      list = await skipped();
+      assert.deepEqual(list.map((n) => n.slice(0, 4)), [['Move Next', 8, 6, 'restore']]);
+      await app.waitForFunction(() => /Move Next: ch 8 not saved.*while the series was in the trash/.test(document.querySelector('#notices')?.textContent || ''), null, { timeout: 5000 });
+    } finally {
+      await ctx.unroute('https://arenascan.com/manga/e2e-move-*/');
+      await sw.evaluate(async (all) => {
+        const { notices = [] } = await chrome.storage.local.get('notices');
+        await chrome.storage.local.set({ notices: notices.filter((n) => n.kind !== 'skipped') });
+        for (const id of ['E2eMoveA01', 'E2eMoveB01', ...all]) await self.shiori.handlers.remove({ id }).catch(() => {});
+        await self.shiori.handlers.purgeTrash();
+      }, ids);
+    }
   });
 
   await t.test('CSV: a spreadsheet merges in (new series added, a series you have only moves forward), and Export CSV lists the library', async () => {
@@ -2215,7 +2338,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await ctx.route('https://arenascan.com/manga/**', (r) => r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' }));
     await ctx.route(`${site}/**`, async (r) => {
       const page = Object.entries(pages).find(([p]) => new URL(r.request().url()).pathname.startsWith(p));
-      if (page?.[0] === '/manga/slow-series') await new Promise((res) => setTimeout(res, 2000)); // time to press Esc
+      if (page?.[0] === '/manga/slow-series') await new Promise((res) => setTimeout(res, 4000)); // time to press Esc and Cancel (2 s was sometimes too short)
       if (new URL(r.request().url()).pathname.startsWith('/manga/gone-series')) return r.fulfill({ status: 403, contentType: 'text/html', body: '<title>Forbidden</title>' });
       return page ? r.fulfill({ status: 200, contentType: 'text/html', body: page[1] }) : r.fulfill({ status: 404, contentType: 'text/html', body: '<title>Not found</title>' });
     });
@@ -2326,10 +2449,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
         const { id } = await self.shiori.handlers.addByUrl({ url: `${site}/manga/nightwalker-old/`, folder: 1 });
         const e = await self.shiori.store.getEntry(id);
         await self.shiori.handlers.remove({ id });
-        return { slug: e.slug, url: e.url };
+        // an old chapter's address sent on to the series page: added at that chapter
+        const { id: id2 } = await self.shiori.handlers.addByUrl({ url: `${site}/manga/nightwalker-old/chapter-5/`, folder: 1 });
+        const e2 = await self.shiori.store.getEntry(id2);
+        await self.shiori.handlers.remove({ id: id2 });
+        return { slug: e.slug, url: e.url, at: [e2.slug, e2.progress?.chap] };
       } finally { self.fetch = real; }
     });
-    assert.deepEqual(r, { slug: '/manga/night-walker', url: 'https://renamed.example/manga/night-walker' });
+    assert.deepEqual(r, { slug: '/manga/night-walker', url: 'https://renamed.example/manga/night-walker', at: ['/manga/night-walker', 5] });
   });
 
   await t.test('the home network: a site that sends Shiori there gets no request through, an answer from there is not read, a sync server there is still asked', async () => {
@@ -2423,9 +2550,17 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForSelector('#trash .trash-item'); // the page follows the library
     await app.click('#emptyTrash');
     await app.waitForSelector('dialog#confirm[open]');
+    // one deleted while you confirm (your other computer's, by a sync): not one you saw, so it stays
+    await sw.evaluate(async () => {
+      const { store, handlers } = self.shiori;
+      await store.withLock(async () => { const lib = await store.loadLibrary(); lib.entries.set('E2eLateDel', { ...lib.entries.get(lib.order[0]), id: 'E2eLateDel', slug: 'e2e-late-del', name: 'Late delete', img: undefined }); lib.order.push('E2eLateDel'); await store.saveLibrary(lib); });
+      await handlers.remove({ id: 'E2eLateDel' });
+    });
     await app.click('#confirm .c-ok');
+    await app.waitForFunction(() => [...document.querySelectorAll('#trash .trash-item strong')].map((n) => n.textContent).join() === 'Late delete');
+    assert.deepEqual(await sw.evaluate(async (id) => { const t = (await self.shiori.store.loadLibrary()).trash; return [!!t[id].e, !!t.E2eLateDel?.e]; }, back.id), [false, true]);
+    await sw.evaluate(() => self.shiori.handlers.purgeTrash());
     await app.waitForSelector('#trash p.muted');
-    assert.equal(await sw.evaluate(async (id) => (await self.shiori.store.loadLibrary()).trash[id].e, back.id), undefined);
     await app.click('#folderTabs button[data-folder=""]');
   });
 

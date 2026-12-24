@@ -3,12 +3,14 @@ import { h, clear, send, ago } from '../ui/dom.js';
 import { $, announce, confirmBox, labelFor } from './shared.js';
 
 const DAY = 86400e3;
+let shown = []; // the ids in the list on screen (Empty trash)
 
 export async function renderTrash() {
   const box = $('trash');
   let list;
   try { list = await send('trash'); } catch (e) { clear(box).append(h('p', { class: 'err-text', text: e.message })); return; }
   $('emptyTrash').hidden = !list.length;
+  shown = list.map((t) => t.id);
   if (!list.length) { clear(box).append(h('p', { class: 'muted', text: 'Nothing in the trash. Series you delete wait here for 30 days.' })); return; }
   clear(box).append(...list.map((t) => {
     const left = Math.max(1, Math.ceil((t.at + 30 * DAY - Date.now()) / DAY));
@@ -38,8 +40,9 @@ export async function renderTrash() {
 }
 
 $('emptyTrash').addEventListener('click', async () => {
+  const ids = shown; // what you saw when you pressed it: one a sync brings in while you confirm stays
   if (!(await confirmBox('Empty the trash?', 'Every series in it is deleted for good, on all your synced computers too.', 'Empty trash'))) return;
-  try { await send('purgeTrash'); } catch (e) { announce(e.message); }
+  try { await send('purgeTrash', { ids }); } catch (e) { announce(e.message); }
   await renderTrash();
   Object.assign($('trash'), { tabIndex: -1 }).focus(); // (its button is hidden now)
 });
