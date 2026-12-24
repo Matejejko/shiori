@@ -712,6 +712,25 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await setTags(was);
   });
 
+  await t.test('the series window opens for a series whose dates an import brought as text or out of range', async () => {
+    const id = await app.evaluate(async () => (await import('./shared.js')).state.lib.entries[0].id);
+    const was = await sw.evaluate((i) => self.shiori.store.getEntry(i), id);
+    const put = (e) => sw.evaluate((e) => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      lib.entries.set(e.id, e);
+      await self.shiori.store.saveLibrary(lib);
+    }), e);
+    await put({ ...was, startTs: '2024-05-31', endTs: 1e20 }); // (MangaPin's importer keeps them)
+    await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
+    await app.click(`#grid .tile[data-id="${id}"]`);
+    await app.waitForSelector('dialog#edit[open]', { timeout: 3000 });
+    await app.click('#edit .edit-toggle');
+    assert.deepEqual([await app.inputValue('#edit input[type=date] >> nth=0'), await app.inputValue('#edit input[type=date] >> nth=1')], ['', '']);
+    await app.keyboard.press('Escape');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+    await put(was);
+  });
+
   await t.test('a series without a cover gets one uploaded from a file', async () => {
     await app.click('#folderTabs button[data-folder=""]');
     await app.click('#grid .tile >> nth=0');

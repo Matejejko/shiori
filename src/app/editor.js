@@ -10,7 +10,10 @@ import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, u
 // editor
 
 function numOrEmpty(v) { return v === undefined || v === null ? '' : String(v); }
-const toDateInput = (ts) => (ts ? new Date(ts - new Date(ts).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '');
+const toDateInput = (ts) => {
+  const d = new Date(ts && typeof ts === 'number' ? ts - new Date(ts).getTimezoneOffset() * 60000 : NaN);
+  return isNaN(d) ? '' : d.toISOString().slice(0, 10); // none, or an imported one that is no time (text, out of range)
+};
 const fromDateInput = (s) => (s ? new Date(s + 'T12:00:00').getTime() : undefined);
 
 // close the series window, but ask first when edits would be lost (set per window in openEditor)
