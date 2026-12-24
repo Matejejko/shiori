@@ -225,8 +225,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       Object.defineProperty(rt, 'sendMessage', { configurable: true, writable: true, value: async (m) => (m.type === 'exportFile' ? { ok: true, result: { id: 'big', name: 'Shiori-big.json', size: text.length } }
         : m.type === 'exportPart' ? { ok: true, result: text.slice(m.from, m.to) } : real(m)) });
     });
-    const [big] = await Promise.all([app.waitForEvent('download'), app.click('#export')]);
-    await app.evaluate(() => Object.defineProperty(chrome.runtime, 'sendMessage', { configurable: true, writable: true, value: self.e2eSend }));
+    let big;
+    try { [big] = await Promise.all([app.waitForEvent('download'), app.click('#export')]); } finally {
+      await app.evaluate(() => Object.defineProperty(chrome.runtime, 'sendMessage', { configurable: true, writable: true, value: self.e2eSend }));
+    }
     assert.equal(readFileSync(await big.path(), 'utf8').slice(-3), '😀"', 'the emoji arrives whole');
   });
 
@@ -721,19 +723,23 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await self.shiori.store.saveLibrary(lib);
     }), [[a, b], tags]);
     await setTags([['Rival Arc'], ['Rival arc']]);
-    await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
-    await app.click('#folderTabs button[data-folder=""]');
-    await app.click(`#grid .tile[data-id="${b}"]`);
-    await app.waitForSelector('dialog#edit[open]');
-    await app.click('#edit .edit-toggle');
-    const ticked = (v) => app.$eval(`#edit .tagpick input[value="${v}"]`, (x) => x.checked).catch(() => 'no such tag');
-    assert.equal(await ticked('Rival arc'), true);
-    await app.click('#edit .tagpick summary');
-    await app.check('#edit .tagpick input[value="Action"]');
-    await app.click('#edit button[type=submit]');
-    await app.waitForSelector('dialog#edit', { state: 'hidden' });
-    assert.deepEqual((await sw.evaluate((i) => self.shiori.store.getEntry(i), b)).tags, ['Rival arc', 'Action']);
-    await setTags(was);
+    try {
+      await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
+      await app.click('#folderTabs button[data-folder=""]');
+      await app.click(`#grid .tile[data-id="${b}"]`);
+      await app.waitForSelector('dialog#edit[open]');
+      await app.click('#edit .edit-toggle');
+      const ticked = (v) => app.$eval(`#edit .tagpick input[value="${v}"]`, (x) => x.checked).catch(() => 'no such tag');
+      assert.equal(await ticked('Rival arc'), true);
+      await app.click('#edit .tagpick summary');
+      await app.check('#edit .tagpick input[value="Action"]');
+      await app.click('#edit button[type=submit]');
+      await app.waitForSelector('dialog#edit', { state: 'hidden' });
+      assert.deepEqual((await sw.evaluate((i) => self.shiori.store.getEntry(i), b)).tags, ['Rival arc', 'Action']);
+    } finally {
+      await app.evaluate(() => document.querySelector('dialog#edit[open]')?.close()); // (a step that failed left it open)
+      await setTags(was);
+    }
   });
 
   await t.test('the series window opens for a series whose dates an import brought as text or out of range', async () => {
@@ -745,14 +751,18 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await self.shiori.store.saveLibrary(lib);
     }), e);
     await put({ ...was, startTs: '2024-05-31', endTs: 1e20 }); // (MangaPin's importer keeps them)
-    await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
-    await app.click(`#grid .tile[data-id="${id}"]`);
-    await app.waitForSelector('dialog#edit[open]', { timeout: 3000 });
-    await app.click('#edit .edit-toggle');
-    assert.deepEqual([await app.inputValue('#edit input[type=date] >> nth=0'), await app.inputValue('#edit input[type=date] >> nth=1')], ['', '']);
-    await app.keyboard.press('Escape');
-    await app.waitForSelector('dialog#edit', { state: 'hidden' });
-    await put(was);
+    try {
+      await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
+      await app.click(`#grid .tile[data-id="${id}"]`);
+      await app.waitForSelector('dialog#edit[open]', { timeout: 3000 });
+      await app.click('#edit .edit-toggle');
+      assert.deepEqual([await app.inputValue('#edit input[type=date] >> nth=0'), await app.inputValue('#edit input[type=date] >> nth=1')], ['', '']);
+      await app.keyboard.press('Escape');
+      await app.waitForSelector('dialog#edit', { state: 'hidden' });
+    } finally {
+      await app.evaluate(() => document.querySelector('dialog#edit[open]')?.close()); // (a step that failed left it open)
+      await put(was);
+    }
   });
 
   await t.test('a series without a cover gets one uploaded from a file', async () => {
@@ -893,24 +903,22 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const cfgIs = async (k, v) => { for (let i = 0; i < 50 && (await getCfg())[k] !== v; i++) await new Promise((r) => setTimeout(r, 100)); assert.equal((await getCfg())[k], v); };
     const c0 = await getCfg();
     const theme = c0.theme === 'dark' ? 'light' : 'dark', side = c0.boxSide === 'left' ? 'right' : 'left';
-    // a second library tab, its Settings open: the theme you pick in the first is older news there
-    const other = await ctx.newPage();
-    await other.goto(`${base}/src/app/app.html`);
-    await other.waitForSelector('#folderTabs .tab .count', { state: 'attached' }); // loaded
-    await other.click('#openSettings'); await other.click('#menu button[data-tab=prefs]');
-    await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
-    await app.check(`#prefs input[name=theme][value=${theme}]`);
-    await cfgIs('theme', theme);
-    await other.check(`#prefs input[name=boxSide][value=${side}]`);
-    await cfgIs('boxSide', side);
-    assert.equal((await getCfg()).theme, theme, 'the other tab sent its older theme back');
-    await other.close();
-    // opened while a big library still loads: the page shows your settings once it has them, and a Save
-    // with the folder list still empty keeps the folder release checks count
-    await sw.evaluate(() => self.shiori.store.setConfig({ pageIndicator: true, releaseFolder: 2 }));
-    await sw.evaluate(() => { self.shiori.realLibrary = self.shiori.handlers.library; self.shiori.handlers.library = async (m) => { await new Promise((r) => setTimeout(r, 1500)); return self.shiori.realLibrary(m); }; });
-    const slow = await ctx.newPage();
+    const other = await ctx.newPage(), slow = await ctx.newPage();
     try {
+      // a second library tab, its Settings open: the theme you pick in the first is older news there
+      await other.goto(`${base}/src/app/app.html`);
+      await other.waitForSelector('#folderTabs .tab .count', { state: 'attached' }); // loaded
+      await other.click('#openSettings'); await other.click('#menu button[data-tab=prefs]');
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
+      await app.check(`#prefs input[name=theme][value=${theme}]`);
+      await cfgIs('theme', theme);
+      await other.check(`#prefs input[name=boxSide][value=${side}]`);
+      await cfgIs('boxSide', side);
+      assert.equal((await getCfg()).theme, theme, 'the other tab sent its older theme back');
+      // opened while a big library still loads: the page shows your settings once it has them, and a Save
+      // with the folder list still empty keeps the folder release checks count
+      await sw.evaluate(() => self.shiori.store.setConfig({ pageIndicator: true, releaseFolder: 2 }));
+      await sw.evaluate(() => { self.shiori.realLibrary = self.shiori.handlers.library; self.shiori.handlers.library = async (m) => { await new Promise((r) => setTimeout(r, 1500)); return self.shiori.realLibrary(m); }; });
       await slow.goto(`${base}/src/app/app.html`);
       await slow.click('#openSettings'); await slow.click('#menu button[data-tab=prefs]');
       await slow.waitForSelector('#folderTabs .tab .count', { state: 'attached' }); // loaded
@@ -921,10 +929,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await slow.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
       assert.equal((await getCfg()).releaseFolder, 2);
     } finally {
-      await sw.evaluate(() => { self.shiori.handlers.library = self.shiori.realLibrary; });
-      await slow.close();
+      await sw.evaluate(() => { if (self.shiori.realLibrary) self.shiori.handlers.library = self.shiori.realLibrary; });
+      await other.close(); await slow.close();
+      await sw.evaluate((c) => self.shiori.store.setConfig(c), { theme: c0.theme, boxSide: c0.boxSide, releaseFolder: c0.releaseFolder, pageIndicator: c0.pageIndicator });
     }
-    await sw.evaluate((c) => self.shiori.store.setConfig(c), { theme: c0.theme, boxSide: c0.boxSide, releaseFolder: c0.releaseFolder });
   });
 
   await t.test('reading box: a small tab while reading (next chapter one click away), full or on the left when set', async () => {
@@ -1810,16 +1818,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       return id;
     }), S);
     const pg = await ctx.newPage();
-    await pg.bringToFront();
-    await pg.goto(`https://weebcentral.com/chapters/${CID}`);
-    for (let i = 0; i < 150 && !lists; i++) await pg.waitForTimeout(100); // after 5 s in front: a far read, so the site is asked
-    assert.equal(lists, 1, 'the site was asked');
-    await pg.waitForTimeout(6000); // (it was asked again every 1.5 s while the tab stayed open)
-    assert.equal(lists, 1, `the site was asked ${lists} times`);
-    assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), id)).progress.chap, 5, 'Save ch 999 in the box decides');
-    await pg.close();
-    await ctx.unroute('https://weebcentral.com/**');
-    await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), id);
+    try {
+      await pg.bringToFront();
+      await pg.goto(`https://weebcentral.com/chapters/${CID}`);
+      for (let i = 0; i < 150 && !lists; i++) await pg.waitForTimeout(100); // after 5 s in front: a far read, so the site is asked
+      assert.equal(lists, 1, 'the site was asked');
+      await pg.waitForTimeout(6000); // (it was asked again every 1.5 s while the tab stayed open)
+      assert.equal(lists, 1, `the site was asked ${lists} times`);
+      assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), id)).progress.chap, 5, 'Save ch 999 in the box decides');
+    } finally {
+      await pg.close();
+      await ctx.unroute('https://weebcentral.com/**');
+      await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), id);
+    }
   });
 
   await t.test('one series\' check that fails once (a pin, a far read) does not look for its site elsewhere; a site that answers again drops its "moved?" notice', async () => {
