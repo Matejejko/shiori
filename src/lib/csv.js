@@ -128,6 +128,8 @@ export function planCsv(local, input, now = Date.now(), device = '') {
   const summary = { mode: 'merge', kind: 'csv', fileEntries: 0, dropped: 0, fileCovers: 0, problems: [], problemCount: 0,
     added: [], updated: [], unchanged: 0, removed: [], skippedDeleted: [], restored: [], missingCovers: [], unverifiedCovers: [], newCovers: 0 };
   const warn = (msg) => { summary.problemCount++; if (summary.problems.length < 50) summary.problems.push(msg); };
+  // saved in another encoding than UTF-8 (Excel's "CSV" on Windows): its letters with accents arrived as �
+  if (String(input).includes('\uFFFD')) warn('This file is not UTF-8 text: letters with accents came through as �. Save it as "CSV UTF-8" (Excel: Save As) and import that instead.');
   const inFile = new Map(); // id -> the entry as it was here (null: added by this file)
   for (const [r, line] of lines) {
     const cell = (f) => {

@@ -196,3 +196,10 @@ test('Export CSV, then import it into the same library: nothing changes (every f
     assert.equal(p.summary.unchanged + p.summary.dropped, lib.entries.size, `${fx.name}: every series is in the file`);
   }
 });
+
+test('a CSV that is not UTF-8 (Excel\'s "CSV" on Windows) says so: its accents arrived as �', () => {
+  const p = planCsv(emptyLibrary(), 'Name,URL\nCaf\uFFFD Noir,https://arenascan.com/manga/cafe-noir/\n', NOW);
+  assert.equal(p.summary.added.length, 1);
+  assert.ok(p.summary.problems.some((m) => /not UTF-8/.test(m)), JSON.stringify(p.summary.problems));
+  assert.deepEqual(planCsv(emptyLibrary(), 'Name,URL\nCafé Noir,https://arenascan.com/manga/cafe-noir/\n', NOW).summary.problems, []);
+});
