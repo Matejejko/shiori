@@ -4,7 +4,7 @@ import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/d
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
 import { renderFilters, renderGrid } from './grid.js';
-import { renderLabels, renderPrefs, renderSettings, renderStatus } from './settings-view.js';
+import { renderLabels, renderPrefs, renderReleaseFolder, renderSettings, renderStatus } from './settings-view.js';
 import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
@@ -54,7 +54,7 @@ function renderFolderTabs() {
 // data
 
 export async function load() {
-  const seq = state.prefsSeq;
+  const seq = state.prefsSeq, first = !state.lib;
   const [st, lib] = await Promise.all([send('state'), send('library')]);
   if (seq !== state.prefsSeq) st.cfg = state.st.cfg; // a setting picked meanwhile: what this load read is older
   state.st = st; state.lib = lib;
@@ -67,6 +67,9 @@ export async function load() {
   renderNotices();
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
+  // opened before the first load: drawn without your settings and folders
+  if (first && !$('tab-prefs').hidden) { renderPrefs(); renderLabels(); }
+  if (first && !$('tab-settings').hidden) renderReleaseFolder();
   if (!$('tab-sites').hidden) renderSites();
   if (!$('tab-trash').hidden) renderTrash();
 }

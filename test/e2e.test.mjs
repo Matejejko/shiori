@@ -845,6 +845,45 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(named, { name: 'Mine', wins: true }, 'the next sync would undo the rename');
   });
 
+  await t.test('Settings: a pick changes only that setting (another library tab, or one opened while the library loads)', async () => {
+    const getCfg = () => sw.evaluate(() => self.shiori.store.getConfig());
+    const cfgIs = async (k, v) => { for (let i = 0; i < 50 && (await getCfg())[k] !== v; i++) await new Promise((r) => setTimeout(r, 100)); assert.equal((await getCfg())[k], v); };
+    const c0 = await getCfg();
+    const theme = c0.theme === 'dark' ? 'light' : 'dark', side = c0.boxSide === 'left' ? 'right' : 'left';
+    // a second library tab, its Settings open: the theme you pick in the first is older news there
+    const other = await ctx.newPage();
+    await other.goto(`${base}/src/app/app.html`);
+    await other.waitForSelector('#folderTabs .tab .count', { state: 'attached' }); // loaded
+    await other.click('#openSettings'); await other.click('#menu button[data-tab=prefs]');
+    await app.click('#openSettings'); await app.click('#menu button[data-tab=prefs]');
+    await app.check(`#prefs input[name=theme][value=${theme}]`);
+    await cfgIs('theme', theme);
+    await other.check(`#prefs input[name=boxSide][value=${side}]`);
+    await cfgIs('boxSide', side);
+    assert.equal((await getCfg()).theme, theme, 'the other tab sent its older theme back');
+    await other.close();
+    // opened while a big library still loads: the page shows your settings once it has them, and a Save
+    // with the folder list still empty keeps the folder release checks count
+    await sw.evaluate(() => self.shiori.store.setConfig({ pageIndicator: true, releaseFolder: 2 }));
+    await sw.evaluate(() => { self.shiori.realLibrary = self.shiori.handlers.library; self.shiori.handlers.library = async (m) => { await new Promise((r) => setTimeout(r, 1500)); return self.shiori.realLibrary(m); }; });
+    const slow = await ctx.newPage();
+    try {
+      await slow.goto(`${base}/src/app/app.html`);
+      await slow.click('#openSettings'); await slow.click('#menu button[data-tab=prefs]');
+      await slow.waitForSelector('#folderTabs .tab .count', { state: 'attached' }); // loaded
+      assert.equal(await slow.isChecked('#prefs [name=pageIndicator]'), true, 'the form, drawn before the settings came, is drawn again');
+      await slow.click('#openSettings'); await slow.click('#menu button[data-tab=settings]');
+      await slow.evaluate(() => document.querySelector('#settings [name=releaseFolder]').replaceChildren()); // (as while it loads)
+      await slow.click('#settings button[type=submit]');
+      await slow.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
+      assert.equal((await getCfg()).releaseFolder, 2);
+    } finally {
+      await sw.evaluate(() => { self.shiori.handlers.library = self.shiori.realLibrary; });
+      await slow.close();
+    }
+    await sw.evaluate((c) => self.shiori.store.setConfig(c), { theme: c0.theme, boxSide: c0.boxSide, releaseFolder: c0.releaseFolder });
+  });
+
   await t.test('reading box: a small tab while reading (next chapter one click away), full or on the left when set', async () => {
     const pg = await ctx.newPage();
     await pg.goto('https://arenascan.com/e2e-pin-test-chapter-41/');
