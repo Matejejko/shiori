@@ -688,7 +688,9 @@ function releaseRun({ ids = null, force = false }) {
         if (st.ok) { h.ok = Date.now(); delete h.fail; } else if (st.fail) h.fail = st.fail;
       }
     });
-    for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
+    // a site that answers again has not moved; one that failed once (a single series' check) is not looked for elsewhere
+    await editNotices((list) => list.filter((n) => !(n.kind === 'moved' && sites.get(n.id)?.ok)));
+    for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone && (!ids || st.stop)) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
     // forget check times and errors of series that are gone
     const live = (await store.loadLibrary()).entries;
     await noteChecks((chk, errs) => { for (const m of [chk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id]; });

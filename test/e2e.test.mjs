@@ -1804,6 +1804,48 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), id);
   });
 
+  await t.test('one series\' check that fails once (a pin, a far read) does not look for its site elsewhere; a site that answers again drops its "moved?" notice', async () => {
+    const r = await sw.evaluate(async () => {
+      const { store, handlers } = self.shiori, id = 'OneFail001', S = '01KB7YRNH4N0TQG3M75SB3ZP0X';
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary();
+        lib.entries.set(id, { ...lib.entries.get(lib.order[0]), id, siteId: 'weebcentral', slug: S, url: `https://weebcentral.com/series/${S}`, name: 'One fail', img: undefined });
+        lib.order.push(id);
+        await store.saveLibrary(lib);
+      });
+      const looked = async () => (await chrome.storage.local.get('siteHealth')).siteHealth?.weebcentral?.looked;
+      const before = await looked();
+      const res = await self.shiori.runReleaseChecks({ ids: [id], force: true }); // (nothing answers here)
+      const after = await looked();
+      await handlers.remove({ id });
+      return { kind: res.errors[0]?.kind, looked: after !== before };
+    });
+    assert.deepEqual(r, { kind: 'down', looked: false });
+    // the site answers again: its "moved?" notice goes
+    const moved = () => sw.evaluate(async () => ((await chrome.storage.local.get('notices')).notices || []).filter((n) => n.kind === 'moved'));
+    await ctx.route('https://weebcentral.com/**', (q) => q.fulfill(new URL(q.request().url()).pathname.endsWith('/full-chapter-list')
+      ? { status: 200, contentType: 'text/html', body: '<a href="/chapters/01M9DW52MT1RYFCB5Z68S59FQF"><span>Chapter 1</span></a>' } : { status: 404, body: '' }));
+    try {
+      await sw.evaluate(() => self.shiori.addNotices([{ kind: 'moved', id: 'weebcentral', name: 'Weeb Central', from: 'weebcentral.com', to: 'weebcentral.example', why: 'down' }]));
+      assert.equal((await moved()).length, 1);
+      const res = await sw.evaluate(async () => {
+        const { store, handlers } = self.shiori, id = 'OneFail002', S = '01KB7YRNH4N0TQG3M75SB3ZP0Y';
+        await store.withLock(async () => {
+          const lib = await store.loadLibrary();
+          lib.entries.set(id, { ...lib.entries.get(lib.order[0]), id, siteId: 'weebcentral', slug: S, url: `https://weebcentral.com/series/${S}`, name: 'Answers again', img: undefined });
+          lib.order.push(id);
+          await store.saveLibrary(lib);
+        });
+        try { return await self.shiori.runReleaseChecks({ ids: [id], force: true }); } finally { await handlers.remove({ id }); }
+      });
+      assert.deepEqual(res.errors, []);
+      assert.equal((await moved()).length, 0);
+    } finally {
+      await ctx.unroute('https://weebcentral.com/**');
+      for (const n of await moved()) await sw.evaluate((nid) => self.shiori.handlers.notice({ nid }), n.nid); // (else it covers the page's buttons)
+    }
+  });
+
   await t.test('CSV: a spreadsheet merges in (new series added, a series you have only moves forward), and Export CSV lists the library', async () => {
     const mine = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.siteId === 'arena' && e.url && typeof e.progress?.chap === 'number'));
     const csv = ['Title,URL,Status,Chapter',
