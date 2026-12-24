@@ -361,6 +361,9 @@ function itemImage(html) {
   return null;
 }
 
+// in a name, from a page, a file or typed: control characters show as boxes, and U+202E turns the text after it around
+export const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g; // (\t…\r: spaces)
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
 const decodeHtml = (t) => t.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (m, k) => {
   if (k[0] !== '#') return ENTITIES[k.toLowerCase()] ?? m;

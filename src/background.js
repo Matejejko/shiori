@@ -12,7 +12,7 @@ import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
@@ -936,9 +936,6 @@ function scrapePage() {
   if (ld.length <= 30) genres.push(...ld); // more is a list of series (recommendations), not this one
   return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres: [...new Set(genres)].slice(0, 80) }; // a page can't flood your tags
 }
-
-// in a name, from a page or typed: control characters show as boxes, and U+202E turns the text after it around
-const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g; // (\t…\r: spaces)
 
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
 export function cleanName(s, hostname = '', chapterPage = false) {

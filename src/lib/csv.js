@@ -3,7 +3,7 @@
 // chapter (its name, folder, tags, score and dates stay yours).
 import { md5 } from './md5.js';
 import { seriesOf, locator, trackerHost } from './tracker.js';
-import { matchUrl, seriesUrl, liveUrl, keepUrl } from './adapters.js';
+import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS } from './adapters.js';
 import { folderChoices, normalizeTags } from './labels.js';
 import { ENTRY_FIELD_ORDER } from './mangapin.js';
 import { addEntry, setProgress, planId } from './library.js';
@@ -100,7 +100,7 @@ function idFor(key, taken, device) {
 }
 const nameFromSlug = (slug) => {
   const last = String(slug).split('/').filter(Boolean).pop() || String(slug);
-  try { return decodeURIComponent(last).replace(/[-_]+/g, ' ').trim() || last; } catch { return last; }
+  try { return decodeURIComponent(last).replace(CONTROLS, '').replace(/[-_]+/g, ' ').trim() || last; } catch { return last; }
 };
 const short = (e) => ({ id: e.id, name: e.name, siteId: e.siteId });
 
@@ -178,7 +178,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     const score = number('score', 'Score');
     const fields = {
       siteId: s.siteId, slug: s.slug, url: keepUrl(s.siteId, s.slug, matchUrl(u), u),
-      name: cell('name').replace(/\s+/g, ' ').slice(0, 300) || nameFromSlug(s.slug),
+      name: cell('name').replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300) || nameFromSlug(s.slug),
       // when you read it, if the file says: else not known (0), not "just now" (the Last read sort and column, Stats)
       progress: chap !== undefined ? { chap, ts: time('readTs', 'Last read') ?? 0 } : undefined,
       cLang: 'en', folder, tags: normalizeTags(cell('tags').split(/[,;|]/)).slice(0, 80) /* as Pin: a cell can't flood your tags */, score,

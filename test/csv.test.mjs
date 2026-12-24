@@ -118,6 +118,11 @@ test('CSV import: a date that is no real day (0000-00-00, 2024-02-31) is left em
   assert.match(summary.problems[0], /^Row 2: Started "0000-00-00" is not a date like 2024-05-31: left empty$/);
 });
 
+test('CSV import: a name without control characters or U+202E (which turns the text after it around), as Pin and Add series', () => {
+  const { lib } = planCsv(emptyLibrary(), 'Name,URL\n"Evil\u202Eoll\u0007 ",https://d.example/manga/a\n,https://d.example/manga/%E2%80%AEtxt.exe\n', NOW);
+  assert.deepEqual([...lib.entries.values()].map((e) => e.name), ['Eviloll', 'txt.exe']);
+});
+
 test('CSV import: of two columns for one thing, the more specific wins (Reading Status over Status, Chapters read over Chapter)', () => {
   const { lib } = planCsv(emptyLibrary(), 'Title,URL,Status,Reading Status\nX,https://d.example/manga/x,Completed,Reading\nY,https://d.example/manga/y,Hiatus,Plan to read\n', NOW);
   assert.deepEqual([...lib.entries.values()].map((e) => [e.name, e.folder]), [['X', 1], ['Y', 3]]);
