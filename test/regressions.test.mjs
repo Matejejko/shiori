@@ -903,16 +903,33 @@ test('merging gives the same result in any order, also for progress without a ch
   }
 });
 
-test('tracking: a chapter far past what is known is held (a page script can set any address)', async () => {
+test('tracking: a chapter more than one past your progress waits for you (a skip, a peek, a page script), the next one counts', async () => {
   const { farRead } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();
-  addEntry(lib, { siteId: 'arena', slug: 'a-portrait-of-pride', name: 'P', progress: { chap: 22, ts: 1 }, latest: { chap: 40, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
-  const at = (n) => farRead(lib, `https://arenascan.com/a-portrait-of-pride-chapter-${n}/`);
-  assert.equal(at(23), null);
-  assert.equal(at(41), null); // the next new chapter
-  assert.equal(at(41.5), null);
-  assert.deepEqual(at(42), { id: 'AAAAAAAAAA', chap: 42, known: 40 });
-  assert.deepEqual(at(9999), { id: 'AAAAAAAAAA', chap: 9999, known: 40 });
+  addEntry(lib, { siteId: 'arena', slug: 'a-portrait-of-pride', name: 'P', progress: { chap: 22, ts: 5 }, latest: { chap: 70, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 5, createTs: 1, id: 'AAAAAAAAAA' });
+  addEntry(lib, { siteId: 'arena', slug: 'never-started', name: 'N', latest: { chap: 120, ts: 1 }, cLang: 'en', folder: 3, tags: [], ts: 1, createTs: 1, id: 'BBBBBBBBBB' });
+  const at = (n, gap) => farRead(lib, `https://arenascan.com/a-portrait-of-pride-chapter-${n}/`, gap);
+  const held = (chap) => ({ id: 'AAAAAAAAAA', chap, known: 22 });
+  assert.equal(at(23), null); // the next chapter
+  assert.equal(at(23.5), null);
+  assert.deepEqual(at(24), held(24));
+  assert.deepEqual(at(66), held(66), 'a skip, also within the chapters the site has (70)');
+  assert.deepEqual(at(9999), held(9999));
+  // the page of ch 22 linked 24 as its next chapter (the site has no 23)
+  assert.equal(at(24, { from: 22, chap: 24 }), null);
+  assert.deepEqual(at(25, { from: 22, chap: 24 }), held(25));
+  assert.deepEqual(at(24, { from: 21, chap: 24 }), held(24), 'a jump seen from another chapter');
+  // the next chapter the last release check found, while it is the one after your progress
+  lib.entries.set('AAAAAAAAAA', { ...lib.entries.get('AAAAAAAAAA'), next: { chap: 25, ts: 6 } });
+  assert.equal(at(25), null);
+  assert.deepEqual(at(26), held(26));
+  lib.entries.set('AAAAAAAAAA', { ...lib.entries.get('AAAAAAAAAA'), next: { chap: 25, ts: 4 } }); // found before you read ch 22
+  assert.deepEqual(at(25), held(25));
+  // a series you haven't started: its first chapters count, a peek further in waits
+  const fresh = (n) => farRead(lib, `https://arenascan.com/never-started-chapter-${n}/`);
+  for (const n of [0, 1, 1.5]) assert.equal(fresh(n), null, `ch ${n}`);
+  assert.deepEqual(fresh(2), { id: 'BBBBBBBBBB', chap: 2, known: null });
+  assert.deepEqual(fresh(103), { id: 'BBBBBBBBBB', chap: 103, known: null });
   assert.equal(farRead(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), null); // not a chapter page
   assert.equal(farRead(lib, 'https://arenascan.com/other-series-chapter-500/'), null); // not pinned
 });

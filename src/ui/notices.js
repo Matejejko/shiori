@@ -9,6 +9,10 @@ function noticeText(n) {
     const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
     return { title: `${n.name} moved?`, body: `${n.from} ${why}. ${n.to} works: it showed ${n.checked} of ${n.of} of your series there.`, fix: `Switch to ${n.to}` };
   }
+  if (n.kind === 'skipped') { // a skip read with the reading box off (the box asks on the page)
+    const was = typeof n.from === 'number' ? `you are on ch ${fmtChap(n.from)}` : 'you have not started it';
+    return { title: `${n.name}: ch ${fmtChap(n.chap)} not saved`, body: `You read it ahead of where you are (${was}), and the reading box is off, so Shiori could not ask you on the page. Save it if you read it; × leaves it unsaved.`, fix: `Save ch ${fmtChap(n.chap)}` };
+  }
   if (n.kind === 'restored') return { title: 'A deleted series came back', body: `${n.name}: restored by a backup imported on another device.`, fix: 'Delete it again' };
   const was = n.from === null || n.from === undefined ? 'not started' : `ch ${fmtChap(n.from)}`;
   return { title: 'Older progress came back', body: `${n.name}: now chapter ${fmtChap(n.to)}, from a copy older than its pin (was ${was}).`, fix: `Set back to ch ${fmtChap(n.from ?? 0)}` };

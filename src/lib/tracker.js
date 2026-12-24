@@ -137,16 +137,22 @@ export function trackVisit(lib, url, now = Date.now(), { bumpLatest = true } = {
 }
 
 /**
- * A chapter page of a pinned series more than one chapter past everything known about it (your
- * progress, the newest chapter): automatic tracking holds it instead of saving, because a page's
- * own script can change the address to any chapter. null if the read is plausible (or not a read).
+ * A chapter page of a pinned series more than one chapter past your progress (a series you haven't
+ * started: past its first chapters): a skip, a peek, or a page's own script setting the address.
+ * Automatic tracking holds it until you say (the box's Save ch N / No). null if it is the next
+ * chapter, or not a read. `gap`: the page of chapter `from` linked chapter `chap` as its next (the
+ * site has no number in between), remembered per series by the background.
+ * @returns {{id:string, chap:number, known:number|null} | null} known: your progress, null if not started
  */
-export function farRead(lib, url) {
+export function farRead(lib, url, gap = null) {
   const { entry, match } = locate(lib, url);
   if (!entry || !match || match.kind !== 'chapter' || !isNum(match.chap)) return null;
-  const known = [entry.progress?.chap, entry.latest?.chap].filter(isNum);
-  if (!known.length || match.chap < Math.floor(Math.max(...known)) + 2) return null; // any part of the next chapter (6.2 -> 7.1)
-  return { id: entry.id, chap: match.chap, known: Math.max(...known) };
+  const read = isNum(entry.progress?.chap) ? entry.progress.chap : null;
+  if (match.chap < Math.floor(read ?? 0) + 2) return null; // any part of the next chapter (6.2 -> 7.1); a new series: 0, 1
+  if (gap && gap.from === read && gap.chap === match.chap) return null;
+  // the next chapter the site lists after your progress (63 -> 65), as the last release check found it
+  if (entry.next && isNum(entry.next.chap) && entry.next.chap > (read ?? -1) && freshNext(entry) && match.chap <= entry.next.chap) return null;
+  return { id: entry.id, chap: match.chap, known: read };
 }
 
 /**

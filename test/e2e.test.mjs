@@ -307,28 +307,45 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       }
       return sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id);
     };
+    const box = () => sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+      const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+    } }))[0].result, tabId);
+    const boxWhen = async (re) => { let s = null; for (let i = 0; i < 150 && !re.test(s || ''); i++) { s = await box(); await new Promise((r) => setTimeout(r, 100)); } return s; };
+    const click = (act) => sw.evaluate(async ([id, a]) => chrome.scripting.executeScript({ target: { tabId: id }, func: (x) => globalThis.__shioriIndicator.click(x), args: [a] }), [tabId, act]);
+    const progressNow = async () => { await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); }); return (await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress?.chap; };
+    // a series you haven't started, opened at chapter 7: a peek or a skip, so the box asks (Save / No)
     await site.bringToFront(); // the popup's tab was in front: a chapter counts only in the tab you look at
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-7/');
-    const after = await entryWhen((e) => e?.progress?.chap === 7);
-    assert.equal(after.progress?.chap, 7);
+    assert.match(await boxWhen(/not saved/), /Reading · not savedChapter 7 · not started yet.*Save ch 7No/); // the folder's name, opened by itself
+    assert.equal(await progressNow(), undefined);
+    // No: nothing saved, the box gets small (no dot), and a reload does not ask again
+    await click('decline');
+    const small = async () => { for (let i = 0; i < 50; i++) { const s = await sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => { const r = globalThis.__shioriIndicator?.root; return r ? { tab: !!r.querySelector('.tab'), dot: !!r.querySelector('.dot') } : null; } }))[0].result, tabId); if (s?.tab) return s; await new Promise((r) => setTimeout(r, 100)); } return null; };
+    assert.deepEqual(await small(), { tab: true, dot: false }, 'after No: the small tab, nothing waiting in it');
+    await site.reload();
+    await site.waitForTimeout(5800);
+    assert.deepEqual(await small(), { tab: true, dot: false }, 'a reload does not ask again');
+    assert.equal(await progressNow(), undefined, 'No: not saved');
+    // chapter 1 then counts by itself, and so does the next one; a skip from there asks again: Save saves it
+    await site.goto('https://arenascan.com/e2e-pin-test-chapter-1/');
+    assert.equal((await entryWhen((e) => e?.progress?.chap === 1)).progress?.chap, 1);
+    await site.goto('https://arenascan.com/e2e-pin-test-chapter-7/');
+    assert.match(await boxWhen(/not saved/), /not savedChapter 7 · you were on 1.*Save ch 7No/);
+    await click('confirm');
+    assert.equal((await entryWhen((e) => e?.progress?.chap === 7)).progress?.chap, 7);
+    await site.goto('https://arenascan.com/e2e-pin-test-chapter-8/');
+    assert.equal((await entryWhen((e) => e?.progress?.chap === 8)).progress?.chap, 8, 'the next chapter counts by itself');
 
     // forward only: going back to chapter 3 does not regress
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-3/');
     await site.waitForTimeout(5500);
-    await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); });
-    assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
+    assert.equal(await progressNow(), 8);
 
-    // a chapter far past everything known (a page script can set any address) is held, not saved,
-    // until the site's chapter list has it or you press Save in the box
-    const box = () => sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
-      const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
-    } }))[0].result, tabId);
+    // a chapter far ahead (a skip, or a page script setting any address) is held, not saved, until you press Save
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-40/');
-    let held = null;
-    for (let i = 0; i < 150 && !/not saved/.test(held || ''); i++) { held = await box(); await new Promise((r) => setTimeout(r, 100)); }
-    assert.match(held, /Reading · not savedChapter 40 · newest known 7.*Save ch 40/); // the folder's name, opened by itself
-    assert.equal((await sw.evaluate(async (id) => (await self.shiori.store.getEntry(id)), entry.id)).progress.chap, 7);
-    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
+    assert.match(await boxWhen(/not saved/), /Reading · not savedChapter 40 · you were on 8.*Save ch 40No/);
+    assert.equal(await progressNow(), 8);
+    await click('confirm');
     assert.equal((await entryWhen((e) => e?.progress?.chap === 40)).progress.chap, 40);
     // the newest chapter, read: caught up (once a release check confirmed the newest chapter), and at
     // the end of the page the box offers the next series (a check that finds the chapter: the last step)
@@ -1055,16 +1072,16 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 10, manual: true }), id); // newest known stays 41
     const bg = await ctx.newPage();
     const front = await ctx.newPage(); // the tab you are reading in
-    await bg.goto('https://arenascan.com/e2e-pin-test-chapter-12/'); // e.g. opened with a middle click to read later
-    const url = 'https://arenascan.com/e2e-pin-test-chapter-12/';
+    await bg.goto('https://arenascan.com/e2e-pin-test-chapter-11/'); // e.g. opened with a middle click to read later
+    const url = 'https://arenascan.com/e2e-pin-test-chapter-11/';
     assert.equal(await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].active, url), false, 'the chapter tab is in the background');
     await bg.waitForTimeout(6000);
     await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); });
     assert.equal(await prog(), 10, 'not read while in the background');
     await bg.bringToFront();
     let chap = null;
-    for (let i = 0; i < 100 && chap !== 12; i++) { chap = await prog(); if (chap !== 12) await new Promise((r) => setTimeout(r, 100)); }
-    assert.equal(chap, 12, 'read 5 s after its tab came to the front');
+    for (let i = 0; i < 100 && chap !== 11; i++) { chap = await prog(); if (chap !== 11) await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(chap, 11, 'read 5 s after its tab came to the front');
     await front.close();
     await bg.close();
   });
@@ -1072,16 +1089,16 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
   await t.test('a reader that writes its page into the address (#page-N) as you turn pages: the chapter counts after 5 s in front', async () => {
     const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
     const prog = () => sw.evaluate(async (i) => (await self.shiori.store.getEntry(i)).progress.chap, id);
-    const url = 'https://arenascan.com/e2e-pin-test-chapter-13/';
+    const url = 'https://arenascan.com/e2e-pin-test-chapter-12/';
     await ctx.route(url, (r) => r.fulfill({ status: 200, contentType: 'text/html',
-      body: '<!doctype html><title>Chapter 13</title><h1>Chapter 13</h1><script>let n = 1; setInterval(() => history.replaceState(null, "", location.pathname + "#page-" + ++n), 1500)</script>' }));
+      body: '<!doctype html><title>Chapter 12</title><h1>Chapter 12</h1><script>let n = 1; setInterval(() => history.replaceState(null, "", location.pathname + "#page-" + ++n), 1500)</script>' }));
     const pg = await ctx.newPage();
     try {
       await pg.bringToFront();
       await pg.goto(url);
       let chap = null;
-      for (let i = 0; i < 100 && chap !== 13; i++) { chap = await prog(); if (chap !== 13) await pg.waitForTimeout(100); }
-      assert.equal(chap, 13, `was: never saved (each new #page started the 5 s again); the address is now ${pg.url()}`);
+      for (let i = 0; i < 100 && chap !== 12; i++) { chap = await prog(); if (chap !== 12) await pg.waitForTimeout(100); }
+      assert.equal(chap, 12, `was: never saved (each new #page started the 5 s again); the address is now ${pg.url()}`);
     } finally { await pg.close(); await ctx.unroute(url); }
   });
 
@@ -1590,7 +1607,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
-  await t.test('a check of one series (a pin, the series window, a far read) does not wait for a run of many', async () => {
+  await t.test('a check of one series (a pin, the series window) does not wait for a run of many', async () => {
     // after a big import the first run takes an hour (1.5 s between requests to a site): here 3 answers of 2.5 s
     await ctx.route('https://e2e-slow.example/**', async (r) => { await new Promise((res) => setTimeout(res, 2500)); await r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });
     await ctx.route('https://e2e-quick.example/**', (r) => r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }));
@@ -1728,14 +1745,20 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(e.latest.chap, 5);
     await pg.bringToFront();
     await pg.goto('https://arenascan.com/e2e-caught-chapter-5/');
-    let text = null;
-    for (let i = 0; i < 150 && !/caught up/.test(text || ''); i++) {
-      text = await sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => {
-        const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
-      } }))[0].result, tabId);
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.match(text, /caught up ✓Chapter 5/);
+    const boxWhen = async (re) => {
+      let text = null;
+      for (let i = 0; i < 150 && !re.test(text || ''); i++) {
+        text = await sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => {
+          const st = globalThis.__shioriIndicator; return st && st.text && st.host && st.host.isConnected ? st.text() : null;
+        } }))[0].result, tabId);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return text;
+    };
+    // (pinned from its series page, not started: its newest chapter is a skip, so the box asks first)
+    assert.match(await boxWhen(/not saved/), /not savedChapter 5 · not started yet.*Save ch 5/);
+    await sw.evaluate((t) => chrome.scripting.executeScript({ target: { tabId: t }, func: () => globalThis.__shioriIndicator.click('confirm') }), tabId);
+    assert.match(await boxWhen(/caught up/), /caught up ✓Chapter 5/);
     await pg.close();
     await ctx.unroute('https://arenascan.com/manga/e2e-caught/');
     await sw.evaluate((m) => self.shiori.handlers.savePrefs({ prefs: { boxMode: m || 'compact' } }), boxMode);
@@ -1764,7 +1787,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(noted, true, 'the try was saved before the series page was asked');
   });
 
-  await t.test('a far read keeps its Save button after Chrome stops the background and the box is redrawn', async () => {
+  await t.test('a skip keeps its Save button after Chrome stops the background and the box is redrawn', async () => {
     const id = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.slug === 'e2e-pin-test').id);
     const e = await sw.evaluate((i) => self.shiori.store.getEntry(i), id);
     const far = Math.floor(Math.max(e.progress.chap, e.latest?.chap ?? 0)) + 30;
@@ -1799,7 +1822,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
-  await t.test('a chapter page whose title names another chapter than the site\'s list asks the site once, not every 1.5 s', async () => {
+  await t.test('a skip asks you, not the site: a chapter page whose title names another chapter than the site\'s list is not saved, nor is the site asked', async () => {
     // Weeb Central: a chapter's address is an id; its page's title says chapter 999, the series' list says 6
     const S = '01KB7YRNH4N0TQG3M75SB3ZP0T', CID = '01M9DW52MT1RYFCB5Z68S59FQE';
     let lists = 0;
@@ -1821,10 +1844,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     try {
       await pg.bringToFront();
       await pg.goto(`https://weebcentral.com/chapters/${CID}`);
-      for (let i = 0; i < 150 && !lists; i++) await pg.waitForTimeout(100); // after 5 s in front: a far read, so the site is asked
-      assert.equal(lists, 1, 'the site was asked');
-      await pg.waitForTimeout(6000); // (it was asked again every 1.5 s while the tab stayed open)
-      assert.equal(lists, 1, `the site was asked ${lists} times`);
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+      let text = null;
+      for (let i = 0; i < 150 && !/not saved/.test(text || ''); i++) {
+        text = await sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => globalThis.__shioriIndicator?.text?.() ?? null }))[0].result, tabId);
+        await pg.waitForTimeout(100);
+      }
+      assert.match(text, /not savedChapter 999 · you were on 5.*Save ch 999No/, 'after 5 s in front: the box asks');
+      await pg.waitForTimeout(3000);
+      assert.equal(lists, 0, `the site was asked ${lists} times (its list can't tell a peek from a read)`);
       assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), id)).progress.chap, 5, 'Save ch 999 in the box decides');
     } finally {
       await pg.close();
@@ -1833,7 +1861,126 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
-  await t.test('one series\' check that fails once (a pin, a far read) does not look for its site elsewhere; a site that answers again drops its "moved?" notice', async () => {
+  // two series at chapter 22 of 70 (no next chapter known): A for the reading box, B for the box turned off
+  const skipSeries = () => sw.evaluate(async () => self.shiori.store.withLock(async () => {
+    const lib = await self.shiori.store.loadLibrary(), base = lib.entries.get(lib.order[0]), now = Date.now();
+    for (const [id, slug, name] of [['E2eSkipA01', 'e2e-skip-a', 'Skip A'], ['E2eSkipB01', 'e2e-skip-b', 'Skip B']]) {
+      lib.entries.set(id, { ...base, id, siteId: 'arena', slug, url: undefined, name, img: undefined, folder: 1, progress: { chap: 22, ts: now - 60e3 }, latest: { chap: 70, ts: now - 60e3 }, next: undefined });
+      if (!lib.order.includes(id)) lib.order.push(id);
+    }
+    await self.shiori.store.saveLibrary(lib);
+  }));
+  const chapOf = async (id) => { await sw.evaluate(async () => { await self.shiori.store.withLock(async () => {}); }); return (await sw.evaluate((i) => self.shiori.store.getEntry(i), id))?.progress?.chap; };
+  const chapWhen = async (id, want, ms = 10000) => { let c; for (let i = 0; i < ms / 100 && (c = await chapOf(id)) !== want; i++) await new Promise((r) => setTimeout(r, 100)); return c; };
+
+  await t.test('a skip asks first (Save / No): No leaves you where you were, reading on from there counts, and so does the page\'s own next chapter across a missing number', async () => {
+    await skipSeries();
+    const pg = await ctx.newPage();
+    try {
+      await pg.bringToFront();
+      await pg.goto('https://arenascan.com/e2e-skip-a-chapter-66/');
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+      const inBox = (fn, arg) => sw.evaluate(async ([t, src, a]) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: new Function('a', `const st = globalThis.__shioriIndicator; return st && st.root && st.host && st.host.isConnected ? (${src})(st, a) : null`), args: [a] }))[0].result, [tabId, String(fn), arg ?? null]);
+      const boxWhen = async (re) => { let s = null; for (let i = 0; i < 150 && !re.test(s || ''); i++) { s = await inBox((st) => st.text()); await pg.waitForTimeout(100); } return s; };
+      // at 22, chapter 66 (the site has 70): a skip. The box opens by itself and asks
+      assert.match(await boxWhen(/not saved/), /Skip AReading · not savedChapter 66 · you were on 22.*Save ch 66No/);
+      assert.equal(await chapOf('E2eSkipA01'), 22);
+      // No: not saved, the box gets small, nothing waiting in it (no dot); Save is still in it
+      await inBox((st) => st.click('decline'));
+      let tab = null;
+      for (let i = 0; i < 50 && !tab?.tab; i++) { tab = await inBox((st) => ({ tab: !!st.root.querySelector('.tab'), dot: !!st.root.querySelector('.dot') })); await pg.waitForTimeout(100); }
+      assert.deepEqual(tab, { tab: true, dot: false });
+      assert.match(await inBox((st) => st.text()), /66/);
+      assert.equal(await chapOf('E2eSkipA01'), 22);
+      // back to where you left off: 23 counts by itself
+      await pg.goto('https://arenascan.com/e2e-skip-a-chapter-23/');
+      assert.equal(await chapWhen('E2eSkipA01', 23), 23);
+      // the No was for that visit: 66 again asks again
+      await pg.goto('https://arenascan.com/e2e-skip-a-chapter-66/');
+      assert.match(await boxWhen(/not saved/), /not savedChapter 66 · you were on 23.*Save ch 66No/);
+      // unanswered, it is not saved later by itself either, when it became the next chapter (read up to 65 elsewhere)
+      await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'E2eSkipA01', chap: 65, manual: true }));
+      assert.match(await boxWhen(/you were on 65/), /not savedChapter 66 · you were on 65.*Save ch 66No/);
+      await pg.waitForTimeout(1500);
+      assert.equal(await chapOf('E2eSkipA01'), 65, 'no answer is a No');
+      await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'E2eSkipA01', chap: 23, manual: true }));
+      // ch 24's page links ch 26 as its next (the site has no 25): read on through it, nothing asks
+      await ctx.route('https://arenascan.com/e2e-skip-a-chapter-24/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Chapter 24</title><link rel="next" href="/e2e-skip-a-chapter-26/"><h1>Chapter 24</h1>' }));
+      await pg.goto('https://arenascan.com/e2e-skip-a-chapter-24/');
+      assert.equal(await chapWhen('E2eSkipA01', 24), 24);
+      let next = null; // the small tab's ›, drawn after the page's next was noted
+      for (let i = 0; i < 100 && next !== 'Next ch 26'; i++) { next = await inBox((st) => st.root.querySelector('[data-act=next]')?.title ?? null); await pg.waitForTimeout(100); }
+      assert.equal(next, 'Next ch 26');
+      await pg.goto('https://arenascan.com/e2e-skip-a-chapter-26/');
+      assert.equal(await chapWhen('E2eSkipA01', 26), 26, 'the page\'s own next chapter is no skip');
+    } finally {
+      await pg.close();
+      await ctx.unroute('https://arenascan.com/e2e-skip-a-chapter-24/');
+    }
+  });
+
+  await t.test('with the reading box off a skip waits in a notice (Save ch N); one your other computer read up to counts after a sync', async () => {
+    await skipSeries();
+    const kept = await sw.evaluate(() => chrome.storage.local.get(['cfg', 'secret', 'sync', 'notices']));
+    const server = fakeDav();
+    await ctx.route('https://dav.test/**', async (route) => {
+      const req = route.request();
+      const res = await server.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() || undefined });
+      return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+    const pg = await ctx.newPage(), pop = await ctx.newPage();
+    const skipped = () => sw.evaluate(async () => (await self.shiori.handlers.notices()).filter((n) => n.kind === 'skipped'));
+    try {
+      await sw.evaluate(([url, user, token]) => self.shiori.handlers.saveSettings({ cfg: { davUrl: url, user, autoSync: true }, token }), [server.root, server.user, server.token]);
+      let r = null; // a sync still running from an earlier test answers first: ask until this server is the one asked
+      for (let i = 0; i < 3 && !(r && r.ok); i++) r = await sw.evaluate(() => self.shiori.runSync('manual'));
+      assert.equal(r.ok, true, JSON.stringify(r));
+      await sw.evaluate(() => self.shiori.store.setConfig({ pageIndicator: false }));
+      await pg.waitForTimeout(5500); // the sync the two series' change set off runs now: it must not be what brings the other computer's reading
+      // your other computer read Skip B up to 30, and synced
+      const other = new Store(new MemoryArea());
+      const dav = new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch });
+      await syncOnce({ store: other, dav });
+      const lib = await other.loadLibrary();
+      assert.ok(setProgress(lib, 'E2eSkipB01', 30, { now: Date.now() }));
+      await other.saveLibrary(lib);
+      await syncOnce({ store: other, dav });
+      assert.equal(await chapOf('E2eSkipB01'), 22, 'this computer has not synced since');
+      // here, at 22, chapter 31 is a skip: Shiori syncs first, and then it is the next chapter
+      await pg.bringToFront();
+      await pg.goto('https://arenascan.com/e2e-skip-b-chapter-31/');
+      assert.equal(await chapWhen('E2eSkipB01', 31, 15000), 31);
+      assert.deepEqual(await skipped(), []);
+      // a skip the sync does not explain: nothing saved, and with no box to ask in, a notice does
+      await pg.goto('https://arenascan.com/e2e-skip-b-chapter-40/');
+      let list = [];
+      for (let i = 0; i < 150 && !list.length; i++) { list = await skipped(); await pg.waitForTimeout(100); }
+      assert.deepEqual(list.map((n) => [n.name, n.chap, n.from]), [['Skip B', 40, 31]]);
+      assert.equal(await chapOf('E2eSkipB01'), 31);
+      // in the popup and the library: Save ch 40 saves it, and the notice goes
+      await pop.goto(`${base}/src/popup/popup.html`);
+      await pop.waitForSelector('#notices .notice');
+      assert.match(await pop.textContent('#notices'), /Skip B: ch 40 not saved.*you are on ch 31.*reading box is off.*Save ch 40/);
+      await app.waitForFunction(() => /Skip B: ch 40 not saved/.test(document.querySelector('#notices')?.textContent || ''));
+      await pop.click('#notices .notice button:not(.x)');
+      assert.equal(await chapWhen('E2eSkipB01', 40), 40);
+      for (let i = 0; i < 50 && (await skipped()).length; i++) await pg.waitForTimeout(100);
+      assert.deepEqual(await skipped(), []);
+      // one you read up to some other way (the series window, another tab) goes by itself
+      await pg.goto('https://arenascan.com/e2e-skip-b-chapter-45/');
+      for (let i = 0; i < 150 && !(await skipped()).length; i++) await pg.waitForTimeout(100);
+      assert.deepEqual((await skipped()).map((n) => n.chap), [45]);
+      await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'E2eSkipB01', chap: 45, manual: true }));
+      assert.deepEqual(await skipped(), []);
+    } finally {
+      await pg.close(); await pop.close();
+      await ctx.unroute('https://dav.test/**');
+      await sw.evaluate(async (k) => { await chrome.storage.local.remove(['cfg', 'secret', 'sync', 'notices'].filter((x) => !(x in k))); await chrome.storage.local.set(k); }, kept);
+      await sw.evaluate(async () => { for (const id of ['E2eSkipA01', 'E2eSkipB01']) await self.shiori.handlers.remove({ id }).catch(() => {}); });
+    }
+  });
+
+  await t.test('one series\' check that fails once (a pin, the series window) does not look for its site elsewhere; a site that answers again drops its "moved?" notice', async () => {
     const r = await sw.evaluate(async () => {
       const { store, handlers } = self.shiori, id = 'OneFail001', S = '01KB7YRNH4N0TQG3M75SB3ZP0X';
       await store.withLock(async () => {

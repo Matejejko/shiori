@@ -19,7 +19,7 @@ export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b
 /**
  * @param {null | {url?:string, hide?:boolean, state:'pinned'|'seen'|'new', read:number|null, latest?:number|null,
  *   here:number|null, go?:{kind:'next'|'start'|'continue'|'resume'|'done', chap:number, url?:string}, theme?:'auto'|'light'|'dark',
- *   accent?:string, defaultAccent?:object, held?:{chap:number, known:number}, folders?:[number, string][], folder?:number,
+ *   accent?:string, defaultAccent?:object, held?:{chap:number, known:number|null, declined?:boolean, undone?:boolean}, folders?:[number, string][], folder?:number,
  *   pinFolder?:number, folderName?:string, moveTo?:{folder:number, name:string}, caughtUp?:boolean,
  *   nextUp?:{name:string, chap:number|null, url:string}, boxMode?:'compact'|'full', boxSide?:'right'|'left', key?:string,
  *   finish?:{folder:number, ts:number}} info
@@ -187,6 +187,7 @@ export function renderPageIndicator(info) {
   };
   const rereading = has(info.here) && has(info.read) && info.here < info.read;
   const held = info.held && has(info.held.chap) ? info.held : null;
+  const asking = held && !held.declined; // a skip waiting for your Save / No (after No: only Save, in the small tab)
   const folders = Array.isArray(info.folders) ? info.folders.filter((f) => Array.isArray(f) && Number.isInteger(f[0])) : [];
   const pinned = info.state === 'pinned';
   const saved = pinned && (!has(info.here) || (has(info.read) && info.read >= info.here));
@@ -208,9 +209,9 @@ export function renderPageIndicator(info) {
     // which series Shiori matched this page to (mirrors and renamed addresses: worth seeing)
     if (pinned && typeof info.name === 'string' && info.name) { const n = el('div', 'nm', info.name); n.title = info.name; txt.append(n); }
     if (pinned && held) {
-      // far past what Shiori knows: not saved until the site's chapter list or you confirm it
+      // a skip (more than one chapter past your progress), or a read you took back: saved only if you say so
       txt.append(el('div', 'lbl', `${f} · not saved`));
-      main.append(el('span', '', `Chapter ${ch(held.chap)}`), el('span', 'of', has(held.known) ? ` · newest known ${ch(held.known)}` : ''));
+      main.append(el('span', '', `Chapter ${ch(held.chap)}`), el('span', 'of', has(held.known) ? ` · you were on ${ch(held.known)}` : ' · not started yet'));
     } else if (pinned && rereading) {
       txt.append(el('div', 'lbl', `${f} · re-reading`));
       main.append(el('span', '', `Chapter ${ch(info.here)}`), el('span', 'of', ` · read up to ${ch(info.read)}`));
@@ -322,6 +323,11 @@ export function renderPageIndicator(info) {
       b.title = 'You really read this chapter: save it as your progress';
       acts.append(b);
     }
+    if (pinned && asking && !held.undone) {
+      const b = button('No', 'btn ghost', 'decline', () => ask(b, { type: 'declineRead', url: page }, 'Leaving it…', 'Failed'));
+      b.title = has(held.known) ? `Only a look: you stay on chapter ${ch(held.known)}` : 'Only a look: the series stays not started';
+      acts.append(b);
+    }
     if (nextUp) { // opened by the background: a link's address would tell the page where you go next
       const b = button(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', () => ask(b, { type: 'openNextUp', url: page }, 'Opening…', 'Open failed'));
       b.title = `Next series with new chapters: ${nextUp.name}`;
@@ -361,7 +367,7 @@ export function renderPageIndicator(info) {
     const o = button('', 'open-tab', 'expand', () => { st.focusNext = canContinue ? 'continue' : 'close'; openBox('click'); });
     const at = has(info.here) ? info.here : info.read;
     o.append(mark(), el('span', 'num', has(at) ? ch(at) : '–'));
-    if (held || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
+    if (asking || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
     o.setAttribute('aria-label', `Shiori: ${textOf(summary())}. Open`);
     t.append(o);
     if (canContinue) { const g = link('›', 'go', 'next', go.url); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
@@ -396,7 +402,7 @@ export function renderPageIndicator(info) {
     st.small = true; st.mouse = true; close();
   };
   st.onMove = () => {
-    if (st.form || !tabbed() || (held && !st.small) || typeof st.px !== 'number') return;
+    if (st.form || !tabbed() || (asking && !st.small) || typeof st.px !== 'number') return;
     const shown = st.root.querySelector('.tab, .box');
     if (!shown) return;
     const d = away(shown.getBoundingClientRect());
@@ -429,7 +435,7 @@ export function renderPageIndicator(info) {
   function draw() {
     const want = st.mouse ? null : st.focusNext || (st.root.activeElement && st.root.activeElement.dataset.act);
     st.focusNext = null;
-    const box = st.form ? form(st.form.kind) : tabbed() && !st.open && (!held || st.small) ? tab() : full();
+    const box = st.form ? form(st.form.kind) : tabbed() && !st.open && (!asking || st.small) ? tab() : full();
     // typing in the box must not reach the site's keyboard shortcuts (n = next chapter, arrows…)
     for (const t of ['keydown', 'keyup', 'keypress']) box.addEventListener(t, (e) => e.stopPropagation());
     // Esc: the box gets small (like ×) and the keys go back to the page
