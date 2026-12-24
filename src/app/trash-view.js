@@ -14,8 +14,13 @@ export async function renderTrash() {
     const left = Math.max(1, Math.ceil((t.at + 30 * DAY - Date.now()) / DAY));
     const msg = h('p', { class: 'small', attrs: { role: 'status' } });
     const run = (fn) => async (ev) => {
-      const b = ev.currentTarget; b.disabled = true;
-      try { await fn(); await renderTrash(); } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; b.disabled = false; }
+      const b = ev.currentTarget, at = [...box.children].indexOf(b.closest('.trash-item')); b.disabled = true;
+      try {
+        await fn(); await renderTrash();
+        // the keyboard focus stays in the list: the same button of the series now in its place, else the list
+        const items = box.querySelectorAll('.trash-item'), c = items[Math.min(at, items.length - 1)];
+        (c?.querySelector(b.classList.contains('danger') ? 'button.danger' : 'button') ?? Object.assign(box, { tabIndex: -1 })).focus();
+      } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; b.disabled = false; b.focus(); }
     };
     return h('div', { class: 'card trash-item' },
       h('div', { class: 'trash-meta' },
@@ -24,8 +29,8 @@ export async function renderTrash() {
         h('span', { class: 'small muted', text: `Deleted ${ago(t.at)} · ${left} ${left === 1 ? 'day' : 'days'} left` }),
         msg),
       h('div', { class: 'row tight' },
-        h('button', { type: 'button', text: 'Restore', on: { click: run(async () => { await send('restore', { id: t.id }); announce(`“${t.name}” is back in your library.`); }) } }),
-        h('button', { type: 'button', class: 'danger quiet', text: 'Delete now', on: { click: run(async () => {
+        h('button', { type: 'button', text: 'Restore', attrs: { 'aria-label': `Restore ${t.name || '(no name)'}` }, on: { click: run(async () => { await send('restore', { id: t.id }); announce(`“${t.name}” is back in your library.`); }) } }),
+        h('button', { type: 'button', class: 'danger quiet', text: 'Delete now', attrs: { 'aria-label': `Delete ${t.name || '(no name)'} now` }, on: { click: run(async () => {
           if (!(await confirmBox(`Delete “${t.name}” for good?`, 'It is gone from the trash on all your synced computers too.', 'Delete'))) return;
           await send('purgeTrash', { id: t.id });
         }) } })));
@@ -36,4 +41,5 @@ $('emptyTrash').addEventListener('click', async () => {
   if (!(await confirmBox('Empty the trash?', 'Every series in it is deleted for good, on all your synced computers too.', 'Empty trash'))) return;
   try { await send('purgeTrash'); } catch (e) { announce(e.message); }
   await renderTrash();
+  Object.assign($('trash'), { tabIndex: -1 }).focus(); // (its button is hidden now)
 });

@@ -2108,8 +2108,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.waitForSelector('#trash .trash-item');
     assert.equal(await app.textContent('#trash .trash-item strong'), x.name);
     assert.match(await app.textContent('#trash .trash-item'), /Deleted just now · 30 days left/);
+    assert.equal(await app.getAttribute('#trash .trash-item button:text-is("Restore")', 'aria-label'), `Restore ${x.name}`); // (which one, to a screen reader)
     await app.click('#trash .trash-item button:text-is("Restore")');
     await app.waitForSelector('#trash p.muted');
+    assert.equal(await app.evaluate(() => document.activeElement?.id), 'trash', 'the keyboard focus stays in the list, not back at the page\'s top');
     const back = await sw.evaluate(async (name) => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.name === name), x.name);
     assert.deepEqual([back.progress.chap, back.img, back.folder, back.tags], [x.progress.chap, x.img, x.folder, x.tags]);
     assert.ok(await sw.evaluate((img) => self.shiori.store.getCover(img), x.img), 'its cover is here');
