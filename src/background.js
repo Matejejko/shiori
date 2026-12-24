@@ -302,11 +302,11 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
     info.pinFolder = got.cfg.releaseFolder;
     if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
     const h = await getHeld(tabId);
-    if (h && sameRead(h.url, url)) {
+    const he = h && sameRead(h.url, url) && info.state === 'pinned' ? locate(got.lib, url).entry : null; // (not after a delete)
+    if (he && he.id === h.id && !(he.progress?.chap >= h.chap)) {
       // waits for your answer, also when it became the next chapter meanwhile (you read the ones before it in
-      // another tab): no answer is a No. Only the sync right after the read saves it by itself (trackTab)
-      const read = locate(got.lib, url).entry?.progress?.chap;
-      if (!(read >= h.chap)) info.held = { chap: h.chap, known: typeof read === 'number' ? read : null, declined: !!h.declined };
+      // another tab): no answer is a No. The sync right after the read, or 5 s back on its tab, count it (trackTab)
+      info.held = { chap: h.chap, known: typeof he.progress?.chap === 'number' ? he.progress.chap : null, declined: !!h.declined };
     }
     info.key = pageSeries(got.lib, url); // the box keeps an open form while you stay on this series
     info.boxMode = got.cfg.boxMode;
@@ -343,7 +343,8 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
     const m = matchUrl(url);
     if (m) noteVisit(m.siteId); // the site works in your browser (Settings → Sites)
     if ((!info.go || info.go.kind === 'list') && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
-  } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
+    return true; // drawn
+  } catch { /* pages the extension may not touch (store, other extensions, not loaded yet; a site you didn't let Shiori run on) */ }
 }
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
@@ -398,6 +399,8 @@ async function findNext(tabId, url, lib, info, page = null) {
       if (!info.nextUrl) use(nextOf(listed, info.here));
       // the page's own next chapter, also across a skipped number (63 -> 65: there is no 64)
       if (!info.nextUrl && page.next) use(readTarget(lib, url, [page.next], info.here, { anyGap: true }));
+      // at this chapter: going on to that one is no skip, also before this visit's 5 s are up (after a restart)
+      if (info.read === info.here && info.nextChap >= Math.floor(info.here) + 2) await rememberGap(url, info.here, info.nextChap);
       // no address for it, but newer chapters exist (another group's): the box points to the series page
       if (!info.nextUrl && (info.latest > info.here || [...(await mine()), ...listed].some((c) => c.chap > info.here))) info.listUrl = seriesPageOf(lib, url);
       if (info.listUrl) info.readerList = getAdapter(matchUrl(url)?.siteId)?.readerList; // its reader can go there itself (comix)
@@ -453,19 +456,23 @@ const heldKey = (tabId) => `held:${tabId}`;
 const getHeld = async (tabId) => (await api.storage.session.get(heldKey(tabId)).catch(() => ({})))[heldKey(tabId)] || null;
 const setHeld = (tabId, v) => (v ? api.storage.session.set({ [heldKey(tabId)]: v }) : api.storage.session.remove(heldKey(tabId))).catch(() => {});
 const sameRead = (a, b) => typeof a === 'string' && typeof b === 'string' && readingKey(a) === readingKey(b); // another page of the chapter is it
-// A page's own next chapter across a skipped number (63 -> 65: the site has no 64), per series, in session
-// storage: reading on to it is no skip (tracker farRead). Noted on the page of the chapter you are at.
-const gapsAll = async () => (await api.storage.session.get('gaps').catch(() => ({}))).gaps || {};
-const gapFor = async (url) => { const k = listedKey(url); return k ? (await gapsAll())[k] || null : null; };
+// A series' next chapter across a skipped number (63 -> 65: the site has no 64), as the box offers it or the page
+// links it, in session storage: reading on to it is no skip (tracker farRead). [[series, {from, chap}]], the newest
+// 300 last (storage keeps a list's order; an object comes back with its keys sorted).
+const gapsAll = async () => { const l = (await api.storage.session.get('gaps').catch(() => ({}))).gaps; return new Map(Array.isArray(l) ? l : []); };
+const gapFor = async (url) => { const k = listedKey(url); return k ? (await gapsAll()).get(k) || null : null; };
+async function rememberGap(url, from, chap) {
+  const k = listedKey(url), all = await gapsAll(), had = k && all.get(k);
+  if (!k || (had && had.from === from && had.chap === chap)) return; // (the box is drawn again and again)
+  all.delete(k); all.set(k, { from, chap });
+  await api.storage.session.set({ gaps: [...all].slice(-300) }).catch(() => {});
+}
+/** The page's own next chapter, read once you are at its chapter (the box may offer another: the release check's next). */
 async function noteGap(tabId, url, lib, chap) {
-  const k = listedKey(url), p = k && (await scanPage(tabId).catch(() => null));
+  const p = listedKey(url) && (await scanPage(tabId).catch(() => null));
   if (!p || !p.next || !sameRead(p.href, url)) return; // (the tab went on to another page meanwhile: not this chapter's link)
   const t = readTarget(lib, url, [p.next], chap, { anyGap: true });
-  if (!t || t.chap < Math.floor(chap) + 2) return;
-  const all = await gapsAll();
-  delete all[k]; all[k] = { from: chap, chap: t.chap };
-  for (const x of Object.keys(all).slice(0, -300)) delete all[x]; // the newest 300 series
-  await api.storage.session.set({ gaps: all }).catch(() => {});
+  if (t && t.chap >= Math.floor(chap) + 2) await rememberGap(url, chap, t.chap);
 }
 // The page a tab shows that has not been read in front yet, in session storage: a background tab can
 // wait far longer than the worker stays awake (~30 s idle). One key per tab: no read-modify-write races.
@@ -519,10 +526,11 @@ async function trackTab(tabId, url, { confirmed = false, synced = false } = {}) 
     if (same) keep = { ...u, url };
     const undone = same && u.undone;
     if (undone && !confirmed) return null;
-    // you said No to this chapter in this tab: only Save ch N saves it, also once it is no skip any more
-    // (a sync brought your other computer's reading); read past it meanwhile, it is a chapter you read again
+    // you said No to this chapter in this tab: not saved while it is a skip, nor by the sync right after (your other
+    // computer's reading doesn't overrule a No). 5 s back on its tab once you read the ones before it, it counts:
+    // that is reading on in order. Read past it meanwhile, it is a chapter you read again
     const read = typeof entry?.progress?.chap === 'number' ? entry.progress.chap : null;
-    if (!confirmed && h?.declined && entry?.id === h.id && match?.chap === h.chap && !(read >= h.chap)) return { id: h.id, chap: h.chap, known: read, declined: true };
+    if (!confirmed && h?.declined && entry?.id === h.id && match?.chap === h.chap && !(read >= h.chap) && (synced || farRead(lib, url, gap))) return { id: h.id, chap: h.chap, known: read, declined: true };
     const far = confirmed ? null : farRead(lib, url, gap);
     if (far) return far;
     const prevP = entry?.progress, prev = prevP?.chap;
@@ -545,13 +553,20 @@ async function trackTab(tabId, url, { confirmed = false, synced = false } = {}) 
     if (e && match?.kind === 'chapter' && e.progress?.chap === match.chap) atRead = { lib, chap: match.chap }; // the chapter you are at
     return null;
   });
-  if (far) await setHeld(tabId, { url, ...far }); else if (h) await setHeld(tabId, null); // the tab is on another chapter now: a No was for that one visit
+  // a skip waits; coming back to its tab later counts it if it is the next chapter by then (tabs opened ahead, read in
+  // order). On another chapter now: a No was for that one visit
+  if (far) {
+    await setHeld(tabId, { url, ...far });
+    const t = await api.tabs.get(tabId).catch(() => null);
+    if (sameRead(t?.url, url)) await setWaiting(tabId, t.url); // (not over the page the tab went on to meanwhile)
+  } else if (h) await setHeld(tabId, null);
   if (saved || keep || u) await setUndo(tabId, saved || keep); // a new save replaces (or a page clears) the old undo
+  const drawn = await showIndicator(tabId, url);
   if (atRead) await noteGap(tabId, url, atRead.lib, atRead.chap);
-  await showIndicator(tabId, url);
   // a skip: only you say whether you read it (the site's chapter list can't tell a peek from a read). Your other
-  // computer may have read up to here: one sync first, and then it is the next chapter and counts
-  if (!far || far.declined || synced) return;
+  // computer may have read up to here: one sync first, and then it is the next chapter and counts (once: not again
+  // when you come back to its tab)
+  if (!far || far.declined || synced || (h && !h.declined && sameRead(h.url, url))) return;
   await runSync('skip').catch(() => {});
   const still = farRead(await store.loadLibrary(), url, await gapFor(url));
   if (!still) {
@@ -559,8 +574,9 @@ async function trackTab(tabId, url, { confirmed = false, synced = false } = {}) 
     if (sameRead((await api.tabs.get(tabId).catch(() => null))?.url, url) && sameRead((await getHeld(tabId))?.url, url)) return trackTab(tabId, url, { synced: true });
     return;
   }
-  // the reading box is off: nothing could ask you on the page, so the question waits in Shiori's popup and library
-  if ((await store.getConfig()).pageIndicator === false) await noteSkip(still, url);
+  // no box asked you (it is off, or this site doesn't let Shiori run on its pages): the question waits in Shiori's
+  // popup and library
+  if (!drawn) await noteSkip(still, url);
 }
 /** A skip read with the reading box off: a notice (popup, library) with Save ch N; the furthest per series. */
 async function noteSkip(far, url) {
@@ -570,7 +586,7 @@ async function noteSkip(far, url) {
   await editNotices((list) => {
     const had = list.find((n) => n.kind === 'skipped' && n.id === far.id);
     if (had && had.chap >= far.chap) return list;
-    return [...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: url.split('#')[0], nid: `${now}-s`, at: now }].slice(-20);
+    return [...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: url.split('#')[0], nid: `${now}-s-${far.id}`, at: now }].slice(-20);
   });
 }
 api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
@@ -1291,6 +1307,9 @@ const handlers = {
     const synced = notices.some((n) => n.kind === 'backup') && !!(await davFromSettings());
     const lib = notices.some((n) => n.kind === 'skipped') ? await store.loadLibrary() : null;
     const open = (n) => { const e = lib.entries.get(n.id); return !!e && !(e.progress?.chap >= n.chap); };
+    // one you read up to since goes for good (set back later, it must not come back; it counts in the 20 kept)
+    const done = notices.filter((n) => n.kind === 'skipped' && !open(n)).map((n) => n.nid);
+    if (done.length) await editNotices((list) => list.filter((x) => !done.includes(x.nid)));
     // not an update you have, nor a backup reminder once the library is on your server too, nor a skip you read up to since
     return notices.filter((n) => (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced) && (n.kind !== 'skipped' || open(n)))
       .map((n) => (n.kind === 'skipped' ? { ...n, from: lib.entries.get(n.id).progress?.chap ?? null } : n)); // where you are now
@@ -1606,4 +1625,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed };
+globalThis.shiori = { store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed, trackTab, noteSkip, rememberGap };

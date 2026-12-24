@@ -219,8 +219,9 @@ in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
-22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the page's own next
-chapter across a missing number (63 → 65, see the main button below). A **skip** (22 → 66, or chapter 103
+22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
+across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link, or the next chapter
+the last release check found). A **skip** (22 → 66, or chapter 103
 of a series you haven't started) is **not saved** until you say so: it may be a peek, and a page script
 could have set that address. The site's chapter list can't tell a peek from a read, so it isn't asked.
 
@@ -231,10 +232,13 @@ could have set that address. The site's chapter list can't tell a peek from a re
   it was and makes the box small; reloading that page doesn't ask again, and **Save** stays in the box
   in case you change your mind. Not answering is a No too.
 - **Then** reading on from where you were counts as before: 23 after a No to 66, or chapter 1 after a No
-  to 103. A skip in another visit asks again.
-- **With the reading box off,** a skip that is still a skip after the sync waits in a notice in the popup
-  and the library: *Skip B: ch 66 not saved*, with **Save ch 66**; × leaves it unsaved. One per series (the
-  furthest); it goes by itself once you read up to there.
+  to 103. A skip in another visit asks again. A tab you opened ahead counts once you come back to it
+  having read the chapters before it (22, a look at 24 in its tab, 23 in another tab, back to 24: 24
+  counts after 5 s), also after a No.
+- **With the reading box off,** or on a site where Shiori can't draw it (Chrome's site access set to "on
+  click", Firefox without the permission), a skip that is still a skip after the sync waits in a notice in
+  the popup and the library: *Skip B: ch 66 not saved*, with **Save ch 66**; × leaves it unsaved. One per
+  series (the furthest); it goes for good once you read up to there.
 
 ## Notices
 

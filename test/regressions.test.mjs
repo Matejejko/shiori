@@ -923,6 +923,7 @@ test('tracking: a chapter more than one past your progress waits for you (a skip
   lib.entries.set('AAAAAAAAAA', { ...lib.entries.get('AAAAAAAAAA'), next: { chap: 25, ts: 6 } });
   assert.equal(at(25), null);
   assert.deepEqual(at(26), held(26));
+  assert.deepEqual(at(24), held(24), 'only that chapter: one the list skips (another language, another group) is a skip');
   lib.entries.set('AAAAAAAAAA', { ...lib.entries.get('AAAAAAAAAA'), next: { chap: 25, ts: 4 } }); // found before you read ch 22
   assert.deepEqual(at(25), held(25));
   // a series you haven't started: its first chapters count, a peek further in waits

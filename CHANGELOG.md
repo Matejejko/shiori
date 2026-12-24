@@ -35,9 +35,11 @@
 - **A skip asks first.** Shiori saves the next chapter by itself, as before. A chapter further on
   (22 → 66, or chapter 103 of a series you haven't started) waits in the box: *not saved · you were on
   22*, with **Save ch 66** and **No**. No answer counts as No. Reading on from where you were counts
-  again (23 after a No to 66, chapter 1 after a No to 103), and so does a page's own next chapter across a
-  missing number (63 → 65). Shiori syncs once first, in case your other computer read up to there. With
-  the reading box off, a skip waits in a notice in the popup and the library instead. Until now a peek
+  again (23 after a No to 66, chapter 1 after a No to 103), and so does the next chapter across a missing
+  number (63 → 65, as the box's Next button offers it). A tab you opened ahead counts once you come back to
+  it in order. Shiori syncs once first, in case your other computer read up to there. With the reading box
+  off, or on a site where Shiori can't draw it, a skip waits in a notice in the popup and the library
+  instead. Until now a peek
   at chapter 100 of a series you never started was saved with no Undo, and so was any chapter the site
   already had.
 - Delete asks "It stays in Trash for 30 days…" instead of saying it is gone everywhere.

@@ -23,7 +23,7 @@ const env = davEnv();
 const fixture = exportFixtures().at(-1); // the real export when present, else the synthetic one
 const SITE_FIXTURES = join(root, 'test/fixtures/sites');
 
-test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 420_000 }, async (t) => {
+test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 600_000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'shiori-e2e-'));
   const ctx = await pw.chromium.launchPersistentContext(profile, {
     headless: true,
@@ -45,6 +45,17 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     p.on('pageerror', (e) => consoleErrors.push(`${label}: ${e.message}`));
   };
   t.after(async () => { await ctx.close(); rmSync(profile, { recursive: true, force: true }); });
+  // Chrome stops the background ~30 s after its last call: what it held in memory is gone (session storage stays)
+  const stopWorker = async (pg) => {
+    const cdp = await ctx.newCDPSession(pg);
+    const stopped = new Promise((res) => cdp.on('ServiceWorker.workerVersionUpdated', (ev) => {
+      if (ev.versions.some((v) => v.scriptURL.startsWith('chrome-extension://') && v.runningStatus === 'stopped')) res();
+    }));
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.stopAllWorkers');
+    await Promise.race([stopped, new Promise((r) => setTimeout(r, 5000))]);
+    await cdp.detach();
+  };
   // Shiori's sites.json (new domains, the newest version): this checkout's own file, never the one on GitHub
   let siteListFile = readFileSync(join(root, 'sites.json'), 'utf8');
   await ctx.route('https://raw.githubusercontent.com/Matejejko/shiori/main/sites.json', (r) => r.fulfill({ status: 200, contentType: 'text/plain', body: siteListFile }));
@@ -322,6 +333,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await click('decline');
     const small = async () => { for (let i = 0; i < 50; i++) { const s = await sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => { const r = globalThis.__shioriIndicator?.root; return r ? { tab: !!r.querySelector('.tab'), dot: !!r.querySelector('.dot') } : null; } }))[0].result, tabId); if (s?.tab) return s; await new Promise((r) => setTimeout(r, 100)); } return null; };
     assert.deepEqual(await small(), { tab: true, dot: false }, 'after No: the small tab, nothing waiting in it');
+    await stopWorker(site); // (awake, it would not count a reload of the same address at all)
     await site.reload();
     await site.waitForTimeout(5800);
     assert.deepEqual(await small(), { tab: true, dot: false }, 'a reload does not ask again');
@@ -1802,15 +1814,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     for (let i = 0; i < 150 && !/Save ch/.test(text || ''); i++) { text = await box(); await pg.waitForTimeout(100); }
     assert.match(text, new RegExp(`not saved.*Save ch ${far}`));
     // Chrome stops the background ~30 s after its last call, and what it held in memory is gone
-    const before = text, cdp = await ctx.newCDPSession(pg);
+    const before = text;
     await sw.evaluate(() => { self.e2eBeforeStop = true; });
-    const stopped = new Promise((res) => cdp.on('ServiceWorker.workerVersionUpdated', (ev) => {
-      if (ev.versions.some((v) => v.scriptURL.startsWith('chrome-extension://') && v.runningStatus === 'stopped')) res();
-    }));
-    await cdp.send('ServiceWorker.enable');
-    await cdp.send('ServiceWorker.stopAllWorkers');
-    await Promise.race([stopped, new Promise((r) => setTimeout(r, 5000))]);
-    await cdp.detach();
+    await stopWorker(pg);
     // a library change (a sync, an edit) starts it again and redraws the box. (Playwright keeps the same
     // worker object, and its calls wait for the worker to run: a mark left in it tells that it started anew.)
     await app.evaluate(([i, name]) => chrome.runtime.sendMessage({ type: 'edit', id: i, patch: { name } }), [id, 'Far, after a stop']);
@@ -1890,7 +1896,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       let tab = null;
       for (let i = 0; i < 50 && !tab?.tab; i++) { tab = await inBox((st) => ({ tab: !!st.root.querySelector('.tab'), dot: !!st.root.querySelector('.dot') })); await pg.waitForTimeout(100); }
       assert.deepEqual(tab, { tab: true, dot: false });
-      assert.match(await inBox((st) => st.text()), /66/);
+      await inBox((st) => st.click('expand'));
+      let acts = null;
+      for (let i = 0; i < 30 && !acts?.length; i++) { acts = await inBox((st) => [...st.root.querySelectorAll('.box [data-act]')].map((b) => b.dataset.act)); await pg.waitForTimeout(100); }
+      assert.ok(acts.includes('confirm') && !acts.includes('decline'), `opened: ${acts}`);
       assert.equal(await chapOf('E2eSkipA01'), 22);
       // back to where you left off: 23 counts by itself
       await pg.goto('https://arenascan.com/e2e-skip-a-chapter-23/');
@@ -1911,6 +1920,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       let next = null; // the small tab's ›, drawn after the page's next was noted
       for (let i = 0; i < 100 && next !== 'Next ch 26'; i++) { next = await inBox((st) => st.root.querySelector('[data-act=next]')?.title ?? null); await pg.waitForTimeout(100); }
       assert.equal(next, 'Next ch 26');
+      // as after a browser restart (the jump noted is gone): back on 24, its Next ch 26 clicked at once also counts
+      await sw.evaluate(() => chrome.storage.session.remove('gaps'));
+      await pg.reload();
+      next = null;
+      for (let i = 0; i < 200 && next !== 'Next ch 26'; i++) { next = await inBox((st) => st.root.querySelector('[data-act=next]')?.title ?? null); await pg.waitForTimeout(50); }
       await pg.goto('https://arenascan.com/e2e-skip-a-chapter-26/');
       assert.equal(await chapWhen('E2eSkipA01', 26), 26, 'the page\'s own next chapter is no skip');
     } finally {
@@ -1972,11 +1986,125 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       assert.deepEqual((await skipped()).map((n) => n.chap), [45]);
       await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'E2eSkipB01', chap: 45, manual: true }));
       assert.deepEqual(await skipped(), []);
+      await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'E2eSkipB01', chap: 10, manual: true })); // set back later
+      assert.deepEqual(await skipped(), [], 'it does not come back');
     } finally {
       await pg.close(); await pop.close();
       await ctx.unroute('https://dav.test/**');
       await sw.evaluate(async (k) => { await chrome.storage.local.remove(['cfg', 'secret', 'sync', 'notices'].filter((x) => !(x in k))); await chrome.storage.local.set(k); }, kept);
       await sw.evaluate(async () => { for (const id of ['E2eSkipA01', 'E2eSkipB01']) await self.shiori.handlers.remove({ id }).catch(() => {}); });
+    }
+  });
+
+  await t.test('a skip in a tab opened ahead counts once you come back to it in order, also after a No', async () => {
+    await skipSeries();
+    const ahead = await ctx.newPage(), here = await ctx.newPage();
+    try {
+      await ahead.bringToFront();
+      await ahead.goto('https://arenascan.com/e2e-skip-a-chapter-24/'); // at 22: a skip
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, ahead.url());
+      const text = () => sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => globalThis.__shioriIndicator?.text?.() ?? null }))[0].result, tabId);
+      let s = null;
+      for (let i = 0; i < 150 && !/not saved/.test(s || ''); i++) { s = await text(); await ahead.waitForTimeout(100); }
+      assert.match(s, /Chapter 24 · you were on 22.*Save ch 24No/);
+      await sw.evaluate((t) => chrome.scripting.executeScript({ target: { tabId: t }, func: () => globalThis.__shioriIndicator.click('decline') }), tabId);
+      // you read 23 in another tab, then come back to 24's tab: 5 s there, and it counts
+      await here.bringToFront();
+      await here.goto('https://arenascan.com/e2e-skip-a-chapter-23/');
+      assert.equal(await chapWhen('E2eSkipA01', 23), 23);
+      await ahead.bringToFront();
+      assert.equal(await chapWhen('E2eSkipA01', 24), 24, 'read in order now');
+    } finally {
+      await ahead.close(); await here.close();
+      await sw.evaluate(async () => { for (const id of ['E2eSkipA01', 'E2eSkipB01']) await self.shiori.handlers.remove({ id }).catch(() => {}); });
+    }
+  });
+
+  await t.test('a skip on a site that doesn\'t let Shiori draw its box waits in a notice', async () => {
+    await skipSeries();
+    const pg = await ctx.newPage();
+    const skipped = () => sw.evaluate(async () => (await self.shiori.handlers.notices()).filter((n) => n.kind === 'skipped'));
+    try {
+      await pg.goto('https://arenascan.com/e2e-skip-b-chapter-40/');
+      await app.bringToFront(); // (its tab counts nothing by itself: the reads below are the test's own)
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+      // Chrome's site access "on click", or Firefox without the permission: the box can't be drawn there
+      await sw.evaluate(() => {
+        const api = globalThis.browser ?? globalThis.chrome, real = api.scripting.executeScript;
+        self.e2eRealExec = real;
+        api.scripting.executeScript = function (o) { return o?.func?.name === 'renderPageIndicator' ? Promise.reject(new Error('Cannot access contents of the page')) : real.call(this, o); };
+      });
+      try {
+        await sw.evaluate(([t, u]) => self.shiori.trackTab(t, u), [tabId, pg.url()]);
+      } finally {
+        await sw.evaluate(() => { (globalThis.browser ?? globalThis.chrome).scripting.executeScript = self.e2eRealExec; });
+      }
+      assert.deepEqual((await skipped()).map((n) => [n.name, n.chap]), [['Skip B', 40]]);
+      assert.equal(await chapOf('E2eSkipB01'), 22);
+    } finally {
+      await pg.close();
+      await sw.evaluate(async () => {
+        const { notices = [] } = await chrome.storage.local.get('notices');
+        await chrome.storage.local.set({ notices: notices.filter((n) => n.kind !== 'skipped') });
+        for (const id of ['E2eSkipA01', 'E2eSkipB01']) await self.shiori.handlers.remove({ id }).catch(() => {});
+      });
+    }
+  });
+
+  await t.test('a skip\'s question goes with its series: deleted, its page no longer asks', async () => {
+    await skipSeries();
+    const pg = await ctx.newPage();
+    try {
+      await pg.goto('https://arenascan.com/e2e-skip-a-chapter-40/');
+      await app.bringToFront(); // (its tab counts nothing by itself: the read below is the test's own)
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+      await sw.evaluate(([t, u]) => self.shiori.trackTab(t, u), [tabId, pg.url()]);
+      const box = () => sw.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => { const r = globalThis.__shioriIndicator?.root; return { full: !!r?.querySelector('.box'), asks: !!r?.querySelector('[data-act=confirm]') }; } }))[0].result, tabId);
+      let b = null;
+      for (let i = 0; i < 50 && !b?.asks; i++) { b = await box(); await pg.waitForTimeout(100); }
+      assert.deepEqual(b, { full: true, asks: true }, 'asks in the open box');
+      await sw.evaluate(() => self.shiori.handlers.remove({ id: 'E2eSkipA01' }));
+      for (let i = 0; i < 50 && (b.full || b.asks); i++) { b = await box(); await pg.waitForTimeout(100); }
+      assert.deepEqual(b, { full: false, asks: false }, 'deleted: no question, no Save');
+    } finally {
+      await pg.close();
+      await sw.evaluate(async () => {
+        const { notices = [] } = await chrome.storage.local.get('notices');
+        await chrome.storage.local.set({ notices: notices.filter((n) => n.kind !== 'skipped') });
+        for (const id of ['E2eSkipA01', 'E2eSkipB01']) await self.shiori.handlers.remove({ id }).catch(() => {});
+      });
+    }
+  });
+
+  await t.test('two skip notices made in the same millisecond keep their own Save; page jumps keep the newest 300 series', async () => {
+    await skipSeries();
+    try {
+      const r = await sw.evaluate(async () => {
+        const real = Date.now;
+        Date.now = () => 1.7e12;
+        try {
+          await self.shiori.noteSkip({ id: 'E2eSkipA01', chap: 50 }, 'https://arenascan.com/e2e-skip-a-chapter-50/');
+          await self.shiori.noteSkip({ id: 'E2eSkipB01', chap: 60 }, 'https://arenascan.com/e2e-skip-b-chapter-60/');
+        } finally { Date.now = real; }
+        const mine = (await self.shiori.handlers.notices()).filter((n) => n.kind === 'skipped');
+        await self.shiori.handlers.notice({ nid: mine.find((n) => n.id === 'E2eSkipB01').nid, act: 'fix' }); // Save on Skip B's
+        const left = (await self.shiori.handlers.notices()).filter((n) => n.kind === 'skipped').map((n) => n.id);
+        const [a, b] = await Promise.all(['E2eSkipA01', 'E2eSkipB01'].map((i) => self.shiori.store.getEntry(i)));
+        // page jumps: 301 series noted, newest last (their names run backwards: a store that sorts would keep the wrong ones)
+        await chrome.storage.session.remove('gaps');
+        for (let i = 300; i >= 0; i--) await self.shiori.rememberGap(`https://arenascan.com/manga/e2e-gap-${String(i).padStart(3, '0')}/`, 1, 3);
+        const gaps = (await chrome.storage.session.get('gaps')).gaps;
+        const keys = (Array.isArray(gaps) ? gaps.map(([k]) => k) : Object.keys(gaps || {})).join(' ');
+        await chrome.storage.session.remove('gaps');
+        return { nids: new Set(mine.map((n) => n.nid)).size, left, a: a.progress.chap, b: b.progress.chap, kept: keys.split(' ').length, newest: keys.includes('e2e-gap-000'), oldest: keys.includes('e2e-gap-300') };
+      });
+      assert.deepEqual(r, { nids: 2, left: ['E2eSkipA01'], a: 22, b: 60, kept: 300, newest: true, oldest: false });
+    } finally {
+      await sw.evaluate(async () => {
+        const { notices = [] } = await chrome.storage.local.get('notices');
+        await chrome.storage.local.set({ notices: notices.filter((n) => n.kind !== 'skipped') });
+        for (const id of ['E2eSkipA01', 'E2eSkipB01']) await self.shiori.handlers.remove({ id }).catch(() => {});
+      });
     }
   });
 

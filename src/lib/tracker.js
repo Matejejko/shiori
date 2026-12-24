@@ -151,7 +151,7 @@ export function farRead(lib, url, gap = null) {
   if (match.chap < Math.floor(read ?? 0) + 2) return null; // any part of the next chapter (6.2 -> 7.1); a new series: 0, 1
   if (gap && gap.from === read && gap.chap === match.chap) return null;
   // the next chapter the site lists after your progress (63 -> 65), as the last release check found it
-  if (entry.next && isNum(entry.next.chap) && entry.next.chap > (read ?? -1) && freshNext(entry) && match.chap <= entry.next.chap) return null;
+  if (entry.next && isNum(entry.next.chap) && entry.next.chap > (read ?? -1) && freshNext(entry) && match.chap === entry.next.chap) return null;
   return { id: entry.id, chap: match.chap, known: read };
 }
 
