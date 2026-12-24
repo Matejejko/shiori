@@ -43,6 +43,27 @@
   release check read the answer. This uses one new permission, which installs without a
   warning. See [Your home network](docs/how-it-works.md#your-home-network).
 
+### Fixes
+
+- A chapter page whose title names another chapter than the site's list (a page that says chapter 999
+  while the list says 6) asked the site every 1.5 s while the tab stayed open. It now asks once, and the
+  box keeps **Save ch 999** for you to decide.
+- **Pin** and **Move** on a site Shiori has no adapter for, with the series at `/manga/x/` and its
+  chapters at `/x-chapter-3/` (the MangaThemesia theme), now take the series its chapters belong to.
+  Until now its chapters never counted, and the box offered to pin it a second time.
+- The series window saves a cleared Score, Type, Started or Finished. It shows a tag that another series
+  spells otherwise ("Rival arc", "Rival Arc") ticked, and keeps it when you change the tags. It opens
+  for a series whose dates an import brought as text.
+- Settings: a pick changes only that setting. A second library tab, or Settings opened while a big library
+  was still loading, could send older settings back and switch the reading box off.
+- The library page is drawn at once, and covers come in as they load (at 5,000 series the page stayed
+  blank for about 8 seconds).
+- One series' check that fails once no longer looks for its site on other domains, and a "site moved?"
+  notice goes once the site answers again. A parked domain that repeats the address you asked no longer
+  counts as showing your series.
+- Sites: a domain you picked stays picked when the page is drawn again.
+- Export: an emoji where a big backup is cut into parts is saved whole.
+
 ## 0.6.2
 
 **How to update:** download the release, put its files in the **same folder** as before, replacing the

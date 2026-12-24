@@ -386,8 +386,10 @@ Your series store the site and series, not the domain, so a move needs no change
 
 - **Noticing it.** A new-chapter check that fails says why: not answering, sent elsewhere (another site
   or a "we moved" page), a bot check, not found, a site error, or no chapter list (the page changed).
-  When every check of a built-in site fails as *not answering* or *sent elsewhere*, Shiori looks for its
-  other domains (at most twice a day per site).
+  When every check of a built-in site in a run of all your series fails as *not answering* or *sent
+  elsewhere* (or three in a row do, when its series are checked together), Shiori looks for its other
+  domains (at most twice a day per site). One series' check that fails (a pin's, a far read's) is not
+  enough. A "moved?" notice goes once a check on that site works again.
 - **Where it looks.** The site's other known domains, its own page that lists its working domains
   (comix: mycomix.info), its "we moved" page, a redirect to another domain of its name, and `sites.json`
   in this repository (read at most daily: add a site's new domain of its name there, like comix.ws, and
