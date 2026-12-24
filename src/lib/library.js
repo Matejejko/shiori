@@ -327,7 +327,8 @@ export function deleteEntry(lib, id, now = Date.now()) {
 export function trashEntry(lib, id, now = Date.now()) {
   const e = lib.entries.get(id);
   if (!e) return false;
-  lib.trash = { ...mergeTrash(lib.trash, {}, now), [id]: { at: now, e } };
+  // at its tombstone's time: after a restore of its id (a replace import), also one stamped while another clock ran ahead
+  lib.trash = { ...mergeTrash(lib.trash, {}, now), [id]: { at: tombTime(metaOf(e, lib.meta.get(id)), now), e } };
   return deleteEntry(lib, id, now);
 }
 

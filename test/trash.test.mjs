@@ -98,6 +98,22 @@ test('deleted again after a replace import brought its id back: the new trash it
   assert.deepEqual(mergeTrash({ [x.id]: { at: 5, gone: 5 } }, { [x.id]: { at: 5, e: x } }, 10)[x.id], { at: 5, gone: 5 }, 'a tie: the marker');
 });
 
+test('deleted again soon after a replace import brought it back, on a computer whose clock is behind: it is in the trash', () => {
+  const T = NOW - 3600e3, ahead = 9 * 60e3, behind = -9 * 60e3;
+  const x = entry('XXXXXXXXX1', 'kept');
+  const base = lib(x);
+  const backup = exportBackup(base, () => null, T - 1e6); // from before the delete
+  const A = structuredClone(base);
+  trashEntry(A, x.id, T + ahead); // A (clock 9 min ahead) deletes it
+  let B = mergeLibraries(A, structuredClone(base)); // B (9 min behind) syncs
+  B = planImport(B, new Set(), backup, 'replace', T + 2 * 60e3 + behind, 'shiori').lib; // 2 min later a replace import brings it back
+  const A2 = mergeLibraries(B, A); // both sync: its trash item is a marker now
+  trashEntry(B, x.id, T + 5 * 60e3 + behind); // 3 min later B deletes it again
+  const both = mergeLibraries(A2, B);
+  assert.equal(both.entries.has(x.id), false);
+  assert.equal(both.trash[x.id]?.e?.id, x.id, 'in the trash: Restore can bring it back');
+});
+
 test('Delete now and Restore beat the delete they undo, also on a computer whose clock is behind, and outlive its copies', () => {
   const x = entry('XXXXXXXXX1', 'kept');
   const ahead = lib(x);
