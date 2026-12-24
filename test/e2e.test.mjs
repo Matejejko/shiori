@@ -2004,6 +2004,30 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
+  await t.test('Add series: an address the site sends on to the series\' current one (a renamed series, an old link) adds that one', async () => {
+    const r = await sw.evaluate(async () => {
+      // (a redirect routed by the test never reaches the worker's fetch: the fetch is stood in for)
+      const real = self.fetch, site = 'https://renamed.example';
+      const page = '<!doctype html><title>Night Walker</title><h1>Night Walker</h1><a href="/manga/night-walker/chapter-2/">Chapter 2</a><a href="/manga/night-walker/chapter-1/">Chapter 1</a>';
+      self.fetch = async (url, opts) => {
+        const u = new URL(url);
+        if (u.hostname !== 'renamed.example') return real(url, opts);
+        const res = new Response(page, { status: 200, headers: { 'content-type': 'text/html' } });
+        const old = u.pathname.startsWith('/manga/nightwalker-old');
+        Object.defineProperty(res, 'url', { value: old ? `${site}/manga/night-walker/` : u.href });
+        Object.defineProperty(res, 'redirected', { value: old });
+        return res;
+      };
+      try {
+        const { id } = await self.shiori.handlers.addByUrl({ url: `${site}/manga/nightwalker-old/`, folder: 1 });
+        const e = await self.shiori.store.getEntry(id);
+        await self.shiori.handlers.remove({ id });
+        return { slug: e.slug, url: e.url };
+      } finally { self.fetch = real; }
+    });
+    assert.deepEqual(r, { slug: '/manga/night-walker', url: 'https://renamed.example/manga/night-walker' });
+  });
+
   await t.test('the home network: a site that sends Shiori there gets no request through, an answer from there is not read, a sync server there is still asked', async () => {
     const hits = { lan: [], site: [], dav: [] };
     const serve = (fn) => new Promise((r) => { const s = createServer(fn); s.listen(0, '127.0.0.1', () => r(s)); });

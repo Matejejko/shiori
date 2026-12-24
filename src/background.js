@@ -577,7 +577,7 @@ async function readPage(res, host) {
  * (and that domain is noted for it); one that sends it anywhere else, or to a "we moved" page, failed.
  */
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
-async function fetchText(req, siteId = null) {
+async function fetchText(req, siteId = null, got = {}) { // got.url: the address that answered
   const host = new URL(req.url).host;
   // whatever built the address (a synced site domain, an imported series): never this machine or the home network
   if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
@@ -611,6 +611,7 @@ async function fetchText(req, siteId = null) {
     if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
+    got.url = res.url || req.url;
     return text;
   } finally { clearTimeout(t); }
 }
@@ -1059,7 +1060,7 @@ function addSeries({ siteId, slug, url, name, cover, read, folder, tags }) {
 }
 
 /** Add series (library page): a series by its address, like Pin without its page open. Its name comes from the page's HTML. */
-async function addByUrl({ url, name: typed, folder, chap }) {
+async function addByUrl({ url, name: typed, folder, chap, again = false }) {
   let u;
   try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series page (https://…).'); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http:// or https://');
@@ -1074,7 +1075,11 @@ async function addByUrl({ url, name: typed, folder, chap }) {
   let name = typed ? typedName(typed) : '';
   // read also with a name typed: a page that doesn't exist is no series, and on a site Shiori doesn't know a series page says where its chapters are
   let html = null, why = '';
-  try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
+  const got = {};
+  try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null, got); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
+  // the site sends it on to another series address of its own (a renamed series, an old link): that one is the series
+  const to = got.url ? seriesOf(got.url) : null;
+  if (!again && to && to.siteId === siteId && to.slug !== '/' && to.slug !== s.slug) return addByUrl({ url: got.url, name: typed, folder, chap, again: true });
   const slug = html && !getAdapter(siteId) && typeof s.chap !== 'number' ? chapterSeries(s, html, u.href) : s.slug;
   const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
   if (!name) {
