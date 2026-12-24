@@ -1168,6 +1168,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // switch to another of its domains (synced), then back; the icon stays (it is asked for again on the new domain)
     const linkIs = (host) => app.waitForFunction((x) => [...document.querySelectorAll('#sites .site')].find((c) => c.querySelector('h2').textContent === 'Comix')?.querySelector('.site-link')?.textContent === `${x} ↗`, host);
     await comix.locator('select').selectOption('comix.st');
+    await comix.locator('select').focus();
+    await app.evaluate(async () => (await import('./sites-view.js')).renderSites()); // drawn again meanwhile (a sync, a release check)
+    assert.equal(await comix.locator('select').inputValue(), 'comix.st', 'the pick stays');
+    assert.equal(await app.evaluate(() => document.activeElement?.dataset.key), 'domain\ncomix', 'and the focus');
     await comix.locator('button:text-is("Switch")').click();
     await linkIs('comix.st');
     assert.deepEqual(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).sites.comix.host), 'comix.st');
