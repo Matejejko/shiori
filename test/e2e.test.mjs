@@ -1680,6 +1680,37 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('a chapter page whose title names another chapter than the site\'s list asks the site once, not every 1.5 s', async () => {
+    // Weeb Central: a chapter's address is an id; its page's title says chapter 999, the series' list says 6
+    const S = '01KB7YRNH4N0TQG3M75SB3ZP0T', CID = '01M9DW52MT1RYFCB5Z68S59FQE';
+    let lists = 0;
+    await ctx.route('https://weebcentral.com/**', (r) => {
+      const p = new URL(r.request().url()).pathname;
+      if (p === `/chapters/${CID}`) return r.fulfill({ status: 200, contentType: 'text/html', body: `<title>Chapter 999 | Haimiya | Weeb Central</title><a href="/series/${S}">Haimiya</a>` });
+      if (p === `/series/${S}/full-chapter-list`) { lists++; return r.fulfill({ status: 200, contentType: 'text/html', body: `<a href="/chapters/${CID}"><span>Chapter 6</span></a>` }); }
+      return r.fulfill({ status: 404, body: '' });
+    });
+    const id = await sw.evaluate(async (S) => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary();
+      const id = 'WeebLoop01', now = Date.now();
+      lib.entries.set(id, { ...lib.entries.get(lib.order[0]), id, siteId: 'weebcentral', slug: S, url: `https://weebcentral.com/series/${S}`, name: 'Haimiya', img: undefined, progress: { chap: 5, ts: now }, latest: { chap: 5, ts: now } });
+      lib.order.push(id);
+      await self.shiori.store.saveLibrary(lib);
+      return id;
+    }), S);
+    const pg = await ctx.newPage();
+    await pg.bringToFront();
+    await pg.goto(`https://weebcentral.com/chapters/${CID}`);
+    for (let i = 0; i < 150 && !lists; i++) await pg.waitForTimeout(100); // after 5 s in front: a far read, so the site is asked
+    assert.equal(lists, 1, 'the site was asked');
+    await pg.waitForTimeout(6000); // (it was asked again every 1.5 s while the tab stayed open)
+    assert.equal(lists, 1, `the site was asked ${lists} times`);
+    assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), id)).progress.chap, 5, 'Save ch 999 in the box decides');
+    await pg.close();
+    await ctx.unroute('https://weebcentral.com/**');
+    await sw.evaluate((i) => self.shiori.handlers.remove({ id: i }), id);
+  });
+
   await t.test('CSV: a spreadsheet merges in (new series added, a series you have only moves forward), and Export CSV lists the library', async () => {
     const mine = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.siteId === 'arena' && e.url && typeof e.progress?.chap === 'number'));
     const csv = ['Title,URL,Status,Chapter',

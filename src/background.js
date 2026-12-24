@@ -488,7 +488,7 @@ api.tabs.onActivated.addListener(({ tabId }) => {
 const undoAll = async () => (await api.storage.session.get('undo').catch(() => ({}))).undo || {};
 async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId] = v; else delete all[tabId]; await api.storage.session.set({ undo: all }).catch(() => {}); }
 
-async function trackTab(tabId, url, { confirmed = false } = {}) {
+async function trackTab(tabId, url, { confirmed = false, rechecked = false } = {}) {
   await sitesReady;
   await learnFromPage(tabId, url);
   let saved = null, keep = null;
@@ -525,12 +525,13 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
   if (far) await setHeld(tabId, { url, ...far }); else if ((await getHeld(tabId))?.url === url) await setHeld(tabId, null);
   if (saved || keep || u) await setUndo(tabId, saved || keep); // a new save replaces (or a page clears) the old undo
   await showIndicator(tabId, url);
-  if (!far) return;
+  // asked the site once: a page that names another chapter than the site's list (its title) waits for Save ch N
+  if (!far || rechecked) return;
   // ask the site: if its chapter list has this chapter, the read is real and is saved without a click
   if (!(await store.getConfig()).releaseChecks) return; // you turned site checks off: Save ch N in the box decides
   await runReleaseChecks({ ids: [far.id], force: true }).catch(() => {});
   const still = farRead(await store.loadLibrary(), url);
-  if (!still && (await getHeld(tabId))?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
+  if (!still && (await getHeld(tabId))?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url, { rechecked: true });
 }
 api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
