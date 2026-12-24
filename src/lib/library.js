@@ -278,7 +278,7 @@ export function formPatch(entry, initial, current) {
       const own = (Array.isArray(entry.tags) ? entry.tags : []).filter((t) => keep.has(t));
       patch.tags = [...own, ...now.filter((t) => !own.includes(t))];
     } else if (!same(initial[k], current[k])) {
-      patch[k] = current[k];
+      patch[k] = current[k] === undefined ? null : current[k]; // cleared: a message drops a key whose value is undefined
     }
   }
   return patch;

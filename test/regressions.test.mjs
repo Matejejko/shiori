@@ -118,6 +118,13 @@ test('editor: an untouched Save is a no-op; tag order is the entry\'s own', () =
   assert.deepEqual(formPatch(e, shown, { ...shown, folder: 2 }), { folder: 2 });
 });
 
+test('editor: a cleared Score, Type or date is saved (a message drops a key whose value is undefined)', () => {
+  const e = { name: 'N', tags: [], folder: 1, type: 2, score: 8, startTs: 1, endTs: 2 };
+  const shown = { ...e };
+  const sent = JSON.parse(JSON.stringify(formPatch(e, shown, { ...shown, type: undefined, score: undefined, startTs: undefined, endTs: undefined })));
+  assert.deepEqual(sent, { type: null, score: null, startTs: null, endTs: null }); // the edit handler deletes a null field
+});
+
 test('generic sites: a longer series path is not swallowed by a shorter pinned one', () => {
   const lib = emptyLibrary();
   addEntry(lib, { siteId: 'www.webtoon.xyz', slug: '/read/solo-leveling', name: 'SL', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'SoloLevel1' });
