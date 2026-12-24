@@ -7,6 +7,7 @@ import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl } from './adapters.js';
 import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
+import { seenFor } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
 
 export function emptyLibrary() {
   return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, trash: {}, layoutTs: 0 };
@@ -342,6 +343,9 @@ export function restoreEntry(lib, id, now = Date.now()) {
   const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
   const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
   addEntry(lib, e, now);
+  // read on while it was in the trash (noted as read before pinning): like Pin and Move, start there (forward only)
+  const r = seenFor(lib.seen, e.siteId, e.slug, now);
+  if (r && r.ts >= t.at) setProgress(lib, fresh, r.chap, { slug: r.slug, now });
   const at = Math.max(now, t.at); // (see purgeTrash)
   lib.trash = { ...lib.trash, [id]: { at, gone: at } };
   return fresh;

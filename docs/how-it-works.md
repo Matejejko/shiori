@@ -70,7 +70,7 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
   an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
-  can't merge it back; it is refused when the series is in the library again. Sync and backups carry the
+  can't merge it back; it is refused when the series is in the library again, and starts at a further chapter you read since the delete (noted as read before pinning, as Pin and Move start there). Sync and backups carry the
   covers of series in the trash. Only the series window's Delete feeds it, not sync, imports or Move.
   Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
   updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).

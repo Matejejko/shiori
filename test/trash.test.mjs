@@ -5,6 +5,7 @@ import { mergeTrash, mergeLibraries, libraryFingerprint, TRASH_MS } from '../src
 import { emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash, editEntry, planImport, exportBackup } from '../src/lib/library.js';
 import { docOf, libFromDoc, LIB_VERSION } from '../src/lib/sync.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
+import { noteSeen } from '../src/lib/tracker.js';
 
 const NOW = Date.now();
 const entry = (id, slug, more = {}) => ({ id, siteId: 'arena', slug, name: `Series ${slug}`, folder: 1, progress: { chap: 4, ts: NOW - 5e6 }, ts: NOW - 5e6, img: `local:10:${'a'.repeat(30)}${id.charCodeAt(0).toString(16)}.webp`, ...more });
@@ -45,6 +46,19 @@ test('delete → trash → restore: everything comes back under a new id; refuse
   assert.throws(() => restoreEntry(again, x.id, NOW), /“Pinned again” is already in your library/);
   purgeTrash(again, [x.id], NOW);
   assert.deepEqual(again.trash[x.id], { at: NOW, gone: NOW });
+});
+
+test('Restore starts at the chapter you read on to while the series was in the trash, as Pin would; an older note does not move it', () => {
+  const read = lib(entry('XXXXXXXXX1', 'a-portrait-of-pride', { progress: { chap: 10, ts: NOW - 5e6 } }));
+  trashEntry(read, 'XXXXXXXXX1', NOW - 4e6); // deleted by mistake
+  for (const [c, t] of [[11, NOW - 3e6], [12, NOW - 2e6]]) assert.ok(noteSeen(read.seen, `https://arenascan.com/a-portrait-of-pride-chapter-${c}/`, t)); // read on: noted as read before pinning
+  const p = read.entries.get(restoreEntry(read, 'XXXXXXXXX1', NOW)).progress;
+  assert.deepEqual([p.chap, p.slug], [12, 'a-portrait-of-pride-chapter-12']);
+  // noted before the delete (read before you pinned it, then set back by hand): it comes back where you left it
+  const back = lib(entry('XXXXXXXXX2', 'a-portrait-of-pride', { progress: { chap: 5, ts: NOW - 5e6 } }));
+  assert.ok(noteSeen(back.seen, 'https://arenascan.com/a-portrait-of-pride-chapter-14/', NOW - 6e6));
+  trashEntry(back, 'XXXXXXXXX2', NOW - 4e6);
+  assert.equal(back.entries.get(restoreEntry(back, 'XXXXXXXXX2', NOW)).progress.chap, 5);
 });
 
 test('two computers: a restore on one takes it out of the other\'s trash; a delete there does not bring the old copy back', () => {
