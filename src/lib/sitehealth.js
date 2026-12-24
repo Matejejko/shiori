@@ -123,7 +123,9 @@ export async function findDomains(siteId, { entries, pages = [], listed = [], fe
   for (const url of pages) {
     try { texts.push(await fetchText({ url })); } catch (err) { if (typeof err.text === 'string') texts.push(err.text); }
   }
-  const mine = entries.filter((e) => e.siteId === siteId && typeof e.name === 'string').slice(0, 3);
+  // the ones you read most recently: alive there, and named as the site names them (an old one may be gone from it)
+  const mine = entries.filter((e) => e.siteId === siteId && typeof e.name === 'string')
+    .sort((a, b) => (Number(b.progress?.ts) || 0) - (Number(a.progress?.ts) || 0)).slice(0, 3);
   const found = [];
   for (const host of candidates(siteId, { pages: texts, listed }).slice(0, 6)) {
     let checked = 0;
@@ -154,5 +156,5 @@ export function iconLinks(html, base) {
     found.push({ href: url.href, size: size || (rel.includes('apple-touch-icon') ? 180 : 16) });
   }
   const fallback = new URL('/favicon.ico', base).href;
-  return [...new Set([...found.sort((a, b) => b.size - a.size).map((f) => f.href), fallback])];
+  return [...new Set([...found.sort((a, b) => b.size - a.size).slice(0, 4).map((f) => f.href), fallback])]; // (the 4 best: a page can't make Shiori ask hundreds)
 }

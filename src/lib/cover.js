@@ -69,10 +69,17 @@ export async function fetchImage(url, { fetchImpl = fetch, timeoutMs = 20000 } =
     const res = await fetchImpl(u.href, { credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
     if (!res.ok) throw new Error(`cover fetch failed: HTTP ${res.status}`);
     if (res.url && PRIVATE_HOST.test(new URL(res.url).hostname)) throw new Error('cover URL redirected to a local or private address');
-    if (Number(res.headers.get('content-length')) > 15 * 1024 * 1024) throw new Error('cover image too large'); // before downloading it
-    const blob = await res.blob();
-    if (blob.size > 15 * 1024 * 1024) throw new Error('cover image too large');
-    return blob;
+    const max = 15 * 1024 * 1024;
+    if (Number(res.headers.get('content-length')) > max) throw new Error('cover image too large'); // before downloading it
+    // as it comes: a body without a length (or with a wrong one) stops at the limit, not after all of it
+    const parts = [], reader = res.body?.getReader();
+    for (let size = 0; reader;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if ((size += value.length) > max) { reader.cancel().catch(() => {}); throw new Error('cover image too large'); }
+      parts.push(value);
+    }
+    return new Blob(parts, { type: res.headers.get('content-type') || '' });
   } finally {
     clearTimeout(t);
   }

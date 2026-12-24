@@ -1382,3 +1382,34 @@ test('Add series on a site Shiori doesn\'t know: a series page whose chapters li
   await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride-chapter-22/' }); // a chapter's address: as before
   assert.deepEqual(asked, [page, 'https://mirror.example/a-portrait-of-pride', 'https://mirror.example/a-portrait-of-pride']);
 });
+
+test('site moves: a new domain is tried with the series you read most recently, not the first ones you pinned (gone from the site)', async () => {
+  const { findDomains, verified } = await import('../src/lib/sitehealth.js');
+  const at = (id, slug, name, ts) => ({ id, siteId: 'comix', slug, name, ...(ts ? { progress: { chap: 3, ts } } : {}) });
+  // pinned first, read long ago, since removed by the site (DMCA); then the ones you read
+  const entries = [at('a', 'r0k1-old-one', 'Old One', 10), at('b', 'x9a2-old-two', 'Old Two'), at('c', 'q7c3-live-one', 'Live One', 3e9), at('d', 'w1e4-live-two', 'Live Two', 4e9), at('e', 'k2m8-live-three', 'Live Three', 5e9)];
+  const fetchText = async ({ url }) => {
+    const e = entries.find((x) => new URL(url).pathname.endsWith(x.slug));
+    if (new URL(url).hostname === 'comix.new' && e && /^Live/.test(e.name)) return `<title>${e.name} - Comix</title>`;
+    throw Object.assign(new Error('not here'), { kind: 'missing' });
+  };
+  const f = (await findDomains('comix', { entries, listed: ['comix.new'], fetchText, now: () => 5 })).find((x) => x.host === 'comix.new');
+  assert.deepEqual([f.checked, f.of], [3, 3]);
+  assert.equal(verified(f.checked, f.of), true);
+});
+
+test('site icons: a page that lists hundreds of icons gets the 4 best asked, then /favicon.ico', async () => {
+  const { iconLinks } = await import('../src/lib/sitehealth.js');
+  const html = Array.from({ length: 300 }, (_, i) => `<link rel="icon" href="https://victim.example/expensive?n=${i}" sizes="${i}x${i}">`).join('');
+  assert.deepEqual(iconLinks(html, 'https://comix.ws/'), [299, 298, 297, 296].map((i) => `https://victim.example/expensive?n=${i}`).concat('https://comix.ws/favicon.ico'));
+});
+
+test('a cover with no length is read only up to the 15 MB limit, not downloaded whole first', async () => {
+  const { fetchImage } = await import('../src/lib/cover.js');
+  let pulled = 0;
+  const body = () => new ReadableStream({ pull(c) { if (++pulled > 40) c.close(); else c.enqueue(new Uint8Array(1024 * 1024)); } }); // 40 MB, no Content-Length
+  await assert.rejects(fetchImage('https://cdn.example/a.webp', { fetchImpl: async () => new Response(body(), { headers: { 'content-type': 'image/webp' } }) }), /too large/);
+  assert.ok(pulled <= 17, `stopped at the limit (${pulled} MB read)`);
+  const small = await fetchImage('https://cdn.example/b.webp', { fetchImpl: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/webp' } }) });
+  assert.deepEqual([small.size, small.type, [...new Uint8Array(await small.arrayBuffer())]], [3, 'image/webp', [1, 2, 3]]);
+});
