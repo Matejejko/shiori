@@ -1846,6 +1846,30 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
+  await t.test('Pin and Move on a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series', async () => {
+    // MangaThemesia sites, which Shiori has no adapter for: the series at /manga/x/, its chapters at /x-chapter-N/
+    const series = (n) => `<!doctype html><title>${n}</title><h1>${n}</h1><a href="/${n}-chapter-2/">Chapter 2</a><a href="/${n}-chapter-1/">Chapter 1</a>`;
+    await ctx.route('https://themesia.example/**', (r) => {
+      const m = /^\/manga\/([a-z-]+)\/$/.exec(new URL(r.request().url()).pathname);
+      return r.fulfill(m ? { status: 200, contentType: 'text/html', body: series(m[1]) } : { status: 404, contentType: 'text/html', body: '<title>Not found</title>' });
+    });
+    const pg = await ctx.newPage();
+    try {
+      await pg.goto('https://themesia.example/manga/sun-and-shield/');
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, pg.url());
+      const pinned = await sw.evaluate((t) => self.shiori.handlers.pin({ tabId: t, folder: 1 }), tabId);
+      const moved = await sw.evaluate(async () => {
+        const { store, handlers } = self.shiori, id = 'MoveElse01';
+        await store.withLock(async () => { const lib = await store.loadLibrary(); lib.entries.set(id, { ...lib.entries.get(lib.order[0]), id, slug: 'move-else', name: 'Moon and Spear', img: undefined }); lib.order.push(id); await store.saveLibrary(lib); });
+        return handlers.move({ id, url: 'https://themesia.example/manga/moon-and-spear/' });
+      });
+      const [a, b] = await sw.evaluate((ids) => Promise.all(ids.map((i) => self.shiori.store.getEntry(i))), [pinned.id, moved.id]);
+      assert.deepEqual([a.slug, a.url], ['/sun-and-shield', 'https://themesia.example/manga/sun-and-shield/']);
+      assert.deepEqual([b.slug, b.url], ['/moon-and-spear', 'https://themesia.example/manga/moon-and-spear/']);
+      await sw.evaluate(async (ids) => { for (const i of ids) await self.shiori.handlers.remove({ id: i }); }, [a.id, b.id]);
+    } finally { await pg.close(); await ctx.unroute('https://themesia.example/**'); }
+  });
+
   await t.test('CSV: a spreadsheet merges in (new series added, a series you have only moves forward), and Export CSV lists the library', async () => {
     const mine = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.siteId === 'arena' && e.url && typeof e.progress?.chap === 'number'));
     const csv = ['Title,URL,Status,Chapter',

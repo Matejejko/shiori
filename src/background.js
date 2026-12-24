@@ -992,13 +992,16 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   if (url && pageSeries(lib0, url) !== pageSeries(lib0, tab.url)) throw new Error('The page changed: open Pin again.');
   const { entry, match } = locate(lib0, tab.url);
   if (entry) return { already: true, id: entry.id };
-  let siteId, slug;
+  let siteId, slug, elsewhere = false;
   if (match && match.siteId && !match.slug) throw new Error('This page is not a series or chapter page.');
   if (match && match.siteId) { siteId = match.siteId; slug = match.slug; }
   else {
     const s = seriesOf(tab.url); // generic site: the series path on that host
     if (!s || s.slug === '/') throw new Error('Open a series or chapter page of a manga site to pin it.');
     ({ siteId, slug } = s);
+    // a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series, as in Add series
+    if (typeof s.chap !== 'number') slug = chapterSeries(s, ((await scanPage(tabId).catch(() => null))?.links || []).join('\n'), tab.url);
+    elsewhere = slug !== s.slug;
   }
   let scraped = { h1: '', ogTitle: '', title: tab.title || '', imgs: [] };
   try {
@@ -1014,7 +1017,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
   // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
   const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || slug;
-  return addSeries({ siteId, slug, url: keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
+  return addSeries({ siteId, slug, url: elsewhere ? tab.url.split('#')[0] : keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
 }
 
 const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -1151,9 +1154,12 @@ const handlers = {
     // same rules as pinning: a known site's series or chapter page, else the path on that host
     const s = seriesOf(u.href);
     if (!s || s.slug === '/') throw new Error('That page is not a series or chapter page.');
-    const { siteId, slug } = s;
+    const { siteId } = s;
+    let { slug } = s;
+    // on a site Shiori doesn't know, where the page links its chapters says the series (as Add series reads it)
+    if (!getAdapter(siteId) && typeof s.chap !== 'number') slug = chapterSeries(s, await fetchText({ url: u.href }, null).catch(() => ''), u.href);
     const match = matchUrl(u.href);
-    const pageUrl = keepUrl(siteId, slug, match, u.href);
+    const pageUrl = slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0];
     const newId = await store.withLock(async () => {
       const lib = await store.loadLibrary();
       const nid = moveEntry(lib, id, { siteId, slug, url: pageUrl });
