@@ -361,7 +361,8 @@ addresses, one-word names (`router`, `nas`) and endings no public site has (`.lo
 
 A site can still redirect Shiori's request there. In Chromium, browser rules stop Shiori's own requests to
 these addresses at every redirect, so the device at home never gets the request. Your sync server is the one
-address let through, also when it is on your home network. The rules need the
+address let through, also when it is on your home network; if it sends Shiori on to another address there
+(another port or name), sync says so: enter that address in Sync settings. The rules need the
 `declarativeNetRequestWithHostAccess` permission, which the browser installs without a warning. Firefox
 doesn't use the rules yet: they are untested there. In Firefox the request goes out, without your cookies.
 In every browser, Shiori doesn't read what answers there, so it never becomes a series name or a cover.

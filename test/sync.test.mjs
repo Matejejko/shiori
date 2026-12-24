@@ -255,6 +255,21 @@ test('a WebDAV address that sends Shiori on to another server says so, instead o
   await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'http' && /^The server sends Shiori on to http:\/\/localhost:\d+: enter that address/.test(e.message));
 });
 
+test('a sync server that sends Shiori on to an address it can\'t reach (Shiori\'s rules stop the home network) says so, not "can\'t be reached"', async () => {
+  const asked = [];
+  let redirects = true;
+  const fetch = async (url, o) => {
+    asked.push(`${o.method} ${o.redirect}`);
+    if (o.redirect === 'manual' && redirects) return { type: 'opaqueredirect', status: 0, headers: new Headers() };
+    throw new TypeError('Failed to fetch'); // the hop the browser stopped (or no connection at all)
+  };
+  const dav = new WebDav({ url: 'https://cloud.home.arpa/remote.php/webdav/', user: 'u', token: 't', fetch });
+  await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'http' && /^The server sends Shiori on to another address, which can’t be reached/.test(e.message));
+  assert.deepEqual(asked, ['GET follow', 'HEAD manual'], 'asked again with HEAD, which changes nothing there');
+  redirects = false; // offline: as before
+  await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'network' && /^The server can’t be reached/.test(e.message));
+});
+
 // --- in-process fake (always) ---
 {
   const server = fakeDav();
