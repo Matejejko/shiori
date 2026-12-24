@@ -164,7 +164,9 @@ exports it, sends it only over https, and only to the server you saved it for.
   the page, and click **Pin** in the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
-  forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
+  forward, and only to the next chapter by itself: a skip ahead (22 → 66, or chapter 103 of a series you
+  haven't started) asks first in the box, **Save ch 66** or **No**. Moved by mistake? **Undo** in the box,
+  or set the chapter in the popup.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by

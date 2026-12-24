@@ -32,6 +32,14 @@
 
 ### Changes you'll notice
 
+- **A skip asks first.** Shiori saves the next chapter by itself, as before. A chapter further on
+  (22 → 66, or chapter 103 of a series you haven't started) waits in the box: *not saved · you were on
+  22*, with **Save ch 66** and **No**. No answer counts as No. Reading on from where you were counts
+  again (23 after a No to 66, chapter 1 after a No to 103), and so does a page's own next chapter across a
+  missing number (63 → 65). Shiori syncs once first, in case your other computer read up to there. With
+  the reading box off, a skip waits in a notice in the popup and the library instead. Until now a peek
+  at chapter 100 of a series you never started was saved with no Undo, and so was any chapter the site
+  already had.
 - Delete asks "It stays in Trash for 30 days…" instead of saying it is gone everywhere.
 - The library toolbar has an **Add series** button. Below 1360 px wide the toolbar takes two rows.
 
@@ -46,8 +54,8 @@
 ### Fixes
 
 - A chapter page whose title names another chapter than the site's list (a page that says chapter 999
-  while the list says 6) asked the site every 1.5 s while the tab stayed open. It now asks once, and the
-  box keeps **Save ch 999** for you to decide.
+  while the list says 6) asked the site every 1.5 s while the tab stayed open. A skip no longer asks the
+  site at all: the box asks you.
 - **Pin** and **Move** on a site Shiori has no adapter for, with the series at `/manga/x/` and its
   chapters at `/x-chapter-3/` (the MangaThemesia theme), now take the series its chapters belong to.
   Until now its chapters never counted, and the box offered to pin it a second time.

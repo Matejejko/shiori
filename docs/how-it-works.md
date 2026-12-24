@@ -218,10 +218,23 @@ opened in background tabs count when you switch to them; turning pages in a read
 in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
-Progress only moves forward. A chapter more than
-one past everything Shiori knows (your progress, the newest chapter) is **not saved** right away: a page
-script could have set that address. Shiori asks the site's chapter list at once and saves it if the
-chapter is there; otherwise the box on the page says *not saved* with a **Save ch N** button.
+Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
+22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the page's own next
+chapter across a missing number (63 → 65, see the main button below). A **skip** (22 → 66, or chapter 103
+of a series you haven't started) is **not saved** until you say so: it may be a peek, and a page script
+could have set that address. The site's chapter list can't tell a peek from a read, so it isn't asked.
+
+- **Sync first.** Your other computer may have read up to there: Shiori syncs once (with automatic sync
+  on), and if it then is the next chapter, it counts.
+- **The box asks** (it opens by itself, also when it is set to the small tab): *not saved*, *Chapter 66 ·
+  you were on 22* (or *not started yet*), with **Save ch 66** and **No**. **No** leaves your progress where
+  it was and makes the box small; reloading that page doesn't ask again, and **Save** stays in the box
+  in case you change your mind. Not answering is a No too.
+- **Then** reading on from where you were counts as before: 23 after a No to 66, or chapter 1 after a No
+  to 103. A skip in another visit asks again.
+- **With the reading box off,** a skip that is still a skip after the sync waits in a notice in the popup
+  and the library: *Skip B: ch 66 not saved*, with **Save ch 66**; × leaves it unsaved. One per series (the
+  furthest); it goes by itself once you read up to there.
 
 ## Notices
 
@@ -285,7 +298,7 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   the ribbon, the chapter number and **›**, the next chapter one click away. It opens when the mouse comes
   near it and closes when the mouse is well away (Settings: off = on click or tap only); a click or tap
   always opens it, and × keeps it closed until the mouse has been away. It opens by itself when it needs
-  you (a chapter not saved, see above). A dot on it means there is something
+  you (a skip not saved, see above; after **No** it stays small). A dot on it means there is something
   in the box for you. After **Pin** or **Save** the box shows the result, then gets small again after
   4 seconds (later while the mouse is on it or you use it with the keyboard). Settings → *Style: Always full* shows the full box instead; these settings are kept
   per device, so your phone and PC can differ.
@@ -303,8 +316,8 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the
   newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place.
 - **pinned:** the series name, folder and *Chapter 22 of 40* (*+18* new). On a chapter page: *reading*,
-  then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** for a jump far
-  ahead. Reading a new chapter of a series outside the release-check folder offers **Move to
+  then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** and **No** for a
+  skip ahead (see How reading is tracked). Reading a new chapter of a series outside the release-check folder offers **Move to
   Reading** (release checks only look there).
 - **caught up** (the newest chapter, read, and a release check has confirmed it is the newest): at the end
   of the page the box offers **Next: <series> ch N →**, the first of the popup's Unread list. Settings can
@@ -390,7 +403,7 @@ Your series store the site and series, not the domain, so a move needs no change
   or a "we moved" page), a bot check, not found, a site error, or no chapter list (the page changed).
   When every check of a built-in site in a run of all your series fails as *not answering* or *sent
   elsewhere* (or three in a row do, when its series are checked together), Shiori looks for its other
-  domains (at most twice a day per site). One series' check that fails (a pin's, a far read's) is not
+  domains (at most twice a day per site). One series' check that fails (a pin's, the series window's) is not
   enough. A "moved?" notice goes once a check on that site works again.
 - **Where it looks.** The site's other known domains, its own page that lists its working domains
   (comix: mycomix.info), its "we moved" page, a redirect to another domain of its name, and `sites.json`
