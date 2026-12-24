@@ -169,6 +169,20 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await pg.close();
   });
 
+  await t.test('a library page is drawn before its covers come (at 5,000 series they took seconds), then they come', async () => {
+    await sw.evaluate(() => { self.shiori.realCovers = self.shiori.handlers.covers; self.shiori.handlers.covers = async (m) => { await new Promise((r) => setTimeout(r, 3000)); return self.shiori.realCovers(m); }; });
+    const pg = await ctx.newPage();
+    try {
+      await pg.goto(`${base}/src/app/app.html`);
+      await pg.waitForSelector('#grid .tile', { state: 'attached', timeout: 2500 });
+      assert.equal(await pg.$('#grid .tile img.art'), null, 'its covers come after');
+      await pg.waitForSelector('#grid .tile img.art', { state: 'attached', timeout: 15000 });
+    } finally {
+      await sw.evaluate(() => { self.shiori.handlers.covers = self.shiori.realCovers; });
+      await pg.close();
+    }
+  });
+
   await t.test('the library as a list: a row per series with when you last read it, kept on this device; "Last read" sorts by it', async () => {
     await app.click('#viewList');
     await app.waitForSelector('#grid.list .tile');

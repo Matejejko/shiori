@@ -18,6 +18,17 @@ export function renderFilters() {
   fillSelect($('fSite'), 'All sites', distinct(state.lib.entries.map((e) => e.siteId)).map((s) => [s, s]));
 }
 
+const art = (e) => (e.img && state.covers[e.img] ? h('img', { class: 'art', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '', loading: 'lazy' } })
+  : h('span', { class: 'art tone', text: e.name, attrs: { 'aria-hidden': 'true' } }));
+/** Covers that came after the grid was drawn: swapped in, the tiles stay. */
+export function fillCovers() {
+  const byId = new Map(state.lib.entries.map((e) => [e.id, e]));
+  for (const el of $('grid').querySelectorAll('.tile .art.tone')) {
+    const e = byId.get(el.closest('.tile').dataset.id);
+    if (e?.img && state.covers[e.img]) el.replaceWith(art(e));
+  }
+}
+
 export function renderGrid() {
   const q = $('q').value.trim().toLowerCase();
   const f = { folder: state.folder, type: $('fType').value, tags: pickedTags($('fTag')), site: $('fSite').value, unread: $('fUnread').checked };
@@ -47,12 +58,11 @@ export function renderGrid() {
   const grid = clear($('grid'));
   grid.classList.toggle('list', view === 'list');
   for (const e of list) {
-    const url = e.img && state.covers[e.img] ? coverUrl(e.img, state.covers[e.img]) : null;
     const n = unreadBy(e);
     const err = state.lib.relerr?.[e.id];
     grid.append(h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: () => openEditor(e.id) }, attrs: { title: e.name } },
       h('span', { class: 'spine' },
-        url ? h('img', { class: 'art', src: url, attrs: { alt: '', loading: 'lazy' } }) : h('span', { class: 'art tone', text: e.name, attrs: { 'aria-hidden': 'true' } }),
+        art(e),
         n > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(n)}` }) : null),
       h('span', { class: 'meta' },
         h('span', { class: 'name', text: e.name }),

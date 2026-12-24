@@ -3,7 +3,7 @@
 import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
-import { renderFilters, renderGrid } from './grid.js';
+import { fillCovers, renderFilters, renderGrid } from './grid.js';
 import { renderLabels, renderPrefs, renderReleaseFolder, renderSettings, renderStatus } from './settings-view.js';
 import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
@@ -59,8 +59,6 @@ export async function load() {
   if (seq !== state.prefsSeq) st.cfg = state.st.cfg; // a setting picked meanwhile: what this load read is older
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);
-  const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];
-  if (keys.length) Object.assign(state.covers, await getCovers(keys));
   renderSyncPill();
   renderFilters();
   renderFolderTabs(); // draws the grid too (showTab), when the library is in front
@@ -72,6 +70,15 @@ export async function load() {
   if (first && !$('tab-settings').hidden) renderReleaseFolder();
   if (!$('tab-sites').hidden) renderSites();
   if (!$('tab-trash').hidden) renderTrash();
+  // the covers after the page is drawn, 200 at a time: at 5,000 series, waiting for them all kept it blank for seconds
+  const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];
+  for (const k of keys) state.covers[k] = null; // asked: a load meanwhile doesn't ask again
+  for (let i = 0; i < keys.length; i += 200) {
+    const part = keys.slice(i, i + 200);
+    Object.assign(state.covers, await getCovers(part));
+    for (const k of part) if (state.covers[k] === null) delete state.covers[k]; // not here (yet): asked again next time
+    fillCovers();
+  }
 }
 
 let pillWas = null;
