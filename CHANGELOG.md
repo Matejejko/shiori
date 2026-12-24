@@ -15,7 +15,8 @@
 
 - **Trash.** A series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
   **Restore** brings it back with its chapter, folder, tags, score, dates and cover, on either computer.
-  **Delete now** and **Empty trash** delete for good. Until now, Delete was final at once.
+  **Delete now** and **Empty trash** delete for good. Until now, Delete was final at once, and so was a
+  notice's **Delete it again** (a deleted series that a backup brought back): it now goes to the trash too.
 - **List view.** **Grid / List** above the library: a row per series with its chapter, new chapters and
   when you last read it. Each computer keeps its own choice.
 - **Sort by Last read**, next to the other sorts.
@@ -43,6 +44,10 @@
   at chapter 100 of a series you never started was saved with no Undo, and so was any chapter the site
   already had.
 - Delete asks "It stays in Trash for 30 days…" instead of saying it is gone everywhere.
+- **Move to another site** takes a chapter you read on the new site before (noted as read before pinning)
+  only if it is the next one. One further on may have been a look: it waits in a notice with **Save ch N**.
+  Until now Move saved it without asking. Restore does the same. Like Add series, Move now refuses a
+  tracker's page, a page that doesn't exist and addresses on your home network.
 - The library toolbar has an **Add series** button. Below 1360 px wide the toolbar takes two rows.
 
 ### Security
@@ -68,11 +73,19 @@
   was still loading, could send older settings back and switch the reading box off.
 - The library page is drawn at once, and covers come in as they load (at 5,000 series the page stayed
   blank for about 8 seconds).
-- One series' check that fails once no longer looks for its site on other domains, and a "site moved?"
-  notice goes once the site answers again. A parked domain that repeats the address you asked no longer
-  counts as showing your series.
+- A site that fails once (one series' check, or one run of all your series where it was down for a
+  moment) no longer looks for its site on other domains: it takes two failures running, or three checks in
+  a row in one run. A "site moved?" notice goes once the site answers again. A parked domain that repeats
+  the address you asked no longer counts as showing your series, and a new domain is tried with the series
+  you read last, not the first ones you pinned (which the site may have removed).
 - Sites: a domain you picked stays picked when the page is drawn again.
 - Export: an emoji where a big backup is cut into parts is saved whole.
+- The reading box's **Undo** stays on every page of the chapter (a reader that puts its page number in the
+  address). Until now it went away for 5 seconds after each page turn.
+- **Pin** in the popup pins the page it showed. If the tab went on to another series meanwhile (a page's
+  script), it says so instead of pinning that series under the name you typed.
+- A cover image sent without its size is read only up to 15 MB, as one with its size. A site page that lists
+  hundreds of icons gets only its 4 best asked.
 
 ## 0.6.2
 
