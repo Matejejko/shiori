@@ -114,7 +114,7 @@ $('export').addEventListener('click', async (ev) => {
     const parts = [];
     for (let from = 0; from < size; from += PART) parts.push(await send('exportPart', { id, from, to: Math.min(size, from + PART) }));
     if (parts.reduce((n, p) => n + p.length, 0) !== size) throw new Error('Export was interrupted: try again.');
-    const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([parts.join('')], { type: 'application/json' })); // (each part alone: an emoji split between two parts was saved as two �)
     const a = h('a', { attrs: { download: name } });
     a.href = url;
     document.body.append(a); a.click(); a.remove();

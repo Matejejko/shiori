@@ -204,6 +204,16 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(backupContent(text) === mangapinContent(fixture.text), 'backup differs from the imported entries/covers');
     const due = await sw.evaluate(async () => (await chrome.storage.local.get('backupDue')).backupDue);
     assert.ok(Math.abs(due - Date.now() - 30 * 864e5) < 60e3, 'an export puts the next backup reminder 30 days out');
+    // a big backup comes to the page in parts of 8M characters: an emoji (two of them) may straddle two parts
+    await app.evaluate(() => {
+      const PART = 8 * 1024 * 1024, text = '"' + 'x'.repeat(PART - 2) + '😀"';
+      const rt = chrome.runtime, real = (self.e2eSend = rt.sendMessage).bind(rt);
+      Object.defineProperty(rt, 'sendMessage', { configurable: true, writable: true, value: async (m) => (m.type === 'exportFile' ? { ok: true, result: { id: 'big', name: 'Shiori-big.json', size: text.length } }
+        : m.type === 'exportPart' ? { ok: true, result: text.slice(m.from, m.to) } : real(m)) });
+    });
+    const [big] = await Promise.all([app.waitForEvent('download'), app.click('#export')]);
+    await app.evaluate(() => Object.defineProperty(chrome.runtime, 'sendMessage', { configurable: true, writable: true, value: self.e2eSend }));
+    assert.equal(readFileSync(await big.path(), 'utf8').slice(-3), '😀"', 'the emoji arrives whole');
   });
 
   await t.test('pin from the popup, then reading a chapter advances progress', async (t) => {
