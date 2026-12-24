@@ -687,6 +687,31 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(async () => { const { confirmBox } = await import('./shared.js'); const p = confirmBox('t', 'b', 'OK'); const l = document.querySelector('#confirm button[value=cancel]').textContent; document.querySelector('#confirm').close(); await p; return l; }), 'Cancel');
   });
 
+  await t.test('the series window: a tag another series spells otherwise shows ticked, and stays when you change the tags', async () => {
+    // the page's first series is where the tag list takes a spelling from
+    const [a, b] = await app.evaluate(async () => (await import('./shared.js')).state.lib.entries.slice(0, 2).map((e) => e.id));
+    const was = await sw.evaluate(async (ids) => { const l = await self.shiori.store.loadLibrary(); return ids.map((i) => l.entries.get(i).tags); }, [a, b]);
+    const setTags = (tags) => sw.evaluate(([ids, tags]) => self.shiori.store.withLock(async () => { // as an import brings them
+      const lib = await self.shiori.store.loadLibrary();
+      ids.forEach((i, n) => lib.entries.set(i, { ...lib.entries.get(i), tags: tags[n] }));
+      await self.shiori.store.saveLibrary(lib);
+    }), [[a, b], tags]);
+    await setTags([['Rival Arc'], ['Rival arc']]);
+    await new Promise((r) => setTimeout(r, 700)); // the library page reloads after a change
+    await app.click('#folderTabs button[data-folder=""]');
+    await app.click(`#grid .tile[data-id="${b}"]`);
+    await app.waitForSelector('dialog#edit[open]');
+    await app.click('#edit .edit-toggle');
+    const ticked = (v) => app.$eval(`#edit .tagpick input[value="${v}"]`, (x) => x.checked).catch(() => 'no such tag');
+    assert.equal(await ticked('Rival arc'), true);
+    await app.click('#edit .tagpick summary');
+    await app.check('#edit .tagpick input[value="Action"]');
+    await app.click('#edit button[type=submit]');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+    assert.deepEqual((await sw.evaluate((i) => self.shiori.store.getEntry(i), b)).tags, ['Rival arc', 'Action']);
+    await setTags(was);
+  });
+
   await t.test('a series without a cover gets one uploaded from a file', async () => {
     await app.click('#folderTabs button[data-folder=""]');
     await app.click('#grid .tile >> nth=0');

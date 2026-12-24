@@ -1,7 +1,7 @@
 // The series window: details, editing, covers, moving to another site.
 import { h, clear, send, fmtChap, ago, coverUrl, safeHttpUrl } from '../ui/dom.js';
 import { formPatch } from '../lib/library.js';
-import { COMPLETED } from '../lib/labels.js';
+import { COMPLETED, tagKey } from '../lib/labels.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { load } from './app.js';
 import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
@@ -47,7 +47,9 @@ export function openEditor(id) {
     coverFile: h('input', { type: 'file', accept: 'image/*', attrs: { hidden: true, 'aria-label': 'Cover image file' } }),
     moveUrl: h('input', { type: 'url', class: 'grow', placeholder: 'https://new-site/series/…', attrs: { 'aria-label': 'Address of the series on the new site' } }),
   };
-  fillTagPicker(f.tags, knownKeys('tag', true), new Set(Array.isArray(e.tags) ? e.tags : []), '(no tags)');
+  // its own spelling of a tag another series spells otherwise ("action", "Action"): shown ticked, and kept
+  const own = new Map((Array.isArray(e.tags) ? e.tags : []).map((t) => [tagKey(t), t]));
+  fillTagPicker(f.tags, knownKeys('tag', true).map((t) => own.get(tagKey(t)) ?? t), new Set(own.values()), '(no tags)');
   // values as shown; Save sends only what differs from this snapshot (see formPatch)
   const readForm = () => ({
     name: f.name.value.trim(), folder: Number(f.folder.value),
