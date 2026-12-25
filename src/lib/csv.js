@@ -5,7 +5,7 @@ import { md5 } from './md5.js';
 import { seriesOf, locator, trackerHost } from './tracker.js';
 import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS } from './adapters.js';
 import { folderChoices, normalizeTags } from './labels.js';
-import { ENTRY_FIELD_ORDER } from './mangapin.js';
+import { ENTRY_FIELD_ORDER, withField } from './mangapin.js';
 import { addEntry, setProgress, planId } from './library.js';
 import { seriesKey, metaOf } from './merge.js';
 
@@ -173,7 +173,10 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     const have = bySeries.get(key) ?? (s.generic ? find(u).entry?.id : undefined);
     if (have) { // only a further chapter: the rest of a series you have is yours
       if (!inFile.has(have)) inFile.set(have, local.entries.get(have) ?? null);
-      if (chap !== undefined) setProgress(lib, have, chap, { now });
+      if (chap !== undefined && setProgress(lib, have, chap, { now }) && !inFile.get(have)) { // added by this file: read when it says, as below
+        const e = lib.entries.get(have);
+        lib.entries.set(have, withField(e, 'progress', { ...e.progress, ts: time('readTs', 'Last read') ?? 0 }));
+      }
       continue;
     }
     const status = cell('folder');

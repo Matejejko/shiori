@@ -187,6 +187,14 @@ test('CSV import, a row without a Last read date: read at a time not known (0), 
   assert.match(libraryCsv(lib), /\r\nA,https:\/\/d\.example\/manga\/a,d\.example,Reading,5,,,,,,2026-06-0[12],\r\n$/);
 });
 
+test('CSV import: a series on two rows is read when the row with the further chapter says, not "just now"', () => {
+  const at = (csv) => [...planCsv(emptyLibrary(), `URL,Chapter,Last read\n${csv}`, NOW).lib.entries.values()].map((e) => [e.progress.chap, e.progress.ts]);
+  const day = new Date(2024, 4, 31).getTime();
+  assert.deepEqual(at('https://d.example/manga/a,3,2023-01-01\nhttps://d.example/manga/a,7,2024-05-31\n'), [[7, day]]);
+  assert.deepEqual(at('https://d.example/manga/a,7,2024-05-31\nhttps://d.example/manga/a,3,2025-01-01\n'), [[7, day]]);
+  assert.deepEqual(at('https://d.example/manga/a,3,\nhttps://d.example/manga/a,7,\n'), [[7, 0]]);
+});
+
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {
   const csv = 'URL,Chapter\nhttps://e2e-x.example/manga/twice,3\nhttps://e2e-x.example/manga/twice/chapter-7,7\n';
   const a = planCsv(emptyLibrary(), csv, NOW), b = planCsv(emptyLibrary(), csv, NOW + 5000);
