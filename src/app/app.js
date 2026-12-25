@@ -8,12 +8,13 @@ import { renderLabels, renderPrefs, renderReleaseFolder, renderSettings, renderS
 import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
+import { renderDuplicates } from './duplicates-view.js';
 import { renderTrash } from './trash-view.js';
 
 // ---------------------------------------------------------------------------------------
 // tabs
 
-const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites', 'trash'];
+const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites', 'duplicates', 'trash'];
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
 export function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
@@ -33,6 +34,7 @@ export function showTab(name, folder) {
   if (name === 'prefs') { renderPrefs(); renderLabels(); }
   if (name === 'stats') renderStats();
   if (name === 'sites') renderSites();
+  if (name === 'duplicates') renderDuplicates();
   if (name === 'trash') renderTrash();
 }
 $('folderTabs').addEventListener('click', (ev) => { const b = ev.target.closest('.tab'); if (b) showTab('library', b.dataset.folder); });
@@ -69,6 +71,7 @@ export async function load() {
   if (first && !$('tab-prefs').hidden) { renderPrefs(); renderLabels(); }
   if (first && !$('tab-settings').hidden) renderReleaseFolder();
   if (!$('tab-sites').hidden) renderSites();
+  if (!$('tab-duplicates').hidden) renderDuplicates();
   if (!$('tab-trash').hidden) renderTrash();
   // the covers after the page is drawn, 200 at a time: at 5,000 series, waiting for them all kept it blank for seconds
   const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];

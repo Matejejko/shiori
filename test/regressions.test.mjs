@@ -7,7 +7,7 @@ import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpe
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread } from '../src/lib/library.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, keepOne } from '../src/lib/library.js';
 import { locate, seriesOf, trackVisit, pageInfo, nextUp } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
@@ -124,6 +124,24 @@ test('editor: a cleared Score, Type or date is saved (a message drops a key whos
   const shown = { ...e };
   const sent = JSON.parse(JSON.stringify(formPatch(e, shown, { ...shown, type: undefined, score: undefined, startTs: undefined, endTs: undefined })));
   assert.deepEqual(sent, { type: null, score: null, startTs: null, endTs: null }); // the edit handler deletes a null field
+});
+
+test('the same title twice: found in any spelling, not across kinds or scripts; keeping one takes the furthest chapter and trashes only what you saw', () => {
+  const lib = emptyLibrary(), mk = (id, name, chap, extra = {}) => addEntry(lib, { siteId: 'arena', slug: id.toLowerCase(), name, folder: 1, tags: ['T' + id], cLang: 'en', ts: 1, createTs: 1, id, ...(chap === null ? {} : { progress: { chap, ts: 1 } }), ...extra });
+  mk('KeepOne001', 'Café: Solo-Leveling', 5, { score: 7, folder: 2 });
+  mk('KeepOne002', 'cafe solo leveling', 12.5, { siteId: 'vortex' });
+  mk('KeepOne003', 'CAFÉ SOLO LEVELING!', null, { siteId: 'asura', type: 1 }); // type 1 is a comic, as no type is
+  mk('KeepOne004', 'Cafe Solo Leveling', 90, { type: 2 }); // the novel
+  mk('KeepOne005', 'バス', 1); mk('KeepOne006', 'ハス', 1); mk('KeepOne007', '!!', 1); mk('KeepOne008', '…', 1);
+  assert.deepEqual(sameTitles(lib.entries.values()).map((g) => g.map((e) => e.id)), [['KeepOne001', 'KeepOne002', 'KeepOne003']]);
+  assert.throws(() => keepOne(lib, 'KeepOne001', ['KeepOne004', 'KeepOne005']), /no longer the same title/); // renamed or deleted since the list was drawn
+  assert.equal(lib.entries.size, 8);
+  assert.equal(keepOne(lib, 'KeepOne001', ['KeepOne002', 'KeepOne004']), 1);
+  const e = lib.entries.get('KeepOne001');
+  assert.deepEqual([e.progress.chap, e.progress.slug, e.score, e.folder, e.tags], [12.5, undefined, 7, 2, ['TKeepOne001']]);
+  assert.deepEqual([Object.keys(lib.trash), lib.entries.has('KeepOne003'), lib.entries.has('KeepOne004')], [['KeepOne002'], true, true]);
+  keepOne(lib, 'KeepOne001', ['KeepOne003']); // not started: nothing to take over, and no step back
+  assert.equal(lib.entries.get('KeepOne001').progress.chap, 12.5);
 });
 
 test('unread from a number of chapters on: 1 counts any part of one, more counts whole chapters, decimals and all', () => {

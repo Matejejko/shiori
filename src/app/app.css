@@ -272,6 +272,11 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .labels .add { align-self: flex-start; }
 .icon { width: var(--ctl-h); padding: 0; flex: none; }
 
+/* Duplicates: a card per title, a row per series of it */
+.dups { display: flex; flex-direction: column; gap: var(--s4); }
+.dup-row { display: flex; align-items: center; gap: var(--s4); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.dup-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+
 /* confirmation (delete / replace) */
 dialog#addSeries { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
 @media (prefers-reduced-motion: no-preference) { dialog#addSeries[open] { animation: rise .14s ease-out; } }

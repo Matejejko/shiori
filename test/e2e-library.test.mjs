@@ -217,6 +217,45 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#folderTabs button[data-folder=""]'); // (the page opens on the tab you left)
   });
 
+  await t.test('☰ → Duplicates: keep one of the same title; it takes the furthest chapter, also with what the other computer read meanwhile', async () => {
+    const ts = Date.now() - 5000;
+    await library([
+      { id: 'DupArena01', siteId: 'arena', slug: 'twice', name: 'Twice <b>Told</b>', folder: 2, score: 9, progress: { chap: 5, ts }, latest: { chap: 40, ts } },
+      { id: 'DupVortex1', siteId: 'vortex', slug: 'twice', name: 'twice <b>told</b>!', progress: { chap: 20, ts } },
+      { id: 'DupAlone01', name: 'Once' },
+      { id: 'DupSecond1', name: 'Zebra' }, { id: 'DupSecond2', name: 'Zebra', slug: '/manga/other' },
+    ]);
+    const pc = await twoComputers();
+    await app.click('#openSettings'); await app.click('#menu [data-tab=duplicates]');
+    await app.waitForSelector('#duplicates .card');
+    assert.deepEqual(await app.$$eval('#duplicates .card', (l) => l.map((c) => [c.querySelector('h2').textContent, c.querySelectorAll('.dup-row').length])), [['Twice <b>Told</b>', 2], ['Zebra', 2]]);
+    // Details opens its window; a look changes nothing
+    await app.click('#duplicates [data-key="open DupVortex1"]');
+    await app.waitForSelector('dialog#edit[open]');
+    await app.keyboard.press('Escape');
+    // Cancel changes nothing
+    await app.click('#duplicates [data-key="keep DupArena01"]');
+    assert.match(await app.textContent('#confirm .c-body'), /^The one on vortex goes to the trash for 30 days\. This one goes on to chapter 20, the furthest you read, and keeps its own folder/);
+    await app.click('#confirm button[value=cancel]');
+    assert.equal((await entry('DupArena01')).progress.chap, 5);
+    await pc.read('DupArena01', 33); // on the other computer, further on
+    await app.click('#duplicates [data-key="keep DupArena01"]');
+    await app.click('#confirm .c-ok');
+    await app.waitForFunction(() => document.querySelectorAll('#duplicates .card').length === 1);
+    assert.equal(await app.evaluate(() => document.activeElement?.closest('.card')?.querySelector('h2').textContent), 'Zebra', 'the keyboard focus goes on to the next title');
+    const kept = await entry('DupArena01');
+    assert.deepEqual([kept.progress.chap, kept.folder, kept.score, await entry('DupVortex1')], [20, 2, 9, null]);
+    await pc.both();
+    const over = await pc.there.loadLibrary();
+    assert.deepEqual([(await entry('DupArena01')).progress.chap, over.entries.get('DupArena01').progress.chap, over.entries.has('DupVortex1'), Object.keys(over.trash)], [33, 33, false, ['DupVortex1']]);
+    // the last pair goes: said so. Twice on one site: told apart by their addresses
+    assert.deepEqual(await app.$$eval('#duplicates strong', (l) => l.map((x) => x.textContent)), ['old.example / /manga/dupsecond1', 'old.example / /manga/other']);
+    await app.click('#duplicates [data-key="keep DupSecond2"]');
+    await app.click('#confirm .c-ok');
+    await app.waitForFunction(() => /No two series have the same title/.test(document.querySelector('#duplicates').textContent));
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('no console errors on the library page', () => {
     assert.deepEqual(consoleErrors, []);
   });

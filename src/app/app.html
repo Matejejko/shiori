@@ -27,6 +27,7 @@
       <button type="button" data-tab="io">Import / Export</button>
       <button type="button" data-tab="prefs">Settings</button>
       <button type="button" data-tab="sites">Sites</button>
+      <button type="button" data-tab="duplicates">Duplicates</button>
       <button type="button" data-tab="trash">Trash</button>
     </div>
   </header>
@@ -38,6 +39,7 @@
       <button type="button" data-tab="io" class="tab">Import / Export</button>
       <button type="button" data-tab="prefs" class="tab">Settings</button>
       <button type="button" data-tab="sites" class="tab">Sites</button>
+      <button type="button" data-tab="duplicates" class="tab">Duplicates</button>
       <button type="button" data-tab="trash" class="tab">Trash</button>
     </nav>
     <section id="tab-library" class="pane">
@@ -87,6 +89,11 @@
     <section id="tab-sites" class="pane" hidden>
       <p class="muted small">The sites you have series on, as this device sees them. When a built-in site stops working, Shiori looks for its new domain (its own domain list, its "we moved" page, Shiori's sites.json) and opens a few of your series there; if they show, you get a notice to switch. The domain you pick is synced.</p>
       <div id="sites" class="sites"></div>
+    </section>
+
+    <section id="tab-duplicates" class="pane" hidden>
+      <p class="muted small">Series with the same title: one pinned on two sites, or twice on one. Keep one, and it goes on to the furthest chapter you read of them; the others wait 30 days in the trash. Two different series can share a title, so look first. The same series under two different titles is not found.</p>
+      <div id="duplicates" class="dups"></div>
     </section>
 
     <section id="tab-trash" class="pane" hidden>

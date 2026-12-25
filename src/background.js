@@ -5,7 +5,7 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTag, normalizeTags, tagKey, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, keepOne, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
@@ -1317,6 +1317,18 @@ const handlers = {
       if (removed) await store.saveLibrary(lib);
       return { removed };
     });
+  },
+  // Duplicates: this one stays, the others go to the trash
+  async keepOne({ id, others }) {
+    const moved = await store.withLock(async () => {
+      const lib = await store.loadLibrary(), was = lib.entries.get(id)?.progress?.chap;
+      keepOne(lib, id, others);
+      await store.saveLibrary(lib);
+      return lib.entries.get(id).progress?.chap !== was && canCheck(lib.entries.get(id));
+    });
+    // its next chapter is another one now
+    if (moved && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [id], force: true }).catch(() => {});
+    return {};
   },
   async trash() {
     const lib = await store.loadLibrary();

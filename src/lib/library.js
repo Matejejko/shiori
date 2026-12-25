@@ -441,6 +441,31 @@ export function findBySeries(lib, siteId, slug) {
   return null;
 }
 
+/** A title for comparing: case, Latin accents, spaces and punctuation don't count; other scripts' marks do (バス is not ハス). */
+export const titleKey = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+
+/** Series with the same title, two or more of them (one pinned on two sites, say). A novel and its comic are two series. */
+export function sameTitles(entries) {
+  const by = new Map();
+  for (const e of entries) {
+    const t = titleKey(e.name), k = `${e.type ?? 1}|${t}`; // no type = comic
+    if (t) by.set(k, [...(by.get(k) || []), e]);
+  }
+  return [...by.values()].filter((g) => g.length > 1);
+}
+
+/**
+ * Keep one series of the same title: it goes on to the furthest chapter read of them, the `others` go to the trash.
+ * Forward only, like reading: a chapter further on from another computer still wins. Returns how many went.
+ */
+export function keepOne(lib, id, others, now = Date.now()) {
+  const group = sameTitles(lib.entries.values()).find((g) => g.some((e) => e.id === id)) || [];
+  const rest = group.filter((e) => e.id !== id && others.includes(e.id)); // only what you saw, and only while it still is the same title
+  if (!rest.length) throw new Error('These are no longer the same title in your library: look at the list again.');
+  setProgress(lib, id, Math.max(...rest.map((e) => (Number.isFinite(e.progress?.chap) ? e.progress.chap : -1))), { now });
+  return trashEntries(lib, rest.map((e) => e.id), now);
+}
+
 /** New chapters past your progress. Series you have not started are not "unread". */
 export function isUnread(e, min = 1) {
   const l = e.latest && typeof e.latest.chap === 'number' ? e.latest.chap : null;
