@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.8.1
+
+Fixes only, found in an audit of the whole app after 0.8.0. It syncs with 0.7 and 0.8: update your
+computers in any order.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
+`chrome://extensions`.
+
+### Security
+
+- **Export CSV: text from a manga site can't become a formula.** Shiori already guarded a name or tag that
+  starts like one. But a spreadsheet that splits at semicolons (the default in many countries) starts a new
+  cell in the middle of a name such as `Name;=1+1`, and computed it. The guard now goes there too, in names,
+  tags and addresses, and importing the file takes it off again. If you open an older export of yours in a
+  spreadsheet, export it again first.
+- **The box's buttons wait for Shiori's own protections.** The browser stops Shiori's background when it has
+  nothing to do and starts it at your next click. A button of the box pressed at that moment did not wait for
+  the rules that keep Shiori's requests off your home network, nor for the domains you switched sites to. On a
+  slow start it could also answer "The page changed: open the form again".
+
+### Fixes
+
+- **Series window: a slow Move no longer closes another series' window.** A move can take half a minute. If you
+  closed its window meanwhile and opened another series, that one was closed when the move was done, with what
+  you had typed in it. A cover that came late was shown on the wrong series in the same way. Move also says it
+  is on its way, and pressing it twice asks once.
+- **Undo stays in every tab.** When two tabs saved a chapter at the same moment, or one closed while another
+  saved, one of them could lose its **Undo**.
+- **Next stays when you open several chapters at once.** Tabs that loaded together overwrote what each had
+  remembered of its series' chapters: the box could have no **Next**, or ask before going on across a chapter
+  number the site doesn't have (63 → 65).
+- **CSV import:** a new series on two rows of the file is read on the day its row says. It counted as read
+  just now, and came first under *Last read*.
+- The question before a delete says where the trash is: ☰ → Trash.
+
 ## 0.8.0
 
 New ways to keep a big library in order. It syncs with 0.7: update your computers in any order.

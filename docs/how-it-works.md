@@ -158,7 +158,8 @@ the library meanwhile):
   meanwhile keeps its own name, folder and tags at the next sync. Export CSV writes Name, Address, Site,
   Folder, Chapter, Latest, Tags, Score, Started, Finished, Added, Last read; with a BOM (Excel shows
   accents), and a cell starting with `=` `+` `-` `@` gets a leading `'`, so a spreadsheet doesn't run a
-  site's series name as a formula (the import takes it off again).
+  site's series name as a formula; so does such a character after a `;` or a tab inside a cell, where some
+  spreadsheets start a new one (the import takes both off again).
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
   deleted series in the file come back, and the file's order becomes the library's. Shiori syncs first, so
   series that so far only exist on another device are included. Per entry it still merges like sync: it never
