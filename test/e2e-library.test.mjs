@@ -512,6 +512,50 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#folderTabs button[data-folder=""]');
   });
 
+  await t.test('the series window: a cover or a move that takes long does not touch the window you opened meanwhile', async () => {
+    await library([{ id: 'SlowOne001', name: 'Slow One' }, { id: 'OtherWin01', name: 'Other Window', slug: '/manga/other-window' }]);
+    const real = await sw.evaluate(() => { // both answer when the test says so
+      const { handlers: H } = self.shiori; self.e2eReal = { findCover: H.findCover, move: H.move };
+      self.e2eGo = {}; for (const k of ['findCover', 'move']) H[k] = () => new Promise((r) => { self.e2eGo[k] = r; });
+      return true;
+    });
+    assert.ok(real);
+    const answer = (k, r) => sw.evaluate(([k, r]) => self.e2eGo[k](r), [k, r]);
+    const asked = async (k) => { for (let i = 0; i < 50 && !await sw.evaluate((x) => !!self.e2eGo[x], k); i++) await new Promise((r) => setTimeout(r, 50)); };
+    const title = () => app.textContent('#edTitle');
+    const open = async (id) => { await app.click(tile(id)); await app.waitForSelector('dialog#edit[open]'); await app.click('#edit .edit-toggle'); };
+    try {
+      // the cover of the one you closed is not shown on the other
+      await open('SlowOne001');
+      await app.click('#edit button:has-text("Find cover")'); await asked('findCover');
+      await app.keyboard.press('Escape');
+      await open('OtherWin01');
+      await answer('findCover', { key: 'local:1:0123456789abcdef0123456789abcdef.webp' });
+      await app.waitForTimeout(400);
+      assert.deepEqual([await title(), await app.$$eval('#edit .ed-cover img', (l) => l.length)], ['Other Window', 0]);
+      await app.keyboard.press('Escape');
+      // a move: said while it is on its way, asked once, and the window opened meanwhile keeps your edits
+      await open('SlowOne001');
+      await app.click('#edit .move-open');
+      await app.fill('#edit .move-panel input', 'https://new.example/manga/slow-one');
+      await app.click('#edit .move-panel button:has-text("Move")'); await asked('move');
+      assert.match(await app.textContent('#edit .ed-foot [role=status]'), /^Moving…/);
+      await sw.evaluate(() => { self.e2eFirst = self.e2eGo.move; });
+      await app.press('#edit .move-panel input', 'Enter');
+      assert.equal(await sw.evaluate(() => self.e2eGo.move === self.e2eFirst), true, 'pressed again: not asked twice');
+      await app.keyboard.press('Escape'); await app.keyboard.press('Escape'); // (the address counts as an edit: asks once)
+      await open('OtherWin01');
+      await app.fill('#edit input[type=text] >> nth=0', 'Half typed');
+      await answer('move', { id: 'SlowOne001', siteId: 'new.example' });
+      await app.waitForTimeout(400);
+      assert.equal(await app.isVisible('dialog#edit'), true);
+      assert.deepEqual([await title(), await app.$$eval('#edit input[type=text]', (l) => l.some((x) => x.value === 'Half typed'))], ['Other Window', true]);
+    } finally {
+      await sw.evaluate(() => Object.assign(self.shiori.handlers, self.e2eReal));
+      await app.goto(`${base}/src/app/app.html`);
+    }
+  });
+
   await t.test('no console errors on the library page', () => {
     assert.deepEqual(consoleErrors, []);
   });

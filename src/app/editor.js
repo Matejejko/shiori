@@ -82,14 +82,19 @@ export function openEditor(id) {
     if (Object.keys(patch).length) await send('edit', { id, patch });
     if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
   };
+  let moving = false; // (a flag: a disabled button would drop the keyboard focus)
   const moveBtn = h('button', { type: 'button', text: 'Move', on: { click: async () => {
+    if (moving) return;
+    moving = true;
+    msg.textContent = 'Moving… (the new site can take a while to answer)'; msg.className = 'small';
     try {
       await saveForm();
       const r = await send('move', { id, url: f.moveUrl.value });
-      dlg.close();
+      const here = dlg.open && msg.isConnected; // you may have closed it, or opened another series, meanwhile
+      if (here) dlg.close();
       await load();
-      openEditor(r.id);
-    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+      if (here) openEditor(r.id);
+    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; } finally { moving = false; }
   } } });
   f.moveUrl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); moveBtn.click(); } }); // not the form's Save
   const movePanel = h('div', { class: 'move-panel', attrs: { hidden: true } },
@@ -190,7 +195,7 @@ export function openEditor(id) {
     try {
       const { key } = await run();
       if (!state.covers[key]) Object.assign(state.covers, await send('covers', { keys: [key] }));
-      dlg.querySelector('.ed-cover .cover').replaceWith(h('img', { class: 'cover', src: coverUrl(key, state.covers[key]), attrs: { alt: '' } }));
+      msg.closest('form').querySelector('.ed-cover .cover').replaceWith(h('img', { class: 'cover', src: coverUrl(key, state.covers[key]), attrs: { alt: '' } }));
       msg.textContent = 'Cover changed.'; msg.className = 'small ok-text';
       load(); // the library behind the window
     } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
