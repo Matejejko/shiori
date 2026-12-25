@@ -57,3 +57,12 @@ test('Undo stays in every tab when two tabs save, or one closes, at the same mom
   assert.deepEqual([await box(2, { type: 'undoRead' }), await box(3, { type: 'undoRead' })], [{ ok: true }, { ok: true }]);
   assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [5, 7]);
 });
+
+test('several tabs loading at the same moment: the chapters and the skipped number each one saw are all remembered', async () => {
+  const { rememberListed, rememberGap } = globalThis.shiori, names = ['a', 'b', 'c'];
+  await Promise.all([...names, 'a'].map((n) => rememberListed(`arena|${n}`, [{ chap: 1, url: `https://arenascan.com/${n}-chapter-1/` }], []))); // (a: in two tabs)
+  await Promise.all(names.map((n) => rememberGap(`https://arenascan.com/${n}-chapter-63/`, 63, 65)));
+  const { listed, gaps } = await session.get(['listed', 'gaps']);
+  assert.deepEqual(listed.map(([, l]) => l.length), [1, 1, 1], 'a chapter seen in two tabs is kept once');
+  assert.deepEqual([listed.map(([k]) => k).sort(), gaps.map(([k]) => k).sort()], [names.map((n) => `arena|${n}`), names.map((n) => `arena|${n}`)]);
+});

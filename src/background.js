@@ -360,6 +360,10 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
 // holds 10 MB, and Undo and the background tabs keep theirs there too. A list of [key, chapters], newest
 // last: storage keeps a list's order, but Chromium hands an object back with its keys sorted.
 const LISTED_MAX = 30;
+// this list and the gaps below are read, changed and written back whole: one change at a time, or tabs loading together
+// write over each other's
+let seenWrites = Promise.resolve();
+const inTurn = (fn) => (seenWrites = seenWrites.then(fn, fn));
 const listedAll = async () => { const l = (await api.storage.session.get('listed').catch(() => ({}))).listed; return new Map(Array.isArray(l) ? l : []); };
 const listedKey = (url) => { const s = seriesOf(url); return s && s.slug !== '/' ? seriesKey(s) : null; }; // the same before and after pinning
 /** Add this page's chapters of the series to what is remembered (`had`); no write when nothing is new. */
@@ -367,13 +371,15 @@ async function rememberListed(key, mine, had) {
   const known = new Set(had.map((c) => c.url));
   const add = [...new Map(mine.filter((c) => !known.has(c.url)).map((c) => [c.url, c])).values()];
   if (!key || !add.length) return;
-  const all = await listedAll();
-  const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : [])].slice(0, 3000);
-  all.delete(key); all.set(key, merged);
-  const keep = [];
-  let room = 20000;
-  for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.length; }
-  await api.storage.session.set({ listed: keep }).catch(() => {});
+  await inTurn(async () => {
+    const all = await listedAll(), now = new Set(add.map((c) => c.url)); // (another tab of the series may have added them since)
+    const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : []).filter((c) => !now.has(c.url))].slice(0, 3000);
+    all.delete(key); all.set(key, merged);
+    const keep = [];
+    let room = 20000;
+    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.length; }
+    await api.storage.session.set({ listed: keep }).catch(() => {});
+  });
 }
 /** The series page of this page's series (where its whole chapter list is). */
 function seriesPageOf(lib, url) {
@@ -470,10 +476,14 @@ const gapsAll = async () => { const l = (await api.storage.session.get('gaps').c
 const gapFor = async (url) => { const k = listedKey(url); return k ? (await gapsAll()).get(k) || null : null; };
 async function rememberGap(url, from, chap) {
   if (!(chap <= Math.floor(from) + 3)) return; // a missing number or two (63 -> 65): a next link further on (broken, or a page's script) still asks
-  const k = listedKey(url), all = await gapsAll(), had = k && all.get(k);
-  if (!k || (had && had.from === from && had.chap === chap)) return; // (the box is drawn again and again)
-  all.delete(k); all.set(k, { from, chap });
-  await api.storage.session.set({ gaps: [...all].slice(-300) }).catch(() => {});
+  const k = listedKey(url);
+  if (!k) return;
+  await inTurn(async () => {
+    const all = await gapsAll(), had = all.get(k);
+    if (had && had.from === from && had.chap === chap) return; // (the box is drawn again and again)
+    all.delete(k); all.set(k, { from, chap });
+    await api.storage.session.set({ gaps: [...all].slice(-300) }).catch(() => {});
+  });
 }
 /** The page's own next chapter, read once you are at its chapter (the box may offer another: the release check's next). */
 async function noteGap(tabId, url, lib, chap) {
