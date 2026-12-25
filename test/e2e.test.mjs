@@ -443,14 +443,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await new Promise((r) => setTimeout(r, 1200));
     assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Read Seen Manga');
     await inBox((st, v) => st.set('folder', v), '3');
-    // a page that fades the box out (filter: opacity), filters or blends it away, or cuts it away over bait
-    // gets no click through it
-    for (const css of ['filter: opacity(0)', 'filter: brightness(100)', 'mix-blend-mode: screen', 'clip-path: inset(50%)']) {
-      await inBox((st, c) => { st.host.style.cssText = c; }, css);
-      await inBox((st) => st.click('submit'));
-      assert.match(await readIndicator(), /Hidden by the page/, css);
-      await inBox((st) => { st.host.style.cssText = ''; });
+    // a page's styles for the box (fading, filtering, blending or cutting it away over bait) do nothing to it; fading
+    // the whole page does, and then the box gets no click through
+    for (const css of ['opacity: 0', 'filter: opacity(0)', 'mix-blend-mode: screen', 'clip-path: inset(50%)', 'visibility: hidden']) {
+      const got = await inBox((st, c) => { st.host.style.cssText = c; const s = getComputedStyle(st.host); const r = [s.opacity, s.filter, s.mixBlendMode, s.clipPath, s.visibility]; st.host.style.cssText = ''; return r; }, css);
+      assert.deepEqual(got, ['1', 'none', 'normal', 'none', 'visible'], css);
     }
+    await rd.evaluate(() => { document.documentElement.style.filter = 'opacity(0)'; });
+    await inBox((st) => st.click('submit'));
+    assert.match(await readIndicator(), /Hidden by the page/);
     await rd.evaluate(() => { document.documentElement.style.filter = 'invert(0.9) hue-rotate(180deg)'; }); // Dark Reader's filter mode
     await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
