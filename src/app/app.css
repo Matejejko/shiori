@@ -245,6 +245,7 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .card > p { margin: 0; line-height: 1.5; }
 .card h2 { font-size: 18px; }
 #settings { max-width: none; }
+#prefs input[name="unreadMin"] { width: 5em; }
 #hostAccess { border-left: 3px solid var(--warn); }
 
 /* key/value lists: dry run + sync status */

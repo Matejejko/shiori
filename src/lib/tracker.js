@@ -160,11 +160,11 @@ export function farRead(lib, url, gap = null) {
 
 /**
  * The series to read next when you are caught up: the first of the popup's Unread list (same folder,
- * newest release first), not this one. Its next chapter's page, else its series page.
+ * newest release first, from `min` chapters waiting), not this one. Its next chapter's page, else its series page.
  * @returns {{name:string, chap:number|null, url:string} | null}
  */
-export function nextUp(lib, folder, exceptId) {
-  const list = [...lib.entries.values()].filter((e) => e.id !== exceptId && e.folder === folder && isUnread(e))
+export function nextUp(lib, folder, exceptId, min = 1) {
+  const list = [...lib.entries.values()].filter((e) => e.id !== exceptId && e.folder === folder && isUnread(e, min))
     .sort((a, b) => (b.latest.ts || 0) - (a.latest.ts || 0));
   for (const e of list) {
     const next = e.next && isNum(e.next.chap) && e.next.chap > e.progress.chap && freshNext(e) ? e.next : null;

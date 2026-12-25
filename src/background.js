@@ -160,7 +160,7 @@ async function updateBadge(saved) {
     const lib = saved || await store.loadLibrary(); // a save hands its library: no second read of it
     const cfg = await store.getConfig();
     let n = 0;
-    for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e)) n++;
+    for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e, cfg.unreadMin)) n++;
     await api.action.setBadgeText({ text: n ? String(n) : '' });
     await api.action.setBadgeBackgroundColor({ color: accentOf(cfg) || DEFAULT_ACCENT.light });
   } catch { /* badge is cosmetic */ }
@@ -341,7 +341,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
       // (a check from before the newest chapter was raised by your own read does not confirm it)
       if (saved && num(info.latest) && info.here >= info.latest && !info.go && relchk[e.id] >= (e.latest?.ts || 0) && !relerr[e.id]) {
         info.caughtUp = true;
-        if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
+        if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id, got.cfg.unreadMin);
       }
     }
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
@@ -1266,8 +1266,9 @@ const handlers = {
     if (['right', 'left'].includes(p.boxSide)) out.boxSide = p.boxSide;
     if (['auto', 'light', 'dark'].includes(p.theme)) out.theme = p.theme;
     if (ACCENTS.some(([, hex]) => hex === p.accent)) out.accent = p.accent;
+    if (Number.isInteger(p.unreadMin) && p.unreadMin >= 1 && p.unreadMin <= 999) out.unreadMin = p.unreadMin;
     const cfg = await store.setConfig(out);
-    updateBadge(); // the toolbar badge takes the accent too
+    updateBadge(); // the toolbar badge takes the accent too, and counts from unreadMin
     refreshBoxes(); // and the reading box on open manga pages
     return { cfg };
   },
@@ -1646,7 +1647,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed.');
         const cfg = await store.getConfig();
         const e = locate(lib, sender.tab.url).entry;
-        const next = e && cfg.boxNextUp ? nextUp(lib, cfg.releaseFolder, e.id) : null;
+        const next = e && cfg.boxNextUp ? nextUp(lib, cfg.releaseFolder, e.id, cfg.unreadMin) : null;
         if (!next) throw new Error('Nothing new to read next.');
         await api.tabs.update(tabId, { url: next.url });
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));

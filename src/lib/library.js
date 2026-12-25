@@ -442,10 +442,11 @@ export function findBySeries(lib, siteId, slug) {
 }
 
 /** New chapters past your progress. Series you have not started are not "unread". */
-export function isUnread(e) {
+export function isUnread(e, min = 1) {
   const l = e.latest && typeof e.latest.chap === 'number' ? e.latest.chap : null;
   const p = e.progress && typeof e.progress.chap === 'number' ? e.progress.chap : null;
-  return l !== null && p !== null && l > p;
+  // from 1: also half a chapter (10.5 after 10). The 1e-6: 4.6 - 1.6 is 2.9999999999999996
+  return l !== null && p !== null && l > p && (min <= 1 || l - p >= min - 1e-6);
 }
 
 /**

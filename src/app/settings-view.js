@@ -108,6 +108,7 @@ export function renderPrefs() {
   $('prefsMsg').textContent = 'Changes apply and save as you pick them.'; $('prefsMsg').className = 'small muted';
   const f = prefsForm(), cfg = state.st.cfg;
   f.pageIndicator.checked = cfg.pageIndicator !== false;
+  f.unreadMin.value = cfg.unreadMin;
   f.boxNextUp.checked = cfg.boxNextUp !== false;
   for (const r of f.querySelectorAll('input[name=boxMode]')) r.checked = r.value === (cfg.boxMode || 'compact');
   for (const r of f.querySelectorAll('input[name=boxSide]')) r.checked = r.value === (cfg.boxSide || 'right');
@@ -140,8 +141,9 @@ prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
 prefsForm().addEventListener('change', async (ev) => {
   const msg = $('prefsMsg'), x = ev.target;
   if (!state.st) return; // your settings are still loading: the form is drawn again with them (app.js load)
+  if (!x.checkValidity()) { msg.textContent = 'Not saved: choose a whole number from 1 to 999.'; msg.className = 'small err-text'; return; } // (the one number field)
   // only the one you picked: the rest of the form may be older (another library tab saved since) or not drawn yet
-  const prefs = { [x.name]: x.type === 'checkbox' ? x.checked : x.value };
+  const prefs = { [x.name]: x.type === 'checkbox' ? x.checked : x.type === 'number' ? x.valueAsNumber : x.value };
   if (x.name === 'boxMode') $('boxHoverRow').hidden = x.value !== 'compact';
   // at once, saved just below; a load already on its way read the settings from before this pick (app.js load)
   const was = state.st.cfg;

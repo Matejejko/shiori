@@ -184,6 +184,39 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
   });
 
+  await t.test('Settings → New chapters: the badge and the popup count only series with that many chapters waiting, and say what is left out', async () => {
+    const ts = Date.now() - 5000, s = (id, read, latest) => ({ id, name: id, progress: { chap: read, ts }, latest: { chap: latest, ts } });
+    await library([s('OneWaits01', 9, 10), s('FiveWait01', 5, 10), s('AllRead001', 10, 10)]);
+    const badge = async (want) => { let b; for (let i = 0; i < 50 && (b = await sw.evaluate(() => chrome.action.getBadgeText({}))) !== want; i++) await new Promise((r) => setTimeout(r, 100)); assert.equal(b, want); };
+    const unread = async () => {
+      const pop = await ctx.newPage();
+      await pop.goto(`${base}/src/popup/popup.html`);
+      await pop.waitForSelector('#unread li');
+      const out = [await pop.textContent('#unreadCount'), ...await pop.$$eval('#unread li', (l) => l.map((x) => x.querySelector('.title')?.textContent ?? x.textContent))];
+      await pop.close();
+      return out;
+    };
+    const set = async (v, says) => {
+      await app.fill('#prefs [name=unreadMin]', String(v)); await app.press('#prefs [name=unreadMin]', 'Tab');
+      await app.waitForFunction((x) => document.querySelector('#prefsMsg').textContent.startsWith(x), says);
+    };
+    await app.click('#openSettings'); await app.click('#menu [data-tab=prefs]');
+    assert.equal(await app.inputValue('#prefs [name=unreadMin]'), '1');
+    await set(5, 'Saved.');
+    await badge('1');
+    assert.deepEqual(await unread(), ['in Reading (1)', 'FiveWait01', '1 more series has new chapters, but fewer than 5 (Library → ☰ → Settings).']);
+    await set(6, 'Saved.');
+    await badge('');
+    assert.deepEqual(await unread(), ['in Reading', '2 series have new chapters, but fewer than 6 (Library → ☰ → Settings).']);
+    for (const bad of [0, 2.5, '', 1000]) await set(bad, 'Not saved');
+    assert.equal(await sw.evaluate(async () => (await self.shiori.store.getConfig()).unreadMin), 6);
+    assert.equal(await sw.evaluate(async () => (await self.shiori.handlers.savePrefs({ prefs: { unreadMin: -3 } })).cfg.unreadMin), 6);
+    await set(1, 'Saved.');
+    await badge('2');
+    assert.deepEqual((await unread()).slice(1).sort(), ['FiveWait01', 'OneWaits01']);
+    await app.click('#folderTabs button[data-folder=""]'); // (the page opens on the tab you left)
+  });
+
   await t.test('no console errors on the library page', () => {
     assert.deepEqual(consoleErrors, []);
   });

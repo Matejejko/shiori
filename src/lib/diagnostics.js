@@ -51,7 +51,7 @@ export function diagnostics({ version, browser, cfg = {}, hasToken = false, sync
     `Sync: ${syncOn ? `set up (WebDAV), automatic ${cfg.autoSync ? 'on' : 'off'}` : 'not set up'}`,
     syncOn ? `Last sync: ${ago(sync.lastOk, now)}, last attempt ${ago(sync.lastAttempt, now)}${sync.authPaused ? ', paused: password refused' : ''}` : null,
     sync.lastError ? `Last sync error: ${scrub(sync.lastError, cfg)}` : null,
-    `Release checks: ${cfg.releaseChecks ? `on, folder ${cfg.releaseFolder}` : 'off'}`,
+    `Release checks: ${cfg.releaseChecks ? `on, folder ${cfg.releaseFolder}${cfg.unreadMin > 1 ? `, told from ${cfg.unreadMin} chapters` : ''}` : 'off'}`,
     `Reading box: ${cfg.pageIndicator === false ? 'off' : `${cfg.boxMode}, ${cfg.boxSide}`}`,
     `Library: ${n} series, ${covers} covers, ${failing} with a failing check`,
     'Sites:',

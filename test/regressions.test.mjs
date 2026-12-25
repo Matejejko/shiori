@@ -7,8 +7,8 @@ import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpe
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
-import { locate, seriesOf, trackVisit, pageInfo } from '../src/lib/tracker.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread } from '../src/lib/library.js';
+import { locate, seriesOf, trackVisit, pageInfo, nextUp } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
 import { tagSearch } from '../src/lib/labels.js';
@@ -124,6 +124,16 @@ test('editor: a cleared Score, Type or date is saved (a message drops a key whos
   const shown = { ...e };
   const sent = JSON.parse(JSON.stringify(formPatch(e, shown, { ...shown, type: undefined, score: undefined, startTs: undefined, endTs: undefined })));
   assert.deepEqual(sent, { type: null, score: null, startTs: null, endTs: null }); // the edit handler deletes a null field
+});
+
+test('unread from a number of chapters on: 1 counts any part of one, more counts whole chapters, decimals and all', () => {
+  const e = (read, latest) => ({ progress: { chap: read }, latest: { chap: latest } });
+  assert.deepEqual([isUnread(e(10, 10.5)), isUnread(e(10, 10)), isUnread(e(11, 10)), isUnread({ latest: { chap: 3 } })], [true, false, false, false]);
+  assert.deepEqual([isUnread(e(5, 9), 5), isUnread(e(5, 10), 5), isUnread(e(10, 10.5), 2)], [false, true, false]);
+  assert.equal(isUnread(e(1.6, 4.6), 3), true); // 4.6 - 1.6 = 2.9999999999999996
+  const lib = emptyLibrary(), mk = (id, read, latest, ts) => addEntry(lib, { siteId: 'arena', slug: id.toLowerCase(), name: id, folder: 1, tags: [], cLang: 'en', ts: 1, createTs: 1, id, progress: { chap: read, ts: 1 }, latest: { chap: latest, ts } });
+  mk('FewWaiting', 5, 7, 900); mk('ManyWaitin', 5, 30, 100);
+  assert.deepEqual([nextUp(lib, 1, null).name, nextUp(lib, 1, null, 10).name, nextUp(lib, 1, 'ManyWaitin', 10)], ['FewWaiting', 'ManyWaitin', null]);
 });
 
 test('search in tags: a tag, or a word in it, starts with what you typed, in any spelling', () => {

@@ -1,6 +1,7 @@
 import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import { folderChoices } from '../lib/labels.js';
+import { isUnread } from '../lib/library.js';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
@@ -96,11 +97,13 @@ async function renderCurrent(lib, cfg) {
 
 async function renderUnread(lib, cfg) {
   const ul = clear($('unread'));
-  const list = lib.entries.filter((e) => e.folder === cfg.releaseFolder && typeof e.latest?.chap === 'number' && typeof e.progress?.chap === 'number' && e.latest.chap > e.progress.chap)
+  const min = cfg.unreadMin, waiting = lib.entries.filter((e) => e.folder === cfg.releaseFolder && isUnread(e));
+  const list = waiting.filter((e) => isUnread(e, min))
     .sort((a, b) => (b.latest.ts || 0) - (a.latest.ts || 0));
   // only the release-check folder is checked for new chapters, so that is what this counts
   $('unreadCount').textContent = `in ${folderName(lib.labels, cfg.releaseFolder)}${list.length ? ` (${list.length})` : ''}`;
-  if (!list.length) { ul.append(h('li', { class: 'muted small', text: cfg.releaseChecks ? 'Nothing new. Release checks run every 6 h.' : 'Nothing new. Release checks are off (Library → ☰ → Sync settings).' })); return; }
+  const fewer = waiting.length - list.length;
+  if (!list.length && !fewer) ul.append(h('li', { class: 'muted small', text: cfg.releaseChecks ? 'Nothing new. Release checks run every 6 h.' : 'Nothing new. Release checks are off (Library → ☰ → Sync settings).' }));
   // the rows first, their covers as they come (200 per message, top first): at 2,000 unread, waiting for all took seconds
   const thumbs = new Map(); // cover key -> the empty thumbnails waiting for it
   for (const e of list) {
@@ -118,6 +121,8 @@ async function renderUnread(lib, cfg) {
         behind > 0 && Number.isFinite(behind) ? h('span', { class: 'badge new', text: `+${fmtChap(behind)}` }) : null,
       )));
   }
+  // Settings → New chapters: what is left out is said, or a set number looks like nothing came
+  if (fewer) ul.append(h('li', { class: 'muted small', text: `${fewer} ${list.length ? 'more ' : ''}series ${fewer === 1 ? 'has' : 'have'} new chapters, but fewer than ${min} (Library → ☰ → Settings).` }));
   const keys = [...thumbs.keys()];
   for (let i = 0; i < keys.length; i += 200) {
     const part = keys.slice(i, i + 200);
