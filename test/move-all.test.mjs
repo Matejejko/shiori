@@ -28,7 +28,11 @@ test('the example says where the title stands, and the others are built the same
   assert.deepEqual(like('https://new.example/m/Solo-Leveling/overview', solo, berserk), ['https://new.example/m/berserk/overview']);
   assert.deepEqual(like('https://new.example/manga/berserk/', berserk, old('Hell’s Paradise', '/manga/hell-s-paradise')), ['https://new.example/manga/hell-s-paradise/', 'https://new.example/manga/hells-paradise/']);
   assert.deepEqual(like('https://new.example/m/berserk', berserk, old('마법 소녀', '/m/9')), [`https://new.example/m/${encodeURIComponent('마법-소녀')}`]);
-  // an id beside the title is each series' own; whole words only; no title at all
+  assert.deepEqual(like('https://new.example/manga/solo_leveling/', solo, old('Tower of God', '/manga/tower-of-god')), ['https://new.example/manga/tower_of_god/']);
+  assert.deepEqual(like('https://new.example/novel/Solo-Leveling.html', solo, berserk), ['https://new.example/novel/berserk.html']);
+  assert.deepEqual(like('https://new.example/m/berserk', berserk, old('Odd One', '/manga/odd-one-\ud800')), ['https://new.example/m/odd-one-%EF%BF%BD', 'https://new.example/m/odd-one']);
+  // an id beside the title, or in a part of its own, is each series' own; whole words only; no title at all
+  assert.deepEqual(like('https://new.example/manga/723/solo-leveling', solo, berserk), { id: true });
   assert.deepEqual(like('https://comix.to/title/1j7n-solo-leveling', solo, berserk), { id: true });
   assert.deepEqual(like('https://new.example/manga/solo-leveling-7de80a82', solo, berserk), { id: true });
   assert.equal(like('https://new.example/manga/berserker/', berserk, solo), null);

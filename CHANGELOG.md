@@ -31,6 +31,9 @@ New ways to keep a big library in order. It syncs with 0.7: update your computer
 
 - **Moving a series keeps the day you last read it.** It counted as read at the moment of the move, in the
   *Last read* order, the stats and the CSV.
+- **Moving a series syncs first** (with automatic sync on). A chapter your other computer had read on the old
+  site, and this one had not heard of yet, stayed behind.
+- The next chapter's link is right on sites that are on http only, or on a port of their own.
 
 ## 0.7.1
 

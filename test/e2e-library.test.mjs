@@ -11,7 +11,7 @@ import { fakeDav } from './fakedav.mjs';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
-import { setProgress } from '../src/lib/library.js';
+import { keepOne, setProgress } from '../src/lib/library.js';
 
 const pw = await loadPlaywright();
 
@@ -63,7 +63,10 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
       for (const s of [() => sw.evaluate(() => self.shiori.runSync('manual')), () => syncOnce({ store: there, dav: client }), () => sw.evaluate(() => self.shiori.runSync('manual'))]) { const r = await s(); assert.notEqual(r.ok, false, r.error); }
     };
     await both();
-    return { there, both, read: (id, chap) => there.withLock(async () => { const lib = await there.loadLibrary(); setProgress(lib, id, chap); await there.saveLibrary(lib); }) };
+    return { there, both, read: (id, chap) => there.withLock(async () => { const lib = await there.loadLibrary(); setProgress(lib, id, chap); await there.saveLibrary(lib); }),
+      keep: (id, others) => there.withLock(async () => { const lib = await there.loadLibrary(); keepOne(lib, id, others); await there.saveLibrary(lib); }),
+      push: () => syncOnce({ store: there, dav: client }), // it synced; this computer has not yet
+      auto: () => sw.evaluate(() => self.shiori.store.setConfig({ autoSync: true })) };
   };
 
   await t.test('the series window: Continue to the next chapter; none known, Back to the last one read; not started, only Open series', async () => {
@@ -285,7 +288,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     const pc = await twoComputers();
     await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
     await app.click('#sites [aria-label="Move all series from old.example"]');
-    assert.equal(await app.textContent('#moveAllTitle'), 'Move all 7 series from old.example');
+    assert.equal(await app.textContent('#moveAllTitle'), 'Move all series from old.example');
     const find = async (url) => { await app.fill('#moveAllForm [name=url]', url); await app.click('#moveAllForm [type=submit]'); };
     const said = (re) => app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#moveAllMsg').textContent), re.source);
     // an example it can't use says why, and nothing is asked for the others
@@ -304,6 +307,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     assert.equal(asked.some((u) => u.includes('have-it')), false, 'one you have there is not asked for');
     assert.equal((await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order.length)), 9, 'nothing moved yet');
     // only the ticked ones, with what is yours; what the other computer has read of them before comes along
+    await app.waitForTimeout(700); // a click meant for Stop is not one on the list
     await app.uncheck('#moveAllList input[value=MvStay0001]');
     assert.equal(await app.textContent('#moveAllForm [type=submit]'), 'Move 3 series');
     await app.click('#moveAllForm [type=submit]');
@@ -325,7 +329,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.waitForFunction(() => [...document.querySelectorAll('#sites .site')].some((c) => /old\.example/.test(c.textContent) && /4 series/.test(c.textContent)));
   });
 
-  await t.test('Sites → Move all: a site that has none of them is not asked for all; Stop and closing the window end the search', async () => {
+  await t.test('Sites → Move all: a site that has none of them is not asked for all; Stop and Escape end the search', async () => {
     let asked = 0;
     const site = createServer((req, res) => { asked++; const own = req.url === '/s/number-0'; res.writeHead(own ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(own ? '<h1>Number Zero</h1>' : ''); });
     await new Promise((r) => site.listen(0, '127.0.0.1', r));
@@ -345,7 +349,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     const go = async () => { asked = 0; await app.fill('#moveAllForm [name=url]', `http://e2e-drop.example:${site.address().port}/s/number-zero`); await app.click('#moveAllForm [type=submit]'); };
     await go();
     await said(/has none of the first 8 others under such an address/);
-    assert.equal(asked, 10, 'the example (looked at, then as one of them) and 8 others');
+    assert.equal(asked, 11, 'the example (looked at, then as one of them), a made-up title and 8 others');
     assert.equal(await app.textContent('#moveAllForm [type=submit]'), 'Move 1 series', 'the one that is there can still move');
     // Stop: shows what it has; asks nothing more
     await go();
@@ -353,14 +357,158 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#moveAllForm .ghost');
     await said(/^Stopped\. 1 looked for\./);
     await new Promise((r) => setTimeout(r, 3500));
-    assert.ok(asked <= 3, `asked ${asked} times`);
-    // closing the window too
+    assert.ok(asked <= 4, `asked ${asked} times`);
+    // Escape does the same
     await go();
     await app.waitForFunction(() => /^Looking on .*: 2 of 11/.test(document.querySelector('#moveAllNow').textContent));
     await app.keyboard.press('Escape');
-    assert.equal(await app.isVisible('#moveAll'), false);
+    await said(/^Stopped\. 1 looked for\./);
+    assert.equal(await app.textContent('#moveAllForm [type=submit]'), 'Move 1 series', 'Escape too keeps what was found');
+    await app.keyboard.press('Escape'); // (pressed twice)
+    assert.equal(await app.isVisible('#moveAll'), true);
     await new Promise((r) => setTimeout(r, 3500));
-    assert.ok(asked <= 3, `asked ${asked} times`);
+    assert.ok(asked <= 4, `asked ${asked} times`);
+    await app.keyboard.press('Escape');
+    assert.equal(await app.isVisible('#moveAll'), false);
+    assert.equal(await app.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Move all series from old.example');
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('Sites → Move all: a novel and its comic share a page there, so you tick which; one deleted meanwhile, and questions with no room, are listed', async () => {
+    const site = createServer((req, res) => { const n = { '/m/berserk': 'Berserk', '/m/solo': 'Solo', '/m/later': 'Later' }[req.url]; res.writeHead(n ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(`<h1>${n}</h1>`); });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    t.after(() => site.close());
+    const host = 'e2e-redirect.example', at = `http://${host}:${site.address().port}`;
+    await library([{ id: 'TwBerserk1', name: 'Berserk' }, { id: 'TwNovel001', name: 'Solo', type: 2 }, { id: 'TwComic001', name: 'Solo', type: 1 }, { id: 'TwLater001', name: 'Later' }]);
+    await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
+    await app.click('#sites [aria-label="Move all series from old.example"]');
+    await app.fill('#moveAllForm [name=url]', `${at}/m/berserk`); await app.click('#moveAllForm [type=submit]');
+    assert.equal(await app.getAttribute('#moveAllForm [name=url]', 'readonly'), '', 'the list is of the address in the box');
+    await app.waitForFunction(() => /Untick/.test(document.querySelector('#moveAllMsg').textContent));
+    assert.deepEqual(await app.$$eval('#moveAllList input', (l) => l.map((x) => [x.value, x.checked, /tick the right one/.test(x.closest('label').textContent)])), [['TwBerserk1', true, false], ['TwNovel001', false, true], ['TwComic001', false, true], ['TwLater001', true, false]]);
+    await sw.evaluate(() => self.shiori.handlers.removeMany({ ids: ['TwLater001'] }));
+    await app.waitForTimeout(700);
+    await app.check('#moveAllList input[value=TwComic001]');
+    await app.click('#moveAllForm [type=submit]');
+    await app.waitForFunction(() => document.querySelector('#moveAllMsg').textContent === '2 series moved.');
+    assert.equal(await app.textContent('#moveAllList'), 'Look at these: 1Laterno longer in your library');
+    assert.equal(await app.getAttribute('#moveAllForm [name=url]', 'readonly'), null);
+    await app.click('#moveAllForm .ghost');
+    assert.deepEqual([(await entry('TwNovel001')).siteId, await entry('TwComic001')], ['old.example', null]);
+    // read on there before, unpinned: 20 questions have room among the notices, the others are said in the list
+    await library(Array.from({ length: 22 }, (_, i) => ({ id: `TwSeen00${String(i).padStart(2, '0')}`, name: `Seen ${i}`, progress: { chap: 5, ts: 5 } })));
+    const r = await sw.evaluate(async () => {
+      await self.shiori.store.withLock(async () => { const lib = await self.shiori.store.loadLibrary(); lib.seen = Object.fromEntries(Array.from({ length: 22 }, (_, i) => [`arena|seen-${i}`, { chap: 15, ts: Date.now() }])); await self.shiori.store.saveLibrary(lib); });
+      return self.shiori.handlers.moveMany({ items: Array.from({ length: 22 }, (_, i) => ({ id: `TwSeen00${String(i).padStart(2, '0')}`, to: { siteId: 'arena', slug: `seen-${i}`, url: `https://arenascan.com/manga/seen-${i}/` } })) });
+    });
+    assert.deepEqual([r.moved, r.notes.map(([id, why]) => [id, /You read ch 15 there before/.test(why)])], [22, [['TwSeen0020', true], ['TwSeen0021', true]]]);
+    await sw.evaluate(() => chrome.storage.local.set({ notices: [] })); // (they would lie over the next steps' buttons)
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('Sites → Move all: a site that has a page for any title is refused; a search page is no series; one bad page is passed over, three in a row end it', async () => {
+    let any = true;
+    const site = createServer((req, res) => {
+      const slug = /^\/manga\/([a-z-]+)\/$/.exec(req.url)?.[1], html = (code, text) => { res.writeHead(code, { 'Content-Type': 'text/html' }); res.end(text); }, to = (x) => { res.writeHead(302, { Location: x }); res.end(); };
+      const name = (slug ?? new URL(req.url, 'http://x').searchParams.get('q') ?? '').split('-').map((w) => w.slice(0, 1).toUpperCase() + w.slice(1)).join(' ');
+      if (any || slug === 'berserk') return html(200, `<title>${name} - E2E Redirect</title><h1>Oops</h1>`);
+      if (slug === 'to-search') return to(`/search?q=${slug}`);
+      if (slug === 'sent-away') return to(`http://e2e-drop.example:${site.address().port}/official`);
+      if (slug === 'still-there' || !slug) return html(200, `<title>${name} Manga - E2E Redirect</title>`);
+      return slug?.startsWith('bad') ? html(503, '') : html(404, '');
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    t.after(() => site.close());
+    await library(['Berserk', 'To Search', 'Sent Away', 'Still There', 'Bad One', 'Bad Two', 'Bad Three', 'Not Asked'].map((name, i) => ({ id: `MvBad0000${i}`, name, slug: `/manga/${name.toLowerCase().replace(' ', '-')}` })));
+    await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
+    await app.click('#sites [aria-label="Move all series from old.example"]');
+    const find = async () => { await app.fill('#moveAllForm [name=url]', `http://e2e-redirect.example:${site.address().port}/manga/berserk/`); await app.click('#moveAllForm [type=submit]'); };
+    const said = (re) => app.waitForFunction((x) => new RegExp(x).test(document.querySelector('#moveAllMsg').textContent), re.source, { timeout: 30_000 });
+    await app.fill('#moveAllForm [name=url]', `http://e2e-redirect.example:${site.address().port}/fantasy/berserk/list?title_no=95`); await app.click('#moveAllForm [type=submit]');
+    await said(/^That address has a number or an id in it/);
+    await find(); await said(/shows a page for any title, also for one that doesn't exist/);
+    any = false;
+    await find(); await said(/^HTTP 503 from e2e-redirect\.example.*\. 1 series not looked for\. Try again later\.$/);
+    const names = (sel) => app.$$eval(sel, (l) => l.map((x) => (x.querySelector('.grow') ?? x).firstChild.textContent));
+    assert.deepEqual([await names('#moveAllList li:has(input)'), await names('#moveAllList li:not(:has(input))')], [['Berserk', 'Still There'], ['To Search', 'Sent Away', 'Bad One', 'Bad Two', 'Bad Three']]);
+    assert.match(await app.textContent('#moveAllList li:not(:has(input))'), /another kind of page/);
+    await app.waitForTimeout(700); await app.click('#moveAllForm .ghost');
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('the other computer kept, read or moved one meanwhile and has synced: Keep and Move take that in first', async () => {
+    const ts = Date.now() - 5000, pair = [
+      { id: 'BothArena1', siteId: 'arena', slug: 'solo-max', name: 'Solo Max', progress: { chap: 5, ts } },
+      { id: 'BothVortex', siteId: 'vortex', slug: 'solo-max', name: 'Solo Max', progress: { chap: 12, ts } }];
+    const names = async () => [(await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].map((e) => `${e.siteId} ${e.progress.chap}`))).join()];
+    // kept there: arena. This page still shows both, and here the other one is chosen: one of them must stay
+    await library(pair);
+    let pc = await twoComputers();
+    await app.click('#openSettings'); await app.click('#menu [data-tab=duplicates]');
+    await app.click('#duplicates [data-key="keep BothVortex"]');
+    await pc.keep('BothArena1', ['BothVortex']); await pc.push(); await pc.auto();
+    await app.click('#confirm .c-ok');
+    await app.waitForFunction(() => /no longer the same title/.test(document.querySelector('#dupMsg').textContent));
+    await app.waitForFunction(() => document.activeElement.id === 'duplicates'); // (the list is drawn again without them)
+    await pc.both();
+    assert.deepEqual([await names(), [...(await pc.there.loadLibrary()).entries.keys()]], [['arena 12'], ['BothArena1']]);
+    // read on there: the chapter comes along on a move
+    await library(pair.slice(0, 1));
+    pc = await twoComputers();
+    await pc.read('BothArena1', 33); await pc.push(); await pc.auto();
+    await sw.evaluate(() => self.shiori.handlers.moveMany({ items: [{ id: 'BothArena1', to: { siteId: 'asura', slug: 'solo-max', url: 'https://asurascans.com/comics/solo-max' } }] }));
+    assert.deepEqual(await names(), ['asura 33']);
+    await sw.evaluate(() => self.shiori.store.setConfig({ autoSync: false }));
+  });
+
+  await t.test('Select: a tag goes off by the name it was added with; words for one; the focus and the last row stay reachable', async () => {
+    await library(Array.from({ length: 30 }, (_, i) => ({ id: `PickMore${String(i).padStart(2, '0')}`, name: `Pick ${i}`, folder: i ? 1 : 2 })));
+    await app.click('#folderTabs button[data-folder="2"]');
+    await app.click('#pick'); await app.click(tile('PickMore00'));
+    const did = (re) => app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#pickMsg').textContent), re.source);
+    await app.fill('#pickBar [name=tag]', 'sci-fi');
+    await app.click('[data-do=addTag]'); await did(/^1 series tagged/);
+    assert.deepEqual((await entry('PickMore00')).tags, ['Science Fiction']);
+    await app.click('[data-do=removeTag]'); await did(/^1 series no longer tagged/);
+    assert.deepEqual((await entry('PickMore00')).tags, []);
+    // a folder named meanwhile (a sync) can be chosen
+    await sw.evaluate(() => self.shiori.store.withLock(async () => { const lib = await self.shiori.store.loadLibrary(); lib.labels = { ...lib.labels, folder: { ...lib.labels.folder, 77: { name: 'Named later', ts: Date.now() } } }; await self.shiori.store.saveLibrary(lib); }));
+    await app.waitForFunction(() => [...document.querySelectorAll('#pickBar [name=folder] option')].some((o) => o.textContent === 'Named later'));
+    // its last series leaves this folder: the button is off, the focus stays in the bar
+    await app.selectOption('#pickBar [name=folder]', '1');
+    await app.focus('[data-do=move]'); await app.keyboard.press('Enter'); await did(/^1 series moved to/);
+    assert.equal(await app.evaluate(() => document.activeElement.id), 'pickAll');
+    await app.click('#folderTabs button[data-folder=""]');
+    await app.click(tile('PickMore00')); await app.click('[data-do=delete]');
+    assert.match(await app.textContent('#confirm .c-body'), /^It waits 30 days/);
+    await app.click('#confirm button[value=cancel]');
+    // narrow, as rows: the last one can scroll clear of the bar, and the keyboard never goes to one behind it
+    await app.click('#viewList');
+    await app.setViewportSize({ width: 400, height: 800 });
+    const behind = () => app.evaluate(() => { const t = document.activeElement.closest('.tile') ?? document.querySelector('#grid .tile:last-child'); return Math.round(t.getBoundingClientRect().bottom - document.querySelector('#pickBar').getBoundingClientRect().top); });
+    await app.focus('#pickDone');
+    for (let i = 0; i < 20; i++) { await app.keyboard.press('Tab'); assert.ok(await behind() <= 0, `row ${i} is ${await behind()} px behind the bar`); }
+    await app.evaluate(() => { document.activeElement.blur(); scrollTo(0, document.body.scrollHeight); });
+    assert.ok(await behind() <= 0, 'the last row');
+    await app.click('#pickDone'); await app.click('#viewGrid');
+    await app.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  await t.test('long names and narrow windows: nothing is wider than the page; a refused number goes back; 0 is no chapter to go back to', async () => {
+    const long = 'Verylongname'.repeat(17), wide = () => app.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await library([{ id: 'LongName01', name: long }, { id: 'LongName02', name: long, slug: '/manga/other' }, { id: 'StartOver1', siteId: 'arena', slug: 'start-over', progress: { chap: 0, ts: 5 }, latest: { chap: 41, ts: 5 } }]);
+    await app.click(tile('StartOver1'));
+    assert.deepEqual(await app.$$eval('#edit .ed-links a', (l) => l.map((a) => a.textContent)), ['Open series']);
+    await app.keyboard.press('Escape');
+    await app.setViewportSize({ width: 400, height: 800 });
+    for (const tab of ['duplicates', 'sites', 'prefs']) { await app.click('#openSettings'); await app.click(`#menu [data-tab=${tab}]`); await app.waitForTimeout(100); assert.ok(await wide() <= 0, `${tab}: ${await wide()} px too wide`); }
+    await app.fill('#prefs [name=unreadMin]', '5'); await app.keyboard.press('Tab');
+    await app.waitForFunction(() => document.querySelector('#prefsMsg').textContent === 'Saved.');
+    await app.fill('#prefs [name=unreadMin]', '0'); await app.keyboard.press('Tab');
+    assert.match(await app.textContent('#prefsMsg'), /^Not saved/);
+    assert.equal(await app.inputValue('#prefs [name=unreadMin]'), '5');
+    await sw.evaluate(() => self.shiori.store.setConfig({ unreadMin: 1 }));
+    await app.setViewportSize({ width: 1280, height: 720 });
     await app.click('#folderTabs button[data-folder=""]');
   });
 

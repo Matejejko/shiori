@@ -32,7 +32,8 @@ for self-hosted servers.
 - **Several series at once:** **Select** in the library, tick the series (or *Select all shown*), then move them
   to a folder, add or remove a tag, or delete them. A filter or search that hides a ticked series unticks it.
 - **Duplicates:** ☰ → Duplicates lists series with the same title, on two sites or on one. **Keep this one** takes
-  the furthest chapter of them and keeps its own folder, tags, score and dates; the others go to the Trash.
+  the furthest chapter of them and keeps its own folder, tags, score and dates; the others go to the Trash. Do it on
+  one computer: if two that are offline each keep a different one, both end up in the Trash (**Restore** one).
 - **Add series:** in the library, paste the address of a series or chapter page, on any manga site. Shiori
   reads the name from the page (type it if the page can't be read), starts at the chapter in the address
   (or the one you type, 0 = not started), and finds the cover. It goes in your release-check folder, as Pin

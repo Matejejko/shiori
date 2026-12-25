@@ -139,7 +139,8 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .grid.picking .art.tone { padding-left: 34px; }
 .grid.list.picking .spine::before { top: 50%; left: 50%; transform: translate(-50%, -50%); }
 .grid.list.picking .tile[aria-pressed="true"] { background: var(--ai-soft); }
-.pane:has(> .pickbar:not([hidden])) { padding-bottom: 120px; } /* the last row can scroll clear of it */
+.pane:has(> .pickbar:not([hidden])) { padding-bottom: calc(var(--pickbar, 120px) + 2 * var(--s4)); } /* the last row can scroll clear of it (grid.js) */
+html:has(.pickbar:not([hidden])) { scroll-padding-bottom: calc(var(--pickbar, 120px) + 2 * var(--s4)); } /* and so does the row the keyboard goes to */
 .pickbar {
   position: fixed; z-index: 3; left: 50%; bottom: var(--s4); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * var(--s4));
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); box-sizing: border-box;
@@ -273,6 +274,9 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .icon { width: var(--ctl-h); padding: 0; flex: none; }
 
 /* Duplicates: a card per title, a row per series of it */
+.dups h2, #moveAllTitle { overflow-wrap: anywhere; }
+#dupMsg { margin: 0; }
+#dupMsg:empty { display: none; }
 .dups { display: flex; flex-direction: column; gap: var(--s4); }
 .dup-row { display: flex; align-items: center; gap: var(--s4); padding: var(--s2) 0; border-top: 1px solid var(--line); }
 .dup-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
@@ -323,7 +327,7 @@ dialog#confirm {
 .gear.on, .gear.on:hover, .gear:popover-open, .gear[aria-expanded=true] { background: var(--ai); border-color: var(--ai); color: var(--ai-ink); }
 body.in-settings #folderTabs .tab { box-shadow: none; color: var(--ink-2); font-weight: 500; }
 body.in-settings #folderTabs .tab .count { background: var(--line); color: var(--ink); } /* small text: full ink for contrast */
-#settingsNav { display: flex; gap: var(--s1); margin: 0 0 var(--s4); border-bottom: 1px solid var(--line); }
+#settingsNav { display: flex; flex-wrap: wrap; gap: var(--s1); margin: 0 0 var(--s4); border-bottom: 1px solid var(--line); }
 body:not(.in-settings) #settingsNav { display: none; }
 #settingsNav .tab { min-height: 44px; }
 .top { flex-wrap: nowrap; gap: var(--s3); }

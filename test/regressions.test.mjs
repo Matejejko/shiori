@@ -381,6 +381,9 @@ test('moving a series to another site keeps what is yours, drops the dead site, 
   const e = la.entries.get(id);
   assert.deepEqual([e.siteId, e.slug, e.name, e.folder, e.tags, e.score, e.progress.chap, e.createTs, e.img], ['vortex', 'solo-max', 'Solo Max', 4, ['Manhwa', 'Donghua'], 9, 80, 1, 'local:3:00000000000000000000000000000000.webp']);
   assert.equal(e.progress.ts, 4, 'a move is no reading: "Last read" stays');
+  const csv = emptyLibrary(); // a CSV without the day: not known, so not today either
+  addEntry(csv, { siteId: 'old.example', slug: '/a', name: 'A', progress: { chap: 40, ts: 0 }, ts: 6, id: 'FromCsv001' });
+  assert.equal(csv.entries.get(moveEntry(csv, 'FromCsv001', { siteId: 'vortex', slug: 'a' })).progress.ts, 0);
   assert.equal(e.latest, undefined); assert.equal(e.next, undefined); assert.equal(e.progress.slug, undefined);
   assert.equal(la.entries.has('OldOldOld1'), false);
   assert.equal(la.order[0], id);
@@ -1496,4 +1499,26 @@ test('a cover with no length is read only up to the 15 MB limit, not downloaded 
   assert.ok(pulled <= 17, `stopped at the limit (${pulled} MB read)`);
   const small = await fetchImage('https://cdn.example/b.webp', { fetchImpl: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/webp' } }) });
   assert.deepEqual([small.size, small.type, [...new Uint8Array(await small.arrayBuffer())]], [3, 'image/webp', [1, 2, 3]]);
+});
+
+test('keep one of the same title: last read is the newest day you read one of them, not today; the chapter holds against a correction on either computer', async () => {
+  const { keepOne } = await import('../src/lib/library.js');
+  for (const correct of [false, true]) {
+    const dav = server(), a = new Store(new MemoryArea()), b = new Store(new MemoryArea()), lib = emptyLibrary();
+    addEntry(lib, { siteId: 'arena', slug: 'twice', name: 'Twice', progress: { chap: 40, ts: 900 }, ts: 900, id: 'KeepArena1' });
+    addEntry(lib, { siteId: 'vortex', slug: 'twice', name: 'Twice', progress: { chap: 20, ts: 500 }, ts: 500, id: 'KeepVortex' });
+    if (correct) setProgress(lib, 'KeepArena1', 5, { manual: true, now: 1000 }); else lib.entries.get('KeepArena1').progress = { chap: 5, ts: 300 };
+    await a.saveLibrary(lib);
+    await syncOnce({ store: a, dav: dav() }); await syncOnce({ store: b, dav: dav() });
+    const la = await a.loadLibrary(); keepOne(la, 'KeepArena1', ['KeepVortex']); await a.saveLibrary(la);
+    await syncOnce({ store: a, dav: dav() }); await syncOnce({ store: b, dav: dav() }); await syncOnce({ store: a, dav: dav() });
+    for (const s of [a, b]) assert.deepEqual((({ chap, ts }) => ({ chap, ts }))((await s.loadLibrary()).entries.get('KeepArena1').progress), { chap: 20, ts: correct ? 1000 : 500 });
+  }
+});
+
+test('one absurd tag or name from an imported file does not freeze Search or Duplicates', () => {
+  const t = performance.now();
+  tagSearch('drama')('a '.repeat(50_000));
+  sameTitles([{ id: 'a', name: '\u0327\u0301'.repeat(50_000) }, { id: 'b', name: 'x' }]);
+  assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
 });

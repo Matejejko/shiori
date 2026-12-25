@@ -78,6 +78,9 @@ test('chapter URLs: built from slug or number, null when the site needs an id we
   assert.equal(chapterUrl({ siteId: 'thunder', slug: '0086250808-x' }, { chap: 3 }), 'https://en-thunderscans.com/x-chapter-3/');
   assert.equal(chapterUrl({ siteId: 'rolia', slug: 'x' }, { chap: 3 }), null);
   assert.equal(chapterUrl({ siteId: 'www.webtoon.xyz', slug: '/read/x' }, { chap: 3, slug: '/read/x/chapter-3/' }), 'https://www.webtoon.xyz/read/x/chapter-3/');
+  // a site on http or on a port of its own; another host in its address changes nothing
+  assert.equal(chapterUrl({ siteId: 'old.example', slug: '/m/x', url: 'http://old.example:8080/m/x' }, { chap: 4, slug: '/m/x/ch-4' }), 'http://old.example:8080/m/x/ch-4');
+  assert.equal(chapterUrl({ siteId: 'old.example', slug: '/m/x', url: 'http://evil.example/m/x' }, { chap: 4, slug: '/m/x/ch-4' }), 'https://old.example/m/x/ch-4');
 });
 
 // ---- Acceptance: every entry of every export builds URLs that parse back -------------------

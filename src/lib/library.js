@@ -403,7 +403,7 @@ export function moveEntry(lib, id, { siteId, slug, url }, now = Date.now()) {
   out = withField(withField(withField(out, 'siteId', siteId), 'slug', slug), 'id', newIdv);
   if (url) out = withField(out, 'url', url);
   // the chapter and when you read it carry over; the old site's chapter slug does not
-  if (typeof e.progress?.chap === 'number') out = withField(out, 'progress', { chap: e.progress.chap, ts: e.progress.ts || now });
+  if (typeof e.progress?.chap === 'number') out = withField(out, 'progress', { chap: e.progress.chap, ts: e.progress.ts ?? now }); // (0: not known, a CSV without it)
   out = withField(out, 'ts', Math.max(now, (e.ts || 0) + 1));
   const at = lib.order.indexOf(id);
   lib.entries.set(newIdv, out);
@@ -442,7 +442,7 @@ export function findBySeries(lib, siteId, slug) {
 }
 
 /** A title for comparing: case, Latin accents, spaces and punctuation don't count; other scripts' marks do (バス is not ハス). */
-export const titleKey = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+export const titleKey = (s) => String(s ?? '').slice(0, 300).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]/gu, '');
 
 /** Series with the same title, two or more of them (one pinned on two sites, say). A novel and its comic are two series. */
 export function sameTitles(entries) {
@@ -462,7 +462,11 @@ export function keepOne(lib, id, others, now = Date.now()) {
   const group = sameTitles(lib.entries.values()).find((g) => g.some((e) => e.id === id)) || [];
   const rest = group.filter((e) => e.id !== id && others.includes(e.id)); // only what you saw, and only while it still is the same title
   if (!rest.length) throw new Error('These are no longer the same title in your library: look at the list again.');
-  setProgress(lib, id, Math.max(...rest.map((e) => (Number.isFinite(e.progress?.chap) ? e.progress.chap : -1))), { now });
+  const day = Math.max(...[lib.entries.get(id), ...rest].map((e) => e.progress?.ts || 0));
+  if (setProgress(lib, id, Math.max(...rest.map((e) => (Number.isFinite(e.progress?.chap) ? e.progress.chap : -1))), { now })) {
+    const e = lib.entries.get(id); // no reading today: last read the newest day of them (never before its own: a correction of it would win)
+    lib.entries.set(id, withField(e, 'progress', { ...e.progress, ts: day }));
+  }
   return trashEntries(lib, rest.map((e) => e.id), now);
 }
 

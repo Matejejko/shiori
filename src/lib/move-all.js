@@ -22,21 +22,24 @@ export function titleSlugs(entry) {
 }
 
 /**
- * Where a series' title stands in its address on the new site: which part of the path, and what is around it there
- * ("solo-leveling-manhwa": the others end in "-manhwa" too).
- * @returns {{part:number, before:string, after:string} | {id:true} | null} id: there is a number around it, which each series has
- *   its own of; null: the title is not in it
+ * Where a series' title stands in its address on the new site: which part of the path, what is around it there
+ * ("solo-leveling-manhwa": the others end in "-manhwa" too), and what stands between its words.
+ * @returns {{part:number, before:string, after:string, sep:string} | {id:true} | null} id: there is a number beside it or in a
+ *   part of its own, which each series has its own of; null: the title is not in it
  */
 export function titleIn(url, entry) {
-  const parts = new URL(url).pathname.split('/');
+  const u = new URL(url), parts = u.pathname.split('/');
   for (let i = parts.length - 1; i > 0; i--) {
     let s = parts[i];
     try { s = decodeURIComponent(s); } catch { /* keep raw */ }
+    const words = s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '-'); // solo_leveling.html
+    if (words.length !== s.length) continue; // (a letter whose small form is longer: the places below would be off)
     for (const t of titleSlugs(entry).sort((a, b) => b.length - a.length)) {
-      const k = `-${s.toLowerCase()}-`.indexOf(`-${t}-`); // whole words
+      const k = `-${words}-`.indexOf(`-${t}-`); // whole words
       if (k < 0) continue;
       const before = s.slice(0, k), after = s.slice(k + t.length);
-      return /\d/.test(before + after) ? { id: true } : { part: i, before, after };
+      if (/\d/.test(before + after) || parts.some((p, j) => j !== i && /^\d+$/.test(p))) return { id: true };
+      return { part: i, before, after, sep: s.slice(k, k + t.length).includes('_') ? '_' : '-' };
     }
   }
   return null;
@@ -46,7 +49,7 @@ export function titleIn(url, entry) {
 export function likeAddresses(url, where, entry) {
   return titleSlugs(entry).map((t) => {
     const u = new URL(url), parts = u.pathname.split('/');
-    parts[where.part] = encodeURIComponent(where.before + t + where.after);
+    parts[where.part] = encodeURIComponent((where.before + t.replaceAll('-', where.sep) + where.after).toWellFormed()); // (half an emoji, imported)
     u.pathname = parts.join('/');
     return u.href;
   });

@@ -406,7 +406,8 @@ Sites go down or change domain. In a series' window: *Edit details* → the **Si
 the only way to change a series' site or address (there is no address field to type into). The series gets a new id on the new site with
 your progress (as a chapter number — sites sometimes number differently, correct it with *Set* if needed),
 folder, tags, score, dates, name and cover; the old id is deleted, so the dead site's chapter list can't
-sync back. Reading done on the old site on a device that hadn't synced the move yet is not carried over.
+sync back. With automatic sync on, Shiori syncs first, so what your other computer read and synced comes along. Reading
+done on the old site on a device that hadn't synced before the move is not carried over.
 A chapter you read on the new site before (noted as read before pinning) is taken if it is the next one; one
 further on may have been a look, so it waits in a notice with **Save ch N**. As Add series, Move refuses a
 tracker's page, a page that doesn't exist and addresses on your home network. The day you last read it stays.
@@ -421,11 +422,13 @@ name; capitals, accents and punctuation don't matter.
 
 - **Nothing moves before you press Move.** The list shows what was found (ticked), and why the others stay: no
   page there, a page with another title, or already in your library on that site.
-- **It stops** when the first 8 others are not there, when the site sends a bot check or asks to slow down, and
-  when you press *Stop* or close the window. What was found until then can still be moved.
+- **It stops** when the first 8 others are not there, when the site sends a bot check or asks to slow down, when
+  3 series in a row get no proper answer (the site is down, HTTP 403 or 503, sent to another site), and when you press *Stop* or Escape. What was found until then can still be moved, or press *Cancel*.
 - **Not possible** where addresses hold an id: another series' id can't be guessed. That is so on Comix, Kagane,
-  MangaDex, MangaFire and Weeb Central, and on any site with a number next to the title. Also not on a site
-  whose pages Shiori can't read (a bot check). Move those one by one.
+  MangaDex, MangaFire and Weeb Central, and on any site with a number of the series in the address. Also not on a
+  site whose pages Shiori can't read (a bot check), or that shows a page for any title, also for one that doesn't
+  exist (Shiori asks for a made-up one first). Move those one by one.
+- **A novel and its comic** can have one title, and so one page there: neither is ticked, you choose.
 
 Each one moves as described above.
 

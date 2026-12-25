@@ -66,8 +66,9 @@ export function tagSearch(typed) {
   if (!q) return () => false;
   return (tag) => {
     if (!known.has(tag)) {
-      const words = String(tag).split(/[^\p{L}\p{N}\p{M}]+/u).map(tagKey);
-      known.set(tag, tagKey(tag) === same || words.some((_, i) => words.slice(i).join('').startsWith(q)));
+      const name = String(tag).slice(0, 40); // as long as a tag gets (normalizeTag): an imported one can be anything
+      const words = name.split(/[^\p{L}\p{N}\p{M}]+/u).map(tagKey);
+      known.set(tag, tagKey(name) === same || words.some((_, i) => words.slice(i).join('').startsWith(q)));
     }
     return known.get(tag);
   };

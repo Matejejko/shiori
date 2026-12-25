@@ -168,7 +168,7 @@ export function openEditor(id) {
         try { await send('remove', { id }); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; return; }
         dlg.close();
         await load();
-        $('q').focus();
+        $($('tab-library').hidden ? 'duplicates' : 'q').focus(); // (the two places it opens from)
       } } }),
         h('button', { type: 'button', class: 'ghost view-only', text: 'Check releases', on: { click: async () => {
         msg.textContent = 'Checking…';

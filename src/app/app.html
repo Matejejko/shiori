@@ -88,12 +88,13 @@
 
     <section id="tab-sites" class="pane" hidden>
       <p class="muted small">The sites you have series on, as this device sees them. When a built-in site stops working, Shiori looks for its new domain (its own domain list, its "we moved" page, Shiori's sites.json) and opens a few of your series there; if they show, you get a notice to switch. The domain you pick is synced.</p>
-      <div id="sites" class="sites"></div>
+      <div id="sites" class="sites" tabindex="-1"></div>
     </section>
 
     <section id="tab-duplicates" class="pane" hidden>
       <p class="muted small">Series with the same title: one pinned on two sites, or twice on one. Keep one, and it goes on to the furthest chapter you read of them; the others wait 30 days in the trash. Two different series can share a title, so look first. The same series under two different titles is not found.</p>
-      <div id="duplicates" class="dups"></div>
+      <p id="dupMsg" class="small" role="status"></p>
+      <div id="duplicates" class="dups" tabindex="-1"></div>
     </section>
 
     <section id="tab-trash" class="pane" hidden>

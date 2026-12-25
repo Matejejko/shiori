@@ -141,7 +141,7 @@ prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
 prefsForm().addEventListener('change', async (ev) => {
   const msg = $('prefsMsg'), x = ev.target;
   if (!state.st) return; // your settings are still loading: the form is drawn again with them (app.js load)
-  if (!x.checkValidity()) { msg.textContent = 'Not saved: choose a whole number from 1 to 999.'; msg.className = 'small err-text'; return; } // (the one number field)
+  if (!x.checkValidity()) { msg.textContent = 'Not saved: choose a whole number from 1 to 999.'; msg.className = 'small err-text'; x.value = state.st.cfg[x.name]; return; } // (the one number field)
   // only the one you picked: the rest of the form may be older (another library tab saved since) or not drawn yet
   const prefs = { [x.name]: x.type === 'checkbox' ? x.checked : x.type === 'number' ? x.valueAsNumber : x.value };
   if (x.name === 'boxMode') $('boxHoverRow').hidden = x.value !== 'compact';

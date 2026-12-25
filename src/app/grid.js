@@ -16,6 +16,7 @@ export function renderFilters() {
   $('fType').hidden = new Set(state.lib.entries.map((e) => e.type ?? 1)).size < 2;
   fillTagPicker($('fTag'), knownKeys('tag'), new Set(pickedTags($('fTag'))), 'Any tag');
   fillSelect($('fSite'), 'All sites', distinct(state.lib.entries.map((e) => e.siteId)).map((s) => [s, s]));
+  if (picked) fillBar();
 }
 
 const art = (e) => (e.img && state.covers[e.img] ? h('img', { class: 'art', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '', loading: 'lazy' } })
@@ -92,18 +93,21 @@ function pick(t) { setTile(t, !picked.has(t.dataset.id)); showPicked(); }
 function showPicked() {
   const n = picked.size, shown = tiles().length;
   $('pickCount').textContent = `${n} selected`;
-  $('pickAll').textContent = n && n === shown ? 'Select none' : `Select all ${shown} shown`;
+  $('pickAll').textContent = n && n === shown ? 'Select none' : `Select all shown (${shown})`;
   for (const b of bar.querySelectorAll('[data-do]')) b.disabled = !n;
+}
+// how much of the page the bar covers, at any width: the last row, and the row the keyboard is on, stay clear of it (app.css)
+new ResizeObserver(() => document.documentElement.style.setProperty('--pickbar', `${bar.offsetHeight}px`)).observe(bar);
+function fillBar() {
+  fillSelect(bar.elements.folder, 'Folder…', knownKeys('folder').map((v) => [v, labelFor('folder', v)]));
+  clear($('pickTags')).append(...knownKeys('tag', true).map((v) => h('option', { value: v })));
 }
 function selecting(on) {
   picked = on ? new Set() : null;
   bar.hidden = !on;
   $('pick').setAttribute('aria-pressed', String(on));
   $('pickMsg').textContent = '';
-  if (on) {
-    clear(bar.elements.folder).append(h('option', { value: '', text: 'Folder…' }), ...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v) })));
-    clear($('pickTags')).append(...knownKeys('tag', true).map((v) => h('option', { value: v })));
-  }
+  if (on) { bar.reset(); fillBar(); }
   renderGrid();
 }
 $('pick').addEventListener('click', () => selecting(!picked));
@@ -121,15 +125,16 @@ bar.addEventListener('click', async (ev) => {
   acting = true;
   try {
     if (what === 'delete') {
-      if (!(await confirmBox(`Delete ${series(ids.length)}?`, 'They wait 30 days in the trash (☰ → Trash), on all your synced computers.', 'Delete'))) return;
+      if (!(await confirmBox(`Delete ${series(ids.length)}?`, `${ids.length === 1 ? 'It waits' : 'They wait'} 30 days in the trash (☰ → Trash), on all your synced computers.`, 'Delete'))) return;
       const { removed } = await send('removeMany', { ids });
-      say(`${series(removed)} deleted. ☰ → Trash brings them back.`, 'ok-text');
+      say(`${series(removed)} deleted. ☰ → Trash brings ${removed === 1 ? 'it' : 'them'} back.`, 'ok-text');
     } else {
       const { changed } = await send('editMany', { ids, ...(what === 'move' ? { folder } : { [what]: tag }) });
       const did = what === 'move' ? `moved to ${labelFor('folder', folder)}` : what === 'addTag' ? `tagged “${tag}”` : `no longer tagged “${tag}”`;
-      say(changed ? `${series(changed)} ${did}.` : 'Nothing to change: they already are that way.', changed ? 'ok-text' : 'muted');
+      say(changed ? `${series(changed)} ${did}.` : 'Nothing to change.', changed ? 'ok-text' : 'muted');
     }
     await load();
+    if (!picked?.size) $('pickAll').focus(); // none left here: the button you pressed is off now
   } catch (e) { say(e.message, 'err-text'); } finally { acting = false; }
 });
 
