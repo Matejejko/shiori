@@ -2,22 +2,67 @@
 
 ## 0.8.1
 
-Fixes only, found in an audit of the whole app after 0.8.0. It syncs with 0.7 and 0.8: update your
-computers in any order.
+Fixes only, found in two audits of the whole app after 0.8.0. It syncs with 0.7 and 0.8: update your
+computers in any order, and soon: the first fix closes a hole that 0.8.0 has.
 
 **How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
 `chrome://extensions`.
 
 ### Security
 
+- **A manga page can no longer operate the reading box.** A script on a page could make the browser draw the
+  box where the page can reach it, read it and press its buttons without a click of yours: change the chapter
+  or folder of the series you have pinned on that site, and pin others. It could not change series on other
+  sites, and could not reach your password or the sync server.
+- **The box's size no longer gives away your next series.** A page could work out from it which series
+  *Next: …* names.
+- **Import and sync leave out a series of the site `__proto__`.** Only a tampered file could hold one. Checking
+  it could show other sites as *Not working* until the browser restarted Shiori's background.
 - **Export CSV: text from a manga site can't become a formula.** Shiori already guarded a name or tag that
   starts like one. But a spreadsheet that splits at semicolons (the default in many countries) starts a new
   cell in the middle of a name such as `Name;=1+1`, and computed it. The guard now goes there too, in names,
   tags and addresses, and importing the file takes it off again. If you open an older export of yours in a
   spreadsheet, export it again first.
 
-### Fixes
+### Fixes: reading and new chapters
 
+- **A page that did not load no longer counts as read.** Without a connection, or when the site answered with
+  an error, the chapter was saved after 5 seconds all the same. The browser's own error page now counts
+  nothing (Chrome only), and on a site's error page the box asks.
+- **Chapters that are still locked** (paid early access) are not offered as **Next**, and opening one asks
+  before it counts. It is new once it is free.
+- **A laptop that wakes up before its Wi-Fi** marked every series *check failed* and looked again 6 hours
+  later. Shiori now waits for the connection, and tries again after an hour when a site was down. A site that
+  did not answer is also no longer reported as moved to another address.
+- **A chapter whose title comes late counts** (Weeb Central, MangaDex, MangaFire: a slow page, or a bot check
+  first). Shiori looks again for a minute. A number inside the series' name (*Night Watch 2 - Chapter 14*) is
+  not taken for the chapter any more.
+- **Thunderscans, Arena Scans, King of Shojo:** chapters at unusual addresses (`/chapter-23/`,
+  `…-chapter-120-end`) were missing from the list, so Continue jumped over them.
+- **Pin on a reader page** (`/episode-5/viewer`, `/chapter-5/p/2/`, `/volume-2/chapter-12/`) of a site Shiori
+  doesn't know pinned that one chapter. It pins the series now. Pin also cut titles at a hyphen: *The Well-Read
+  Princess* became *The Well*.
+
+### Fixes: import and trash
+
+- **Importing a newer MangaPin file keeps what you did in Shiori.** A file can write a series' address another
+  way (with `www.`, a slash at the end, or the old name of a site). It was taken for another series: **Replace**
+  put your chapter and score back to the file's, and Merge added the series a second time.
+- **Delete and Restore keep a chapter you set back and a score or date you cleared,** also when you import an
+  older backup later.
+
+### Fixes: the library and the box
+
+- **The library keeps its place.** A sync, a release check or a chapter read in another tab redrew the page and
+  shifted it under the mouse. The keyboard focus stays too.
+- **An open series window follows** when you read on in another tab. While you edit, it stays as it is.
+- **Move no longer erases a half-typed score or date.** It saves your edits first, but did not check them.
+- **The box shows its question whole:** *Chapter 40 · you were on 38* was cut off before the number.
+- **Windows close only when you mean it:** not when you drag a text selection out of one or double-click a
+  tile. On a small or zoomed-in screen you can now scroll to their buttons.
+- An empty folder that is gone shows the whole library instead of nothing, folder tabs past the edge have a
+  scrollbar, an empty import file is refused in words, "Sync error" goes when you remove the server, and **Set**
+  pressed twice in the popup shows the series once.
 - **Series window: Save and Delete say so when the series is gone.** When a sync, another library tab or a
   Move took the series away while its window was open, a new chapter or **Delete** closed the window as if it
   had worked. The window now stays, with what you typed.

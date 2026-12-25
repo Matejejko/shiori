@@ -225,6 +225,8 @@ flicking the address through chapters counts nothing, but one that moves it on a
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
 A page that did not load counts nothing: on the browser's own error page Shiori does nothing (Chrome; Firefox
 can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip.
+Where only the page's title names the chapter (Weeb Central, MangaDex, MangaFire) and it isn't there yet, Shiori
+looks again every 5 seconds, for a minute.
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
 22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
 across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
