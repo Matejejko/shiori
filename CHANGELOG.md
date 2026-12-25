@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.1
+
+Fixes only, found in an audit of 0.7.0. It syncs with 0.7.0: update your computers in any order.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
+`chrome://extensions`.
+
+### Fixes
+
+- **The Next link stays right.** On a site that changes its chapter addresses (Thunderscans), the link to
+  the next chapter could stay a dead one. Release checks now replace an address the site's chapter list no
+  longer has. And after you set a series back across a missing number (65 → 63, no 64), the next release
+  check offers 65 again.
+- **Release checks run again after the computer's clock was wrong.** Series checked while the clock ran
+  ahead were skipped until that future time, also by **Check releases**. The update notice, site icons,
+  cover lookups and the backup reminder waited the same way.
+- **Accents in an address** (`/manga/café/`) on a site Shiori has no adapter for, with the chapters at
+  `/café-chapter-3/`: reading them now counts, and release checks find them. Series you already added need
+  nothing.
+- **Import:** a file you changed and pick again is read again (Shiori kept using the old text), and one that
+  can't be read says so. The cover upload also takes the same file again.
+- **Pin** refuses a tracker's page (MyAnimeList, AniList…), as Add series, Move and the CSV import do.
+- The series window no longer closes as if saved when you empty **Progress**: it asks for a number.
+- The popup says when release checks are off, instead of "every 6 h".
+- Weeb Central and MangaDex: past 5,000 remembered chapters, the oldest is forgotten, not the first in the
+  alphabet.
+
 ## 0.7.0
 
 > [!IMPORTANT]

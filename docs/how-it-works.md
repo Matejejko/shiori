@@ -479,3 +479,7 @@ every 6 h, 1.5 s apart per host. A site that answers with a bot challenge or "to
 or 3 times in a row doesn't answer, cuts its page off or fails with its own error (5xx), is not asked again
 in that run: the series that failed says why ("check failed"), and the site's other series wait for the
 next run. Shiori reads at most 10 MB of a page (a series page is far smaller).
+
+A check also keeps the stored next chapter right: on a site whose full chapter list Shiori reads, an address
+that is no longer in it is replaced (Thunderscans changes the number in its addresses). Where several groups
+uploaded that chapter, the upload already linked stays.
