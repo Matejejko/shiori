@@ -27,7 +27,9 @@
       <button type="button" data-tab="io">Import / Export</button>
       <button type="button" data-tab="prefs">Settings</button>
       <button type="button" data-tab="sites">Sites</button>
+      <button type="button" data-tab="duplicates">Duplicates</button>
       <button type="button" data-tab="trash">Trash</button>
+      <p id="version" class="muted small"></p>
     </div>
   </header>
 
@@ -38,11 +40,12 @@
       <button type="button" data-tab="io" class="tab">Import / Export</button>
       <button type="button" data-tab="prefs" class="tab">Settings</button>
       <button type="button" data-tab="sites" class="tab">Sites</button>
+      <button type="button" data-tab="duplicates" class="tab">Duplicates</button>
       <button type="button" data-tab="trash" class="tab">Trash</button>
     </nav>
     <section id="tab-library" class="pane">
       <div class="toolbar">
-        <input id="q" class="search" type="search" placeholder="Search name or site…" aria-label="Search">
+        <input id="q" class="search" type="search" placeholder="Search name, tag or site…" aria-label="Search" aria-keyshortcuts="/" title="Press / to search">
         <div class="filters">
           <select id="fType" aria-label="Type filter"></select>
           <details id="fTag" class="tagpick filter"><summary>Any tag</summary><div class="opts" role="group" aria-label="Tag filter"></div></details>
@@ -63,16 +66,36 @@
           <option value="read">Last read</option>
         </select>
         <span id="count" class="muted small"></span>
+        <button id="pick" type="button" class="ghost" aria-pressed="false" title="Pick several series, then move, tag or delete them together">Select</button>
         <button id="checkAll" type="button" class="ghost" title="Check releases for the release folder now">Check releases</button>
         <button id="addOpen" type="button" class="ghost">Add series</button>
         </div>
       </div>
+      <form id="pickBar" class="pickbar" aria-label="Selected series" hidden>
+        <strong id="pickCount"></strong>
+        <button id="pickAll" type="button" class="ghost"></button>
+        <span class="pair"><select name="folder" aria-label="Folder to move them to"></select>
+          <button type="button" class="ghost" data-do="move">Move</button></span>
+        <span class="pair"><input name="tag" type="text" list="pickTags" maxlength="40" placeholder="Tag" aria-label="Tag to add or remove">
+          <button type="button" class="ghost" data-do="addTag">Add tag</button>
+          <button type="button" class="ghost" data-do="removeTag">Remove tag</button></span>
+        <datalist id="pickTags"></datalist>
+        <button type="button" class="danger quiet" data-do="delete">Delete</button>
+        <button id="pickDone" type="button">Done</button>
+        <span id="pickMsg" class="small" role="status"></span>
+      </form>
       <div id="grid" class="grid"></div>
     </section>
 
     <section id="tab-sites" class="pane" hidden>
       <p class="muted small">The sites you have series on, as this device sees them. When a built-in site stops working, Shiori looks for its new domain (its own domain list, its "we moved" page, Shiori's sites.json) and opens a few of your series there; if they show, you get a notice to switch. The domain you pick is synced.</p>
-      <div id="sites" class="sites"></div>
+      <div id="sites" class="sites" tabindex="-1"></div>
+    </section>
+
+    <section id="tab-duplicates" class="pane" hidden>
+      <p class="muted small">Series with the same title: one pinned on two sites, or twice on one. Keep one, and it goes on to the furthest chapter you read of them; the others wait 30 days in the trash. Two different series can share a title, so look first. The same series under two different titles is not found.</p>
+      <p id="dupMsg" class="small" role="status"></p>
+      <div id="duplicates" class="dups" tabindex="-1"></div>
     </section>
 
     <section id="tab-trash" class="pane" hidden>
@@ -169,6 +192,11 @@
           </fieldset>
         </div>
         <div class="card stack">
+          <h2>New chapters</h2>
+          <label class="check">Tell me about a series once <input name="unreadMin" type="number" min="1" max="999" step="1" required aria-describedby="unreadMinHelp"> or more chapters are waiting</label>
+          <p class="muted small" id="unreadMinHelp">For reading in batches. The number on the toolbar icon, the popup's Unread list and the box's next series leave out series with fewer. The library still shows them all. Kept on this device only.</p>
+        </div>
+        <div class="card stack">
           <h2>Reading indicator</h2>
           <p class="muted small">The box on manga pages: where you are, the next chapter, Pin and Edit. These settings are kept on this device only, so your phone and PC can differ.</p>
           <label class="check"><input name="pageIndicator" type="checkbox"> Show it on manga pages</label>
@@ -209,6 +237,17 @@
         <button value="cancel" class="ghost" autofocus>Cancel</button>
         <button value="ok" class="danger c-ok">Delete</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="moveAll" aria-labelledby="moveAllTitle">
+    <form id="moveAllForm" class="add-box">
+      <h2 id="moveAllTitle"></h2>
+      <p class="muted small" id="moveAllHelp">Find any one of these series on the new site, and paste the address of its page there. Shiori builds the others' addresses the same way and opens each page to check its title, one every 1.5 seconds or so. You see the list before anything moves. It can't work on sites whose addresses hold an id: Comix, Kagane, MangaDex, MangaFire, Weeb Central.</p>
+      <label>Address of one of them on the new site <input name="url" type="url" required placeholder="https://new-site.com/manga/its-title/"></label>
+      <p id="moveAllNow" class="small muted" hidden></p>
+      <p id="moveAllMsg" class="small" role="status"></p>
+      <div id="moveAllList" class="move-list"></div>
+      <div class="c-actions"><button type="button" class="ghost">Cancel</button><button type="submit">Find the others</button></div>
     </form>
   </dialog>
   <dialog id="addSeries" aria-labelledby="addTitle">

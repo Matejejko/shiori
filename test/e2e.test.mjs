@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { exportFixtures, davEnv, loadPlaywright, backupContent, mangapinContent } from './helpers.mjs';
+import { exportFixtures, davEnv, loadPlaywright, launchShiori, backupContent, mangapinContent } from './helpers.mjs';
 import { WebDav } from '../src/lib/webdav.js';
 import { fromDoc, syncOnce } from '../src/lib/sync.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
@@ -25,20 +25,7 @@ const SITE_FIXTURES = join(root, 'test/fixtures/sites');
 
 test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 600_000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'shiori-e2e-'));
-  const ctx = await pw.chromium.launchPersistentContext(profile, {
-    headless: true,
-    channel: 'chromium',
-    acceptDownloads: true,
-    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers);
-    // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
-    // resolves names itself, it does load the page)
-    // e2e-drop/e2e-big.example: a site on this machine that cuts its pages off or sends too much
-    // e2e-redirect.example: a site on this machine that sends Shiori on to the home network
-    // everything else: nowhere (no proxy either), but this machine and the WebDAV server of the sync tests. The
-    // extension checks series and finds covers by itself: run with a real export, it would ask the real sites
-    args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--no-proxy-server',
-      `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP e2e-redirect.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
-  });
+  const ctx = await launchShiori(pw, profile, env);
   const consoleErrors = [];
   const watch = (p, label) => {
     p.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${label}: ${m.text()}`); });
@@ -153,9 +140,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#fTag summary');
   });
 
-  await t.test('☰ menu opens the Stats page with the library totals', async () => {
+  await t.test('☰ menu shows the version in use, and opens the Stats page with the library totals', async () => {
     await app.click('#openSettings');
     await app.waitForSelector('#menu:popover-open');
+    const { version } = await app.evaluate(async () => (await fetch('/manifest.json')).json());
+    assert.equal(await app.textContent('#version', { timeout: 3000 }), `Shiori ${version}`);
+    assert.ok(await app.isVisible('#version'));
     await app.click('#menu button[data-tab=stats]');
     await app.waitForSelector('#stats .stat-tile');
     assert.equal(await app.evaluate(() => document.querySelector('#menu').matches(':popover-open')), false);
@@ -617,10 +607,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       for (let i = 0; i < 50 && b !== (n ? String(n) : ''); i++) { b = await sw.evaluate(() => chrome.action.getBadgeText({})); await new Promise((r) => setTimeout(r, 100)); }
       assert.equal(b, n ? String(n) : '');
     };
-    await save(false, 2);
-    await badgeIs(n2);
-    await save(true, 1);
-    await badgeIs(n1);
+    // the answers come late: what you pick while the form fills in stays, and "Saved." is about this save, not the one before
+    await sw.evaluate(() => { const H = self.shiori.handlers, { state, saveSettings } = H; self.shiori.quick = { state, saveSettings }; for (const [n, f] of Object.entries(self.shiori.quick)) H[n] = async (...a) => { await new Promise((r) => setTimeout(r, 150)); return f.apply(H, a); }; });
+    try {
+      await save(false, 2);
+      await badgeIs(n2);
+      await save(true, 1);
+      await badgeIs(n1);
+    } finally { await sw.evaluate(() => Object.assign(self.shiori.handlers, self.shiori.quick)); }
     await app.click('#folderTabs button[data-folder=""]');
     // the popup lists them before their covers come (at 2,000 unread, waiting for all the covers took seconds)
     await sw.evaluate(() => { self.shiori.realCovers = self.shiori.handlers.covers; self.shiori.handlers.covers = async (m) => { await new Promise((r) => setTimeout(r, 5000)); return self.shiori.realCovers(m); }; });

@@ -3,9 +3,9 @@
 
 import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
-import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
+import { normalizeTag, normalizeTags, tagKey, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, trashEntry, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
@@ -14,6 +14,7 @@ import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/pa
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
+import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
@@ -160,7 +161,7 @@ async function updateBadge(saved) {
     const lib = saved || await store.loadLibrary(); // a save hands its library: no second read of it
     const cfg = await store.getConfig();
     let n = 0;
-    for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e)) n++;
+    for (const e of lib.entries.values()) if (e.folder === cfg.releaseFolder && isUnread(e, cfg.unreadMin)) n++;
     await api.action.setBadgeText({ text: n ? String(n) : '' });
     await api.action.setBadgeBackgroundColor({ color: accentOf(cfg) || DEFAULT_ACCENT.light });
   } catch { /* badge is cosmetic */ }
@@ -341,7 +342,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
       // (a check from before the newest chapter was raised by your own read does not confirm it)
       if (saved && num(info.latest) && info.here >= info.latest && !info.go && relchk[e.id] >= (e.latest?.ts || 0) && !relerr[e.id]) {
         info.caughtUp = true;
-        if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id);
+        if (got.cfg.boxNextUp) info.nextUp = nextUp(got.lib, got.cfg.releaseFolder, e.id, got.cfg.unreadMin);
       }
     }
     await api.scripting.executeScript({ target: { tabId }, func: renderPageIndicator, args: [info] });
@@ -1096,7 +1097,7 @@ const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').tr
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
 function startAt(lib, url, siteId, slug, chap) {
   const here = seriesOf(url);
-  const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.generic ? undefined : here.chapSlug } : null;
+  const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.chapSlug } : null;
   let read = [page, seenFor(lib.seen, siteId, slug)].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
   if (chap === null) read = null;
   else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap < 1e6 && chap !== read?.chap) read = { chap };
@@ -1164,6 +1165,41 @@ async function addByUrl({ url, name: typed, folder, chap, again = false }) {
   return addSeries({ siteId, slug, url: slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0], name, cover: null, read, folder });
 }
 
+/**
+ * Before a series' id goes for good (Move, Keep this one): what your other computers did is taken in first, or a chapter
+ * read there, or the copy kept there, would go with it. A server that is slow or away doesn't hold it up.
+ */
+const syncFirst = () => Promise.race([runSync('before').catch(() => {}), sleep(5000)]);
+
+/**
+ * Where an address on a series' new site leads (Move, Move all), by the rules of pinning: a known site's series or chapter
+ * page, else the path on that host. A page that doesn't exist is no new home; one that can't be read says why (err).
+ */
+async function newHome(url) {
+  let u;
+  try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series on the new site.'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http(s)://');
+  if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
+  if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: paste the series' address on the site you read it on.`);
+  const s = seriesOf(u.href);
+  if (!s || s.slug === '/') throw new Error('That page is not a series or chapter page.');
+  let html = '', err = null;
+  const got = {};
+  try { html = await fetchText({ url: u.href }, getAdapter(s.siteId) ? s.siteId : null, got); } catch (e) {
+    if (e.kind === 'missing') throw Object.assign(new Error(`That page doesn't exist (${e.message}): check the address.`), { kind: e.kind });
+    err = e.kind === 'busy' ? Object.assign(new Error(`${u.host} asks Shiori to slow down (HTTP 429)`), { kind: e.kind }) : e; // (its own words are for release checks)
+  }
+  return { ...homeAt(u.href, s, html), chapter: typeof s.chap === 'number', html, err, sentTo: got.url };
+}
+/** The series of the page `html` at `href`: on a site Shiori doesn't know, where the page links its chapters says it. */
+function homeAt(href, s, html) {
+  const slug = !getAdapter(s.siteId) && typeof s.chap !== 'number' ? chapterSeries(s, html, href) : s.slug;
+  return { siteId: s.siteId, slug, url: slug === s.slug ? keepUrl(s.siteId, slug, matchUrl(href), href) : href.split('#')[0] };
+}
+/** The names a page gives itself (heading, link preview, title), cleaned as Pin does. */
+const pageNames = (html, url) => { const t = htmlTitles(html), host = new URL(url).hostname; return [t.h1, t.ogTitle, t.title].map((x) => cleanName(x, host)).filter(Boolean); };
+const namedAs = (names, name) => { const k = titleKey(name); return !!k && names.some((n) => { const x = titleKey(n); return x === k || x.replace(/(manga|manhwa|manhua)$/, '') === k; }); }; // ("Berserk Manga")
+
 // ---------------------------------------------------------------------------------------
 // messages from popup / app page
 
@@ -1227,23 +1263,7 @@ const handlers = {
     });
   },
   async move({ id, url }) {
-    let u;
-    try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series on the new site.'); }
-    if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http(s)://');
-    if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
-    if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: paste the series' address on the site you read it on.`);
-    // same rules as pinning: a known site's series or chapter page, else the path on that host
-    const s = seriesOf(u.href);
-    if (!s || s.slug === '/') throw new Error('That page is not a series or chapter page.');
-    const { siteId } = s;
-    let { slug } = s;
-    // as Add series: a page that doesn't exist is no new home (a site that is down or checks for bots: moved all the same);
-    // on a site Shiori doesn't know, where the page links its chapters says the series
-    let html = '';
-    try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { if (e.kind === 'missing') throw new Error(`That page doesn't exist (${e.message}): check the address.`); }
-    if (!getAdapter(siteId) && typeof s.chap !== 'number') slug = chapterSeries(s, html, u.href);
-    const match = matchUrl(u.href);
-    const pageUrl = slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0];
+    const [{ siteId, slug, url: pageUrl }] = await Promise.all([newHome(url), syncFirst()]); // a site that is down or checks for bots: moved all the same
     let left = null;
     const newId = await store.withLock(async () => {
       const lib = await store.loadLibrary();
@@ -1256,6 +1276,78 @@ const handlers = {
     if (canCheck({ siteId, slug, url: pageUrl }) && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [newId], force: true }).catch(() => {});
     return { id: newId, siteId };
   },
+  // Move all (lib/move-all.js): one of a site's series is at `url` on the new one. The page then asks for the others one by
+  // one (moveAllFind), so closing it stops the search, and moves the ones you leave ticked (moveMany)
+  async moveAllStart({ siteId, url }) {
+    const oneByOne = 'so Shiori can\'t work out the others from it. Move them one by one: open a series → Edit details → Move to another site.';
+    const there = matchUrl(String(url).trim())?.siteId;
+    if (there !== siteId && ID_SITES.has(there)) throw new Error(`On ${siteName(there)}, every series has its own id in its address, ${oneByOne}`);
+    const hasId = `That address has a number or an id in it, and every series there has its own, ${oneByOne}`;
+    if (/[?&](?!p(age)?=)[^=&#]+=\d+(?=[&#]|$)/i.test(url)) throw new Error(hasId); // ?title_no=95
+    const from = siteName(siteId), bare = (s) => s.replace(/^www\./, ''), home = await keepingAlive(() => newHome(String(url).trim().replace(/[?#].*$/, '')));
+    if (bare(home.siteId) === bare(siteId)) throw new Error(`That is on ${from} itself: paste an address on the new site.`);
+    if (home.chapter) throw new Error('That is a chapter: paste the address of the series\' own page.');
+    if (home.err) throw new Error(`Shiori has to read the pages there, to check the titles, and can't: ${home.err.message}`);
+    const mine = [...(await store.loadLibrary()).entries.values()].filter((e) => e.siteId === siteId), names = pageNames(home.html, home.url);
+    const e = mine.find((x) => namedAs(names, x.name));
+    if (!e) throw new Error(`That page is ${names.length ? `“${names[0]}”` : 'without a title'}: you have no series of that title on ${from}. Paste the address of another one.`);
+    // where the site sent it on to (https, www., its full address there): the address your visits will have
+    const at = home.sentTo.replace(/[?#].*$/, ''), to = seriesOf(at)?.siteId ?? home.siteId, where = titleIn(at, e);
+    if (!where) throw new Error(`That address doesn't have the title in it, ${oneByOne}`);
+    if (where.id) throw new Error(hasId);
+    // a site that answers any address with a page of that title: nothing it says about the others counts
+    const [none] = likeAddresses(at, where, { siteId: '', slug: '', name: 'Qzxv Jwkp Vfbq' });
+    const fake = await keepingAlive(() => newHome(none)).catch(() => null);
+    if (fake && namedAs(pageNames(fake.html, none), 'Qzxv Jwkp Vfbq')) throw new Error(`${siteName(to)} shows a page for any title, also for one that doesn't exist, ${oneByOne}`);
+    return { siteId: to, name: siteName(to), like: { url: at, where }, series: [e, ...mine.filter((x) => x !== e)].map((x) => ({ id: x.id, name: x.name })) };
+  },
+  /** One of them: { to } its new home, or { why } it has none; miss: it was looked for there; bad: the site didn't answer as it should; stop: no use asking on. */
+  async moveAllFind({ id, siteId, like }) {
+    const lib = await store.loadLibrary(), e = lib.entries.get(id);
+    if (!e) return { why: 'no longer in your library' };
+    const have = { why: `you already have it on ${siteName(siteId)}` };
+    if ([...lib.entries.values()].some((x) => x.siteId === siteId && titleKey(x.name) === titleKey(e.name))) return have;
+    let why = 'no page for it there', bad = false;
+    const before = (u) => new URL(u).pathname.split('/').slice(0, like.where.part).join('/');
+    for (const url of likeAddresses(like.url, like.where, e)) {
+      let home;
+      try { home = await keepingAlive(() => newHome(url)); if (home.err) throw home.err; } catch (err) {
+        if (err.kind === 'blocked' || err.kind === 'busy') return { why: err.message, stop: true };
+        bad = ['down', 'moved', 'error'].includes(err.kind);
+        if (err.kind !== 'missing') why = err.message;
+        continue;
+      }
+      bad = false;
+      // sent to a search, or to an address of another kind: that is not how the others stand there
+      if (new URL(home.sentTo).search || before(home.sentTo) !== before(url)) { why = `the site sends Shiori to another kind of page (${home.sentTo.slice(0, 120)})`; continue; }
+      const names = pageNames(home.html, url);
+      if (!namedAs(names, e.name)) { why = names.length ? `the page there is “${names[0].slice(0, 80)}”` : 'the page there has no title'; continue; }
+      // sent on to its current address there: that one is the series
+      const s = home.sentTo === url ? null : seriesOf(home.sentTo);
+      if (s?.siteId === home.siteId && s.slug !== '/') home = homeAt(home.sentTo, s, home.html);
+      if (findBySeries(lib, home.siteId, home.slug)) return have;
+      return { to: { siteId: home.siteId, slug: home.slug, url: home.url } };
+    }
+    return { why, miss: true, bad };
+  },
+  /** notes: [id before, what to look at], for those not moved, and those whose question has no room among the notices. */
+  async moveMany({ items }) {
+    await syncFirst();
+    const ids = [], left = [], notes = [];
+    await store.withLock(async () => {
+      const lib = await store.loadLibrary();
+      for (const { id, to } of items) {
+        if (!lib.entries.has(id)) { notes.push([id, 'no longer in your library']); continue; } // deleted meanwhile
+        try { ids.push(moveEntry(lib, id, to)); } catch (e) { notes.push([id, `not moved: ${e.message}`]); continue; }
+        const l = takeSeen(lib, ids.at(-1)); // (see move)
+        if (l?.url) { if (left.push(l) > 20) notes.push([id, `moved. You read ch ${l.chap} there before: set it in its window if that is where you are`]); } // (newest20)
+      }
+      if (ids.length) await store.saveLibrary(lib);
+    });
+    for (const l of left.slice(0, 20)) await noteSkip(l, l.url, 'move');
+    if (ids.length && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids, force: true }).catch(() => {});
+    return { moved: ids.length, notes };
+  },
   async savePrefs({ prefs }) {
     // only these, only valid values (they reach every manga page's indicator)
     const p = prefs || {}, out = {};
@@ -1266,8 +1358,9 @@ const handlers = {
     if (['right', 'left'].includes(p.boxSide)) out.boxSide = p.boxSide;
     if (['auto', 'light', 'dark'].includes(p.theme)) out.theme = p.theme;
     if (ACCENTS.some(([, hex]) => hex === p.accent)) out.accent = p.accent;
+    if (Number.isInteger(p.unreadMin) && p.unreadMin >= 1 && p.unreadMin <= 999) out.unreadMin = p.unreadMin;
     const cfg = await store.setConfig(out);
-    updateBadge(); // the toolbar badge takes the accent too
+    updateBadge(); // the toolbar badge takes the accent too, and counts from unreadMin
     refreshBoxes(); // and the reading box on open manga pages
     return { cfg };
   },
@@ -1286,6 +1379,50 @@ const handlers = {
       if (ok) await store.saveLibrary(lib);
       return { ok };
     });
+  },
+  // many series at once (the library's Select): one save, so all of them or none
+  async editMany({ ids, folder, addTag, removeTag }) {
+    const off = removeTag === undefined ? [] : [removeTag, normalizeTag(removeTag) || removeTag].map(tagKey); // as typed, and by its usual name ("sci-fi")
+    const into = folder === undefined ? null : Number(folder), tag = addTag === undefined ? null : normalizeTag(addTag);
+    if (into !== null && !(Number.isInteger(into) && into > 0)) throw new Error('Choose a folder.');
+    if (addTag !== undefined && !tag) throw new Error('That is not a tag name: it needs a letter.');
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary(), now = Date.now();
+      let changed = 0;
+      for (const id of new Set(ids)) {
+        const e = lib.entries.get(id), patch = {};
+        if (!e) continue; // deleted meanwhile
+        const tags = Array.isArray(e.tags) ? e.tags : [], has = (t) => tags.some((x) => tagKey(x) === tagKey(t));
+        if (into !== null && into !== e.folder) patch.folder = into;
+        if (tag && !has(tag)) patch.tags = [...tags, tag];
+        if (tags.some((x) => off.includes(tagKey(x)))) patch.tags = tags.filter((x) => !off.includes(tagKey(x)));
+        if (!Object.keys(patch).length) continue;
+        editEntry(lib, id, folderDates(e, patch, now), now); // (a Finished date from before stays)
+        changed++;
+      }
+      if (changed) await store.saveLibrary(lib);
+      return { changed };
+    });
+  },
+  async removeMany({ ids }) {
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary(), removed = trashEntries(lib, ids);
+      if (removed) await store.saveLibrary(lib);
+      return { removed };
+    });
+  },
+  // Duplicates: this one stays, the others go to the trash
+  async keepOne({ id, others }) {
+    await syncFirst(); // kept on your other computer already: with another one kept here, both would be in the trash
+    const moved = await store.withLock(async () => {
+      const lib = await store.loadLibrary(), was = lib.entries.get(id)?.progress?.chap;
+      keepOne(lib, id, others);
+      await store.saveLibrary(lib);
+      return lib.entries.get(id).progress?.chap !== was && canCheck(lib.entries.get(id));
+    });
+    // its next chapter is another one now
+    if (moved && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [id], force: true }).catch(() => {});
+    return {};
   },
   async trash() {
     const lib = await store.loadLibrary();
@@ -1317,6 +1454,7 @@ const handlers = {
   async library() {
     const lib = await store.loadLibrary();
     const { relerr = {} } = await api.storage.local.get('relerr');
+    const chapLink = (e, ch) => { try { return typeof ch?.chap === 'number' ? chapterUrl(e, ch) : null; } catch { return null; } }; // no link for it
     return {
       entries: lib.order.map((id) => lib.entries.get(id)),
       labels: lib.labels,
@@ -1327,7 +1465,7 @@ const handlers = {
         const e = lib.entries.get(id);
         // as the reading box: a next found before you set progress back would skip chapters (and reading it undo that)
         const next = e.next && (!e.progress || (e.next.chap > e.progress.chap && freshNext(e))) ? e.next : null;
-        return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: next ? chapterUrl(e, next) : null }];
+        return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: chapLink(e, next), last: e.progress?.chap === 0 && !e.progress.slug ? null : chapLink(e, e.progress) }]; // (0 typed in: to start over)
       })),
     };
   },
@@ -1615,7 +1753,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed.');
         const cfg = await store.getConfig();
         const e = locate(lib, sender.tab.url).entry;
-        const next = e && cfg.boxNextUp ? nextUp(lib, cfg.releaseFolder, e.id) : null;
+        const next = e && cfg.boxNextUp ? nextUp(lib, cfg.releaseFolder, e.id, cfg.unreadMin) : null;
         if (!next) throw new Error('Nothing new to read next.');
         await api.tabs.update(tabId, { url: next.url });
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));

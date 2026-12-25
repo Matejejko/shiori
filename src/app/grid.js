@@ -1,9 +1,9 @@
 // Library tab: filters and the grid of series.
 import { h, clear, send, fmtChap, coverUrl, ago } from '../ui/dom.js';
-import { tagKey } from '../lib/labels.js';
+import { tagKey, tagSearch } from '../lib/labels.js';
 import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
-import { $, announce, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
+import { $, announce, confirmBox, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
 
 function fillSelect(sel, all, items) {
   const cur = sel.value;
@@ -16,6 +16,7 @@ export function renderFilters() {
   $('fType').hidden = new Set(state.lib.entries.map((e) => e.type ?? 1)).size < 2;
   fillTagPicker($('fTag'), knownKeys('tag'), new Set(pickedTags($('fTag'))), 'Any tag');
   fillSelect($('fSite'), 'All sites', distinct(state.lib.entries.map((e) => e.siteId)).map((s) => [s, s]));
+  if (picked) fillBar();
 }
 
 const art = (e) => (e.img && state.covers[e.img] ? h('img', { class: 'art', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '', loading: 'lazy' } })
@@ -30,10 +31,10 @@ export function fillCovers() {
 }
 
 export function renderGrid() {
-  const q = $('q').value.trim().toLowerCase();
+  const q = $('q').value.trim().toLowerCase(), inTag = tagSearch(q);
   const f = { folder: state.folder, type: $('fType').value, tags: pickedTags($('fTag')), site: $('fSite').value, unread: $('fUnread').checked };
   let list = state.lib.entries.filter((e) => {
-    if (q && !(`${e.name} ${e.siteId} ${e.slug}`.toLowerCase().includes(q))) return false;
+    if (q && !(`${e.name} ${e.siteId} ${e.slug}`.toLowerCase().includes(q) || (Array.isArray(e.tags) && e.tags.some(inTag)))) return false;
     if (f.folder && String(e.folder) !== f.folder) return false;
     if (f.type && String(e.type ?? 1) !== f.type) return false;
     if (f.tags.length && !f.tags.every((t) => Array.isArray(e.tags) && e.tags.some((x) => tagKey(x) === tagKey(t)))) return false; // all ticked tags, any spelling
@@ -51,16 +52,19 @@ export function renderGrid() {
     read: (a, b) => (b.progress?.ts || 0) - (a.progress?.ts || 0),
   }[sort];
   list = [...list].sort(by);
+  // selecting: one that a filter, a search or a sync took off the screen is no longer picked
+  if (picked) picked = new Set(list.filter((e) => picked.has(e.id)).map((e) => e.id));
   $('count').textContent = `${list.length} / ${state.lib.entries.length}`;
   // re-rendering removes the focused tile: remember it, so the page keeps its place and focus
   const focusId = document.activeElement?.closest?.('#grid .tile')?.dataset.id;
   if (focusId) document.activeElement.blur();
   const grid = clear($('grid'));
   grid.classList.toggle('list', view === 'list');
+  grid.classList.toggle('picking', !!picked);
   for (const e of list) {
     const n = unreadBy(e);
     const err = state.lib.relerr?.[e.id];
-    grid.append(h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: () => openEditor(e.id) }, attrs: { title: e.name } },
+    grid.append(h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: (ev) => (picked ? pick(ev.currentTarget) : openEditor(e.id)) }, attrs: { title: e.name, 'aria-pressed': picked && String(picked.has(e.id)) } },
       h('span', { class: 'spine' },
         art(e),
         n > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(n)}` }) : null),
@@ -76,8 +80,63 @@ export function renderGrid() {
       )));
   }
   if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
+  if (picked) showPicked();
   if (!list.length) grid.append(state.lib.entries.length ? h('p', { class: 'muted empty', text: 'No series match the filters.' }) : welcome());
 }
+
+// Select: a click on a series ticks it instead of opening it, and the bar acts on all ticked ones
+let picked = null; // the ticked ids; null: not selecting
+const bar = $('pickBar'), tiles = () => [...$('grid').querySelectorAll('.tile')];
+const series = (n) => (n === 1 ? '1 series' : `${n} series`);
+function setTile(t, on) { t.setAttribute('aria-pressed', String(on)); if (on) picked.add(t.dataset.id); else picked.delete(t.dataset.id); }
+function pick(t) { setTile(t, !picked.has(t.dataset.id)); showPicked(); }
+function showPicked() {
+  const n = picked.size, shown = tiles().length;
+  $('pickCount').textContent = `${n} selected`;
+  $('pickAll').textContent = n && n === shown ? 'Select none' : `Select all shown (${shown})`;
+  for (const b of bar.querySelectorAll('[data-do]')) b.disabled = !n;
+}
+// how much of the page the bar covers, at any width: the last row, and the row the keyboard is on, stay clear of it (app.css)
+new ResizeObserver(() => document.documentElement.style.setProperty('--pickbar', `${bar.offsetHeight}px`)).observe(bar);
+function fillBar() {
+  fillSelect(bar.elements.folder, 'Folder…', knownKeys('folder').map((v) => [v, labelFor('folder', v)]));
+  clear($('pickTags')).append(...knownKeys('tag', true).map((v) => h('option', { value: v })));
+}
+function selecting(on) {
+  picked = on ? new Set() : null;
+  bar.hidden = !on;
+  $('pick').setAttribute('aria-pressed', String(on));
+  $('pickMsg').textContent = '';
+  if (on) { bar.reset(); fillBar(); }
+  renderGrid();
+}
+$('pick').addEventListener('click', () => selecting(!picked));
+$('pickDone').addEventListener('click', () => { selecting(false); $('pick').focus(); });
+$('pickAll').addEventListener('click', () => { const all = tiles(), on = picked.size < all.length; for (const t of all) setTile(t, on); showPicked(); });
+bar.addEventListener('submit', (ev) => ev.preventDefault()); // Enter in the tag box: Add or Remove is yours to press
+let acting = false;
+bar.addEventListener('click', async (ev) => {
+  const what = ev.target.closest('[data-do]')?.dataset.do;
+  if (!what || acting) return;
+  const ids = [...picked], folder = Number(bar.elements.folder.value), tag = bar.elements.tag.value.trim(); // as they are at this click
+  const say = (text, cls = '') => { $('pickMsg').textContent = text; $('pickMsg').className = `small ${cls}`; };
+  if (/Tag$/.test(what) && !tag) { say('Type or choose a tag first.', 'err-text'); bar.elements.tag.focus(); return; }
+  if (what === 'move' && !folder) { say('Choose a folder first.', 'err-text'); bar.elements.folder.focus(); return; } // none is preset: a slip would move them all there
+  acting = true;
+  try {
+    if (what === 'delete') {
+      if (!(await confirmBox(`Delete ${series(ids.length)}?`, `${ids.length === 1 ? 'It waits' : 'They wait'} 30 days in the trash (☰ → Trash), on all your synced computers.`, 'Delete'))) return;
+      const { removed } = await send('removeMany', { ids });
+      say(`${series(removed)} deleted. ☰ → Trash brings ${removed === 1 ? 'it' : 'them'} back.`, 'ok-text');
+    } else {
+      const { changed } = await send('editMany', { ids, ...(what === 'move' ? { folder } : { [what]: tag }) });
+      const did = what === 'move' ? `moved to ${labelFor('folder', folder)}` : what === 'addTag' ? `tagged “${tag}”` : `no longer tagged “${tag}”`;
+      say(changed ? `${series(changed)} ${did}.` : 'Nothing to change.', changed ? 'ok-text' : 'muted');
+    }
+    await load();
+    if (!picked?.size) $('pickAll').focus(); // none left here: the button you pressed is off now
+  } catch (e) { say(e.message, 'err-text'); } finally { acting = false; }
+});
 
 // the first thing a new library shows: how Shiori is used (static text, no entry data)
 function welcome() {
@@ -146,6 +205,13 @@ for (const id of ['fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventLi
 // a big library takes a good part of a second to draw: search once typing pauses, not on every letter
 let typing = null;
 $('q').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(renderGrid, 150); });
+// "/" goes to the search box, on the library only and never while you type or have a window or a list open
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || $('tab-library').hidden) return;
+  if (ev.target.closest?.('input:not([type=checkbox]), textarea, select') || document.querySelector('dialog[open], :popover-open, details.tagpick[open]')) return;
+  ev.preventDefault(); // not typed into the box, and not Firefox's own quick find
+  $('q').focus(); $('q').select();
+});
 $('checkAll').addEventListener('click', async () => {
   if ($('checkAll').getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
   $('checkAll').setAttribute('aria-disabled', 'true'); $('checkAll').textContent = 'Checking…';

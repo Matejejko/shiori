@@ -41,7 +41,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .viewswitch button:last-child { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; margin-left: -1px; }
 .viewswitch button[aria-pressed="true"] { background: var(--ai-soft); font-weight: 600; }
 #count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-2); padding: 0 var(--s1); white-space: nowrap; }
-@media (max-width: 1360px) { /* one row needs about that much: search, filters, view, sort, Check releases, Add series */
+@media (max-width: 1440px) { /* one row needs about that much: search, filters, view, sort, Select, Check releases, Add series */
   .toolbar { grid-template-columns: 1fr auto; }
   .toolbar .search { grid-column: 1 / -1; }
 }
@@ -128,6 +128,30 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
   .grid.list .tile .unread { justify-self: end; }
   .grid.list .tile progress { display: none; }
 }
+
+/* Select: ticked series, and the bar that acts on them (it floats: a long library scrolls under it) */
+.grid.picking .spine::before {
+  content: ""; position: absolute; z-index: 1; top: 6px; left: 6px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--ink-2); background: var(--sheet); color: var(--ai-ink); font: 700 13px/18px system-ui, sans-serif; text-align: center;
+}
+.grid.picking .tile[aria-pressed="true"] .spine::before { content: "✓"; background: var(--ai); border-color: var(--ai); }
+.grid.picking .tile[aria-pressed="true"] .spine { box-shadow: 0 0 0 3px var(--ai); }
+.grid.picking .art.tone { padding-left: 34px; }
+.grid.list.picking .spine::before { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.grid.list.picking .tile[aria-pressed="true"] { background: var(--ai-soft); }
+.pane:has(> .pickbar:not([hidden])) { padding-bottom: calc(var(--pickbar, 120px) + 2 * var(--s4)); } /* the last row can scroll clear of it (grid.js) */
+html:has(.pickbar:not([hidden])) { scroll-padding-bottom: calc(var(--pickbar, 120px) + 2 * var(--s4)); } /* and so does the row the keyboard goes to */
+.pickbar {
+  position: fixed; z-index: 3; left: 50%; bottom: var(--s4); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * var(--s4));
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); box-sizing: border-box;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r-float); box-shadow: var(--shadow-float);
+}
+.pickbar .pair { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.pickbar input { width: 11em; }
+#pickCount { font-variant-numeric: tabular-nums; }
+#pickMsg { width: 0; min-width: 100%; } /* a line of its own, that doesn't widen the bar */
+#pick[aria-pressed="true"] { background: var(--ai-soft); font-weight: 600; }
+#pickMsg:empty { display: none; }
 
 /* states */
 #grid:empty::before { content: "Loading library…"; grid-column: 1 / -1; padding: var(--s6) 0; text-align: center; color: var(--ink-2); }
@@ -222,6 +246,7 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .card > p { margin: 0; line-height: 1.5; }
 .card h2 { font-size: 18px; }
 #settings { max-width: none; }
+#prefs input[name="unreadMin"] { width: 5em; }
 #hostAccess { border-left: 3px solid var(--warn); }
 
 /* key/value lists: dry run + sync status */
@@ -248,14 +273,36 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .labels .add { align-self: flex-start; }
 .icon { width: var(--ctl-h); padding: 0; flex: none; }
 
+/* Duplicates: a card per title, a row per series of it */
+.dups h2, #moveAllTitle { overflow-wrap: anywhere; }
+#dupMsg { margin: 0; }
+#dupMsg:empty { display: none; }
+.dups { display: flex; flex-direction: column; gap: var(--s4); }
+.dup-row { display: flex; align-items: center; gap: var(--s4); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.dup-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+
 /* confirmation (delete / replace) */
-dialog#addSeries { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
-@media (prefers-reduced-motion: no-preference) { dialog#addSeries[open] { animation: rise .14s ease-out; } }
+dialog:is(#addSeries, #moveAll) { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
+@media (prefers-reduced-motion: no-preference) { dialog:is(#addSeries, #moveAll)[open] { animation: rise .14s ease-out; } }
 .add-box { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s5) 0; }
 .add-box label { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink-2); }
 .add-box input, .add-box select { color: var(--ink); font-size: 14px; }
 .add-box .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: end; }
 .add-box #addErr { margin: 0; }
+/* Move all: the ones found, ticked, then the ones that stay; the list scrolls, the buttons stay in view */
+dialog#moveAll { width: min(680px, 92vw); max-height: 92vh; }
+dialog#moveAll[open] { display: flex; }
+#moveAllForm { flex: 1; min-width: 0; min-height: 0; }
+#moveAllForm > p { margin: 0; line-height: 1.5; }
+#moveAllMsg:empty { display: none; }
+.move-list { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.move-list ul { list-style: none; margin: 0; padding: 0; }
+.move-list li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.move-list h3 { margin: 0; font-size: 14px; }
+.move-list label { flex-direction: row; align-items: flex-start; gap: var(--s2); font-size: 14px; color: var(--ink); cursor: pointer; } /* the tick beside its series */
+.move-list label input { flex: none; margin-top: 2px; }
+.move-list .grow { display: block; min-width: 0; }
+.move-list .small { display: block; }
 dialog#confirm {
   width: min(420px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float);
   background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); overflow: hidden;
@@ -280,7 +327,7 @@ dialog#confirm {
 .gear.on, .gear.on:hover, .gear:popover-open, .gear[aria-expanded=true] { background: var(--ai); border-color: var(--ai); color: var(--ai-ink); }
 body.in-settings #folderTabs .tab { box-shadow: none; color: var(--ink-2); font-weight: 500; }
 body.in-settings #folderTabs .tab .count { background: var(--line); color: var(--ink); } /* small text: full ink for contrast */
-#settingsNav { display: flex; gap: var(--s1); margin: 0 0 var(--s4); border-bottom: 1px solid var(--line); }
+#settingsNav { display: flex; flex-wrap: wrap; gap: var(--s1); margin: 0 0 var(--s4); border-bottom: 1px solid var(--line); }
 body:not(.in-settings) #settingsNav { display: none; }
 #settingsNav .tab { min-height: 44px; }
 .top { flex-wrap: nowrap; gap: var(--s3); }
@@ -299,6 +346,7 @@ body:not(.in-settings) #settingsNav { display: none; }
   border-radius: var(--r-ctl); min-height: 38px; padding: 0 var(--s3);
 }
 #menu button:hover, #menu button:focus-visible { background: var(--ai-soft); filter: none; }
+#version { margin: var(--s1) 0 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: no-preference) { #menu:popover-open { animation: rise .12s ease-out; } }
 
 /* ---- Stats ------------------------------------------------------------------------- */

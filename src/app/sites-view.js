@@ -1,6 +1,7 @@
 // Settings → Sites: every site you have series on, whether it works (this device's view), and for a
 // built-in site the domain it is used on, with Switch when it moved (see lib/sitehealth.js).
 import { h, clear, send, ago, api, coverUrl } from '../ui/dom.js';
+import { openMoveAll } from './move-all.js';
 import { $ } from './shared.js';
 
 const KIND = {
@@ -64,6 +65,7 @@ export async function renderSites() {
       msg.textContent = 'Checking… (a few seconds per series and domain)'; msg.className = 'small muted';
       await send('checkSite', { siteId: s.siteId });
     }) } }) : null;
+    const all = s.series > 1 ? h('button', { type: 'button', class: 'ghost', text: 'Move all…', dataset: { key: `move\n${s.siteId}` }, attrs: { 'aria-label': `Move all series from ${s.name}` }, on: { click: () => openMoveAll(s) } }) : null;
     let pick = null;
     if (s.builtIn && s.hosts.length > 1) {
       const sel = h('select', { attrs: { 'aria-label': `Domain ${s.name} is used on` }, dataset: { key: `domain\n${s.siteId}` } }, s.hosts.map((x) => h('option', { value: x, text: x, selected: x === s.host })));
@@ -86,7 +88,7 @@ export async function renderSites() {
       st.text ? h('p', { class: 'small', text: st.text }) : null,
       h('p', { class: 'small muted', text: `Last check that worked: ${ago(s.ok)}. Box last showed there: ${ago(s.visit)}.` }),
       s.fail && s.state !== 'ok' ? h('p', { class: 'small muted', text: s.fail.error }) : null,
-      h('div', { class: 'row tight site-foot' }, check, pick),
+      h('div', { class: 'row tight site-foot' }, check, all, pick),
       msg);
   }));
   if (focused) [...box.querySelectorAll('[data-key]')].find((x) => x.dataset.key === focused && !x.hidden)?.focus();

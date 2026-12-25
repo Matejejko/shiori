@@ -7,10 +7,11 @@ import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpe
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
-import { locate, seriesOf } from '../src/lib/tracker.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, keepOne } from '../src/lib/library.js';
+import { locate, seriesOf, trackVisit, pageInfo, nextUp } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
+import { tagSearch } from '../src/lib/labels.js';
 import { fakeDav } from './fakedav.mjs';
 
 const fixture = exportFixtures()[0].text;
@@ -125,6 +126,46 @@ test('editor: a cleared Score, Type or date is saved (a message drops a key whos
   assert.deepEqual(sent, { type: null, score: null, startTs: null, endTs: null }); // the edit handler deletes a null field
 });
 
+test('the same title twice: found in any spelling, not across kinds or scripts; keeping one takes the furthest chapter and trashes only what you saw', () => {
+  const lib = emptyLibrary(), mk = (id, name, chap, extra = {}) => addEntry(lib, { siteId: 'arena', slug: id.toLowerCase(), name, folder: 1, tags: ['T' + id], cLang: 'en', ts: 1, createTs: 1, id, ...(chap === null ? {} : { progress: { chap, ts: 1 } }), ...extra });
+  mk('KeepOne001', 'Café: Solo-Leveling', 5, { score: 7, folder: 2 });
+  mk('KeepOne002', 'cafe solo leveling', 12.5, { siteId: 'vortex' });
+  mk('KeepOne003', 'CAFÉ SOLO LEVELING!', null, { siteId: 'asura', type: 1 }); // type 1 is a comic, as no type is
+  mk('KeepOne004', 'Cafe Solo Leveling', 90, { type: 2 }); // the novel
+  mk('KeepOne005', 'バス', 1); mk('KeepOne006', 'ハス', 1); mk('KeepOne007', '!!', 1); mk('KeepOne008', '…', 1);
+  assert.deepEqual(sameTitles(lib.entries.values()).map((g) => g.map((e) => e.id)), [['KeepOne001', 'KeepOne002', 'KeepOne003']]);
+  assert.throws(() => keepOne(lib, 'KeepOne001', ['KeepOne004', 'KeepOne005']), /no longer the same title/); // renamed or deleted since the list was drawn
+  assert.equal(lib.entries.size, 8);
+  assert.equal(keepOne(lib, 'KeepOne001', ['KeepOne002', 'KeepOne004']), 1);
+  const e = lib.entries.get('KeepOne001');
+  assert.deepEqual([e.progress.chap, e.progress.slug, e.score, e.folder, e.tags], [12.5, undefined, 7, 2, ['TKeepOne001']]);
+  assert.deepEqual([Object.keys(lib.trash), lib.entries.has('KeepOne003'), lib.entries.has('KeepOne004')], [['KeepOne002'], true, true]);
+  keepOne(lib, 'KeepOne001', ['KeepOne003']); // not started: nothing to take over, and no step back
+  assert.equal(lib.entries.get('KeepOne001').progress.chap, 12.5);
+});
+
+test('unread from a number of chapters on: 1 counts any part of one, more counts whole chapters, decimals and all', () => {
+  const e = (read, latest) => ({ progress: { chap: read }, latest: { chap: latest } });
+  assert.deepEqual([isUnread(e(10, 10.5)), isUnread(e(10, 10)), isUnread(e(11, 10)), isUnread({ latest: { chap: 3 } })], [true, false, false, false]);
+  assert.deepEqual([isUnread(e(5, 9), 5), isUnread(e(5, 10), 5), isUnread(e(10, 10.5), 2)], [false, true, false]);
+  assert.equal(isUnread(e(1.6, 4.6), 3), true); // 4.6 - 1.6 = 2.9999999999999996
+  const lib = emptyLibrary(), mk = (id, read, latest, ts) => addEntry(lib, { siteId: 'arena', slug: id.toLowerCase(), name: id, folder: 1, tags: [], cLang: 'en', ts: 1, createTs: 1, id, progress: { chap: read, ts: 1 }, latest: { chap: latest, ts } });
+  mk('FewWaiting', 5, 7, 900); mk('ManyWaitin', 5, 30, 100);
+  assert.deepEqual([nextUp(lib, 1, null).name, nextUp(lib, 1, null, 10).name, nextUp(lib, 1, 'ManyWaitin', 10)], ['FewWaiting', 'ManyWaitin', null]);
+});
+
+test('search in tags: a tag, or a word in it, starts with what you typed, in any spelling', () => {
+  const finds = (typed, tag) => tagSearch(typed)(tag);
+  for (const q of ['slice', 'Life', 'slice of l', 'of life', 'sliceof']) assert.equal(finds(q, 'Slice of Life'), true, q);
+  for (const q of ['lice', 'ife', 'slice life', '', ' ', '-']) assert.equal(finds(q, 'Slice of Life'), false, q);
+  assert.equal(finds('art', 'Martial Arts'), true); // "Arts"
+  assert.equal(finds('art', 'Party'), false);
+  for (const q of ['sci-fi', 'scifi', 'fiction']) assert.equal(finds(q, 'Science Fiction'), true, q);
+  assert.equal(finds('ecole', 'Vie d’École'), true); // accents, and one written with a combining mark
+  assert.equal(finds('é', 'E\u0301cole'), true);
+  assert.equal(finds('마법', '마법 소녀'), true);
+});
+
 test('generic sites: a longer series path is not swallowed by a shorter pinned one', () => {
   const lib = emptyLibrary();
   addEntry(lib, { siteId: 'www.webtoon.xyz', slug: '/read/solo-leveling', name: 'SL', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'SoloLevel1' });
@@ -133,6 +174,17 @@ test('generic sites: a longer series path is not swallowed by a shorter pinned o
   assert.equal(locate(lib, 'https://mangasite.example/manga/tower-of-god/chapter-600').entry, null);
   assert.equal(locate(lib, 'https://www.webtoon.xyz/read/solo-leveling/chapter-60/').match.chap, 60);
   assert.equal(locate(lib, 'https://www.webtoon.xyz/read/solo-leveling-chapter-61/').match.chap, 61);
+});
+
+test('a site without built-in support: the chapter you read keeps its address, for "Back to ch N"', () => {
+  const lib = emptyLibrary(), site = 'https://e2e-any.example';
+  addEntry(lib, { siteId: 'e2e-any.example', slug: '/manga/café', name: 'C', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'GenericBk1' });
+  assert.equal(pageInfo(lib, `${site}/manga/caf%C3%A9`).lastUrl, null); // not started
+  trackVisit(lib, `${site}/manga/caf%C3%A9/chapter-1/?from=list#p2`, 100);
+  assert.deepEqual(lib.entries.get('GenericBk1').progress, { chap: 1, slug: '/manga/caf%C3%A9/chapter-1/', ts: 100 });
+  assert.equal(pageInfo(lib, `${site}/manga/caf%C3%A9`).lastUrl, `${site}/manga/caf%C3%A9/chapter-1/`);
+  setProgress(lib, 'GenericBk1', 9, { manual: true, now: 200 }); // typed by hand: no address known, none made up
+  assert.equal(pageInfo(lib, `${site}/manga/caf%C3%A9`).lastUrl, null);
 });
 
 test('thunderscans: a dash-less chapter path resolves against the pinned series', () => {
@@ -328,6 +380,10 @@ test('moving a series to another site keeps what is yours, drops the dead site, 
   await a.saveLibrary(la);
   const e = la.entries.get(id);
   assert.deepEqual([e.siteId, e.slug, e.name, e.folder, e.tags, e.score, e.progress.chap, e.createTs, e.img], ['vortex', 'solo-max', 'Solo Max', 4, ['Manhwa', 'Donghua'], 9, 80, 1, 'local:3:00000000000000000000000000000000.webp']);
+  assert.equal(e.progress.ts, 4, 'a move is no reading: "Last read" stays');
+  const csv = emptyLibrary(); // a CSV without the day: not known, so not today either
+  addEntry(csv, { siteId: 'old.example', slug: '/a', name: 'A', progress: { chap: 40, ts: 0 }, ts: 6, id: 'FromCsv001' });
+  assert.equal(csv.entries.get(moveEntry(csv, 'FromCsv001', { siteId: 'vortex', slug: 'a' })).progress.ts, 0);
   assert.equal(e.latest, undefined); assert.equal(e.next, undefined); assert.equal(e.progress.slug, undefined);
   assert.equal(la.entries.has('OldOldOld1'), false);
   assert.equal(la.order[0], id);
@@ -454,7 +510,7 @@ test('any manga site: series and chapter pages are recognised from the page; boo
   assert.equal(genericCandidate('https://m.example/about', 'Some Scans'), true);
   assert.equal(genericCandidate('https://m.example/x/chapter-3'), true);
   // "chapter/N" addresses; a bare chapter id ("/chapter/3355938") is no series
-  assert.deepEqual(seriesOf('https://m.example/comics/abc/chapter/26'), { siteId: 'm.example', slug: '/comics/abc', chap: 26, generic: true });
+  assert.deepEqual(seriesOf('https://m.example/comics/abc/chapter/26'), { siteId: 'm.example', slug: '/comics/abc', chap: 26, chapSlug: '/comics/abc/chapter/26', generic: true });
   assert.equal(seriesOf('https://m.example/chapter/3355938').slug, '/');
   const lib = emptyLibrary();
   assert.equal(pageInfo(lib, pages['nyx-chapter'].url), null); // not without asking the page
@@ -1443,4 +1499,26 @@ test('a cover with no length is read only up to the 15 MB limit, not downloaded 
   assert.ok(pulled <= 17, `stopped at the limit (${pulled} MB read)`);
   const small = await fetchImage('https://cdn.example/b.webp', { fetchImpl: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/webp' } }) });
   assert.deepEqual([small.size, small.type, [...new Uint8Array(await small.arrayBuffer())]], [3, 'image/webp', [1, 2, 3]]);
+});
+
+test('keep one of the same title: last read is the newest day you read one of them, not today; the chapter holds against a correction on either computer', async () => {
+  const { keepOne } = await import('../src/lib/library.js');
+  for (const correct of [false, true]) {
+    const dav = server(), a = new Store(new MemoryArea()), b = new Store(new MemoryArea()), lib = emptyLibrary();
+    addEntry(lib, { siteId: 'arena', slug: 'twice', name: 'Twice', progress: { chap: 40, ts: 900 }, ts: 900, id: 'KeepArena1' });
+    addEntry(lib, { siteId: 'vortex', slug: 'twice', name: 'Twice', progress: { chap: 20, ts: 500 }, ts: 500, id: 'KeepVortex' });
+    if (correct) setProgress(lib, 'KeepArena1', 5, { manual: true, now: 1000 }); else lib.entries.get('KeepArena1').progress = { chap: 5, ts: 300 };
+    await a.saveLibrary(lib);
+    await syncOnce({ store: a, dav: dav() }); await syncOnce({ store: b, dav: dav() });
+    const la = await a.loadLibrary(); keepOne(la, 'KeepArena1', ['KeepVortex']); await a.saveLibrary(la);
+    await syncOnce({ store: a, dav: dav() }); await syncOnce({ store: b, dav: dav() }); await syncOnce({ store: a, dav: dav() });
+    for (const s of [a, b]) assert.deepEqual((({ chap, ts }) => ({ chap, ts }))((await s.loadLibrary()).entries.get('KeepArena1').progress), { chap: 20, ts: correct ? 1000 : 500 });
+  }
+});
+
+test('one absurd tag or name from an imported file does not freeze Search or Duplicates', () => {
+  const t = performance.now();
+  tagSearch('drama')('a '.repeat(50_000));
+  sameTitles([{ id: 'a', name: '\u0327\u0301'.repeat(50_000) }, { id: 'b', name: 'x' }]);
+  assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
 });

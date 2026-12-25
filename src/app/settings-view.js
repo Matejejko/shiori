@@ -12,10 +12,10 @@ import { $, knownKeys, labelFor, state } from './shared.js';
 export function renderReleaseFolder() {
   if (state.lib && state.st) clear($('settings').releaseFolder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === state.st.cfg.releaseFolder })));
 }
-export async function renderSettings() {
-  const st = await send('state');
-  state.st = st;
-  const form = $('settings');
+let edited = false; // you changed a field since the form was filled in: a late answer must not put it back
+$('settings').addEventListener('input', () => { edited = true; });
+function fillSettings() {
+  const st = state.st, form = $('settings');
   form.davUrl.value = st.cfg.davUrl || '';
   form.user.value = st.cfg.user || '';
   form.token.value = '';
@@ -23,6 +23,14 @@ export async function renderSettings() {
   form.autoSync.checked = !!st.cfg.autoSync;
   form.releaseChecks.checked = !!st.cfg.releaseChecks;
   renderReleaseFolder();
+}
+export async function renderSettings() {
+  const known = !!state.st;
+  edited = false;
+  if (known) fillSettings(); // at once, with what the page knows
+  const st = await send('state');
+  state.st = st;
+  if (!known || !edited) fillSettings();
   try {
     const all = await api.permissions.contains({ origins: ['<all_urls>'] });
     $('hostAccess').hidden = all;
@@ -76,11 +84,13 @@ $('settings').addEventListener('submit', async (ev) => {
   // no server is fine (release checks and their folder are here too); a server needs a username
   const bad = !cfg.davUrl ? '' : !safeHttpUrl(cfg.davUrl) ? 'URL must be http(s)' : !cfg.user ? 'Enter your username on this server' : '';
   if (bad) { msg.textContent = bad; msg.className = 'small err-text'; return; }
+  msg.textContent = 'Saving…'; msg.className = 'small';
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
   try { ({ cfg: saved } = await send('saveSettings', { cfg, token: token || undefined })); }
   catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; return; }
   msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
+  if (state.st) state.st.cfg = saved;
   renderSettings();
 });
 $('test').addEventListener('click', async () => {
@@ -108,6 +118,7 @@ export function renderPrefs() {
   $('prefsMsg').textContent = 'Changes apply and save as you pick them.'; $('prefsMsg').className = 'small muted';
   const f = prefsForm(), cfg = state.st.cfg;
   f.pageIndicator.checked = cfg.pageIndicator !== false;
+  f.unreadMin.value = cfg.unreadMin;
   f.boxNextUp.checked = cfg.boxNextUp !== false;
   for (const r of f.querySelectorAll('input[name=boxMode]')) r.checked = r.value === (cfg.boxMode || 'compact');
   for (const r of f.querySelectorAll('input[name=boxSide]')) r.checked = r.value === (cfg.boxSide || 'right');
@@ -140,8 +151,9 @@ prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
 prefsForm().addEventListener('change', async (ev) => {
   const msg = $('prefsMsg'), x = ev.target;
   if (!state.st) return; // your settings are still loading: the form is drawn again with them (app.js load)
+  if (!x.checkValidity()) { msg.textContent = 'Not saved: choose a whole number from 1 to 999.'; msg.className = 'small err-text'; x.value = state.st.cfg[x.name]; return; } // (the one number field)
   // only the one you picked: the rest of the form may be older (another library tab saved since) or not drawn yet
-  const prefs = { [x.name]: x.type === 'checkbox' ? x.checked : x.value };
+  const prefs = { [x.name]: x.type === 'checkbox' ? x.checked : x.type === 'number' ? x.valueAsNumber : x.value };
   if (x.name === 'boxMode') $('boxHoverRow').hidden = x.value !== 'compact';
   // at once, saved just below; a load already on its way read the settings from before this pick (app.js load)
   const was = state.st.cfg;

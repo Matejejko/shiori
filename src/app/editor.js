@@ -96,7 +96,8 @@ export function openEditor(id) {
     h('p', { class: 'small', text: 'Paste this series’ address on the new site (its series or a chapter page). Progress, folder, tags, score, dates and cover stay; the old site’s chapter list is dropped and the new one is checked.' }),
     h('div', { class: 'row tight' }, f.moveUrl, moveBtn,
       h('button', { type: 'button', class: 'ghost', text: 'Cancel', on: { click: () => { f.moveUrl.value = ''; movePanel.hidden = true; dlg.querySelector('.move-open').focus(); } } })));
-  const nextLink = safeHttpUrl(urls.next);
+  // no next chapter known (caught up, say): the last one you read. Neither: only Open series
+  const nextLink = safeHttpUrl(urls.next), readLink = nextLink || safeHttpUrl(urls.last);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();
     try {
@@ -126,8 +127,8 @@ export function openEditor(id) {
             : 'No chapters found yet. Check releases looks them up.' }),
           state.lib.relerr?.[e.id] ? h('span', { class: 'small err-text', text: `Last check failed ${ago(state.lib.relerr[e.id].at)}: ${state.lib.relerr[e.id].error}` }) : null),
         h('div', { class: 'row tight ed-links' },
-          nextLink ? h('a', { class: 'btn', href: nextLink, text: `Continue: ch ${fmtChap(e.next?.chap)}`, target: '_blank', rel: 'noopener noreferrer' }) : null,
-          seriesLink ? h('a', { class: nextLink ? 'btn ghost' : 'btn', href: seriesLink, text: 'Open series', target: '_blank', rel: 'noopener noreferrer' }) : null),
+          readLink ? h('a', { class: 'btn', href: readLink, text: nextLink ? `Continue: ch ${fmtChap(e.next?.chap)}` : `Back to ch ${fmtChap(e.progress?.chap)}`, target: '_blank', rel: 'noopener noreferrer' }) : null,
+          seriesLink ? h('a', { class: readLink ? 'btn ghost' : 'btn', href: seriesLink, text: 'Open series', target: '_blank', rel: 'noopener noreferrer' }) : null),
       )),
     h('div', { class: 'ed-view' },
       Array.isArray(e.tags) && e.tags.length ? h('div', { class: 'tags' }, e.tags.map((t) => h('span', { class: 'chip', text: labelFor('tag', t) }))) : h('p', { class: 'muted small', text: 'No tags yet.' }),
@@ -167,7 +168,7 @@ export function openEditor(id) {
         try { await send('remove', { id }); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; return; }
         dlg.close();
         await load();
-        $('q').focus();
+        $($('tab-library').hidden ? 'duplicates' : 'q').focus(); // (the two places it opens from)
       } } }),
         h('button', { type: 'button', class: 'ghost view-only', text: 'Check releases', on: { click: async () => {
         msg.textContent = 'Checking…';
