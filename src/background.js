@@ -11,7 +11,7 @@ import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
-import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
+import { applyChapters, fetchChapters, dueEntries, canCheck, CHECK_INTERVAL_MS } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
@@ -75,6 +75,7 @@ api.alarms.onAlarm.addListener((a) => {
   else if (a.name === 'releases') {
     remindBackup().catch((e) => console.warn('[shiori backup]', e));
     checkUpdate().catch((e) => console.warn('[shiori update]', e));
+    if (navigator.onLine === false) return; // woken up before its Wi-Fi: every series would "fail", the next tick is soon enough
     Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
   }
   else if (a.name === 'sync-debounce') runSync('debounce');
@@ -757,7 +758,8 @@ function releaseRun({ ids = null, force = false }) {
       if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
       // and again after: the check confirms the newest chapter it found ("caught up"). Per entry: a killed worker resumes next tick
-      await noteChecks((chk, errs) => { chk[e.id] = Date.now(); if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id]; });
+      // no answer: again in an hour, not six (it may well be this computer's connection)
+      await noteChecks((chk, errs) => { chk[e.id] = Date.now() - (r.kind === 'down' ? CHECK_INTERVAL_MS - 3600e3 : 0); if (r.error) errs[e.id] = { at: Date.now(), error: r.error }; else delete errs[e.id]; });
       if (!ids) broadcast({ type: 'releases', done: results.length, total: due.length }); // (the library page's Check all)
     }
     // how each site did (this device), and where a site that seems gone went
@@ -773,9 +775,12 @@ function releaseRun({ ids = null, force = false }) {
     // out): looked for elsewhere after 3 in a row, or when it failed the run before too
     await editNotices((list) => list.filter((n) => !(n.kind === 'moved' && sites.get(n.id)?.ok)));
     for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone && (st.stop || goneBefore.has(siteId))) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
-    // forget check times and errors of series that are gone
+    // forget check times and errors of series that are gone, and errors of those no run looks at any more
     const live = (await store.loadLibrary()).entries;
-    await noteChecks((chk, errs) => { for (const m of [chk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id]; });
+    await noteChecks((chk, errs) => {
+      for (const m of [chk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id];
+      if (!ids) for (const id of Object.keys(errs)) if (live.get(id).folder !== cfg.releaseFolder) delete errs[id];
+    });
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
   }).finally(() => { runsGoing--; });
@@ -888,12 +893,16 @@ async function lookAround(siteId, { manual = false } = {}) {
   if (!manual && h0.looked && Math.abs(Date.now() - h0.looked) < 12 * 3600e3) return null;
   await updateHealth((all) => { (all[siteId] ||= {}).looked = Date.now(); });
   const lib = await store.loadLibrary();
-  const found = await keepingAlive(async () => findDomains(siteId, { // (a few domains that hang take minutes)
+  let found = await keepingAlive(async () => findDomains(siteId, { // (a few domains that hang take minutes)
     entries: [...lib.entries.values()],
     pages: [...(a.domainPages || []), ...(h0.fail?.to ? [h0.fail.to] : [])],
     listed: [...(movedTo.has(siteId) ? [movedTo.get(siteId)] : []), ...(await listedHosts(siteId))],
     fetchText,
   }));
+  // it didn't answer before: does it now (this computer's connection was away, or only the site's chapter list is
+  // down)? Then it has not moved
+  if (!manual && h0.fail?.kind === 'down' && found.some((f) => f.checked)
+    && await fetchText({ url: `https://${a.host}/` }, siteId).then(() => true, (e) => !SITE_GONE.has(e.kind))) found = [];
   let notice = null;
   await updateHealth((all) => { const h = all[siteId] ||= {}; h.found = found; notice = moveNotice(siteId, h); });
   if (notice) await addNotices([notice]);

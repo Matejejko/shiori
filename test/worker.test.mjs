@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
+import { dueEntries } from '../src/lib/releases.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const on = {}; // 'tabs.onRemoved' -> its listeners
@@ -39,7 +40,7 @@ globalThis.chrome = {
   await local.set({ chapterIds: [[`weebcentral|${chapter}`, { slug: series, chap: 5 }]] });
 }
 await import('../src/background.js');
-const { store, trackTab } = globalThis.shiori;
+const { store, trackTab, runReleaseChecks, handlers } = globalThis.shiori;
 /** A click in the reading box of that tab. */
 const box = (tabId, msg) => new Promise((done) => on.message[0]({ url: tabs.get(tabId).url, ...msg }, { id: 'shiori', url: tabs.get(tabId).url, tab: tabs.get(tabId) }, done));
 const progress = async (id) => (await store.getEntry(id)).progress.chap;
@@ -68,7 +69,7 @@ test('several tabs loading at the same moment: the chapters and the skipped numb
 });
 
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
-  const { runReleaseChecks, handlers } = globalThis.shiori, real = globalThis.fetch;
+  const real = globalThis.fetch;
   const check = () => runReleaseChecks({ ids: ['ArenaSolo1'], force: true });
   const state = async () => (await handlers.sites()).find((s) => s.siteId === 'arena');
   try {
@@ -89,4 +90,51 @@ test('"Not working since" on the Sites page is the first check that failed, not 
     await check();
     assert.ok((await state()).since > first, 'a new failure starts anew');
   } finally { globalThis.fetch = real; }
+});
+
+/** The library, whole: [id, siteId, slug, chapter read, folder]. */
+const library = (list) => store.withLock(async () => {
+  const lib = await store.loadLibrary();
+  lib.entries.clear(); lib.order.length = 0;
+  for (const [id, siteId, slug, chap, folder = 1] of list) { lib.entries.set(id, { id, siteId, slug, name: slug.replaceAll('-', ' '), folder, tags: [], cLang: 'en', img: 'x', progress: { chap, ts: 5 }, ts: 5, createTs: 5 }); lib.order.push(id); }
+  await store.saveLibrary(lib);
+});
+const page200 = (url, body) => Object.defineProperty(new Response(body, { headers: { 'content-type': 'text/html' } }), 'url', { value: String(url) });
+
+test('release checks without a connection (a laptop just woken up) ask nothing, and hold nothing back for 6 hours', async () => {
+  const real = globalThis.fetch, online = (v) => Object.defineProperty(globalThis.navigator, 'onLine', { value: v, configurable: true });
+  const ids = ['ComixSer01', 'ComixSer02', 'ComixSer03'], asked = [];
+  let down = () => true; // which requests get no answer
+  globalThis.fetch = async (url) => {
+    url = String(url); asked.push(url);
+    if (down(url)) throw new TypeError('Failed to fetch');
+    const slug = /title\/([^/?]+)/.exec(url)?.[1] || 'home';
+    return page200(url, `<title>${slug.replaceAll('-', ' ')}</title><h1>${slug.replaceAll('-', ' ')}</h1>`);
+  };
+  try {
+    await library(ids.map((id, i) => [id, 'comix', `a${i}bc-series-${i}`, 1]));
+    await store.setConfig({ releaseChecks: true });
+    await local.set({ relchk: {}, siteHealth: {} });
+    online(false);
+    on.alarm[0]({ name: 'releases' });
+    await wait(300);
+    assert.deepEqual(asked.filter((u) => u.includes('comix')), [], 'the browser says there is no connection');
+    // there is one, but nothing answers yet; it works again by the time Shiori has looked at the site's other domains
+    online(true);
+    const before = asked.length;
+    down = (url) => url.includes('comix.ws') && asked.filter((u) => u.includes('comix.ws')).length <= 3;
+    await runReleaseChecks({});
+    assert.ok(asked.length > before + 3, 'other domains were looked at');
+    assert.deepEqual((await local.get('notices')).notices?.filter((n) => n.kind === 'moved') ?? [], [], 'the site answers again: it has not moved');
+    const { relchk } = await local.get('relchk'), lib = await store.loadLibrary();
+    const due = (min) => dueEntries(lib, { checked: relchk, now: Date.now() + min * 60e3 }).length;
+    assert.deepEqual([due(30), due(61)], [0, 3], 'asked again in an hour');
+  } finally { globalThis.fetch = real; online(undefined); await store.setConfig({ releaseChecks: false }); }
+});
+
+test('"check failed" goes once the series leaves the folder release checks look at', async () => {
+  await library([['ArenaSolo1', 'arena', 'solo-max', 5, 4]]); // Completed
+  await local.set({ relerr: { ArenaSolo1: { at: 5, error: 'HTTP 404' } } });
+  await runReleaseChecks({ force: true });
+  assert.deepEqual((await local.get('relerr')).relerr, {});
 });
