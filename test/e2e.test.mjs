@@ -742,6 +742,21 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(async () => { const { confirmBox } = await import('./shared.js'); const p = confirmBox('t', 'b', 'OK'); const l = document.querySelector('#confirm button[value=cancel]').textContent; document.querySelector('#confirm').close(); await p; return l; }), 'Cancel');
   });
 
+  await t.test('the series window: an emptied Progress is not saved as "nothing changed": it asks for a number, and nothing else is saved yet', async () => {
+    const before = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.folder === 1 && e.progress?.chap > 0));
+    await app.click(`#grid .tile[data-id="${before.id}"]`);
+    await app.waitForSelector('dialog#edit[open]');
+    await app.click('#edit .edit-toggle');
+    await app.fill('#edit label:has-text("Progress") input', '');
+    await app.fill('#edit label:has-text("Score") input', '3');
+    await app.click('#edit button[type=submit]');
+    await app.waitForFunction(() => /Enter a chapter number/.test(document.querySelector('#edit .ed-foot .small')?.textContent || ''), null, { timeout: 5000 });
+    assert.equal(await app.evaluate(() => document.querySelector('#edit').open), true);
+    assert.deepEqual(await sw.evaluate((i) => self.shiori.store.getEntry(i), before.id), before);
+    await app.keyboard.press('Escape'); await app.keyboard.press('Escape');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+  });
+
   await t.test('the series window: a tag another series spells otherwise shows ticked, and stays when you change the tags', async () => {
     // the page's first series is where the tag list takes a spelling from
     const [a, b] = await app.evaluate(async () => (await import('./shared.js')).state.lib.entries.slice(0, 2).map((e) => e.id));
