@@ -1,4 +1,4 @@
-// The reading box on a page that works against it, in headless Chromium. The site is made up (ctx.route).
+// Pages that work against the reading box, and pages that never load, in headless Chromium. The site is made up (ctx.route).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -8,15 +8,15 @@ import { loadPlaywright, launchShiori } from './helpers.mjs';
 
 const pw = await loadPlaywright();
 
-test('e2e: the reading box on a hostile page', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 120_000 }, async (t) => {
+test('e2e: hostile pages, and pages that do not load', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 120_000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'shiori-hostile-'));
   const ctx = await launchShiori(pw, profile);
   t.after(async () => { await ctx.close(); rmSync(profile, { recursive: true, force: true }); });
   ctx.setDefaultTimeout(12_000);
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent('serviceworker');
-  let extra = ''; // what the page adds to itself
-  await ctx.route('https://evil.example/**', (r) => r.fulfill({ contentType: 'text/html', body: `<title>Free manga</title><a href="/manga/x">X</a><a href="/manga/x/chapter-4">4</a>${extra}` }));
+  let extra = '', status = 200; // what the page adds to itself; how the site answers (0: it does not)
+  await ctx.route('https://evil.example/**', (r) => (status === 0 ? r.abort('connectionrefused') : r.fulfill({ status, contentType: 'text/html', body: `<title>Free manga</title><a href="/manga/x">X</a><a href="/manga/x/chapter-4">4</a>${extra}` })));
   /** The library: /manga/x of this site, caught up at chapter 5, and a series elsewhere with a chapter waiting. */
   const library = (other) => sw.evaluate(async (other) => {
     const { store } = self.shiori, now = Date.now();
@@ -70,5 +70,23 @@ test('e2e: the reading box on a hostile page', { skip: !pw && 'playwright not in
       return inBox((st) => { const r = st.root.querySelector('.box').getBoundingClientRect(); return [r.width, r.height]; });
     };
     for (const css of ['', 'letter-spacing: -5px; text-transform: uppercase']) assert.deepEqual(await size('Ox', css), await size('The Villainess Who Reads Everything Twice', css), css);
+  });
+
+  await t.test('a chapter whose page did not load is not read: no connection counts nothing, a 404 asks, loading it again counts', async () => {
+    const at = () => sw.evaluate(async () => (await self.shiori.store.getEntry('EvilSerie1')).progress.chap);
+    const next = 'https://evil.example/manga/x/chapter-6';
+    await library('Other');
+    status = 0;
+    await page.goto(next).catch(() => {});
+    await page.waitForTimeout(5800);
+    assert.equal(await at(), 5, 'the browser\'s error page');
+    status = 404;
+    await page.goto(next);
+    await boxSays(/not savedChapter 6 · you were on 5.*Save ch 6No/);
+    assert.equal(await at(), 5, 'a 404');
+    status = 200;
+    await page.reload();
+    await boxSays(/Reading · savedChapter 6/);
+    assert.equal(await at(), 6);
   });
 });

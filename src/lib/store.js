@@ -10,7 +10,7 @@
 //   secret      { token, origin }  — local only, never synced, never logged; only sent to `origin`
 //   sync        sync bookkeeping { etag, lastOk, lastAttempt, lastError, syncedSeq, dirsOk, coversOk }
 //   dseq        local change counter (bumped by every non-silent library save)
-//   relchk, relerr, coverTry   release-check and cover-lookup bookkeeping (background.js writes these directly)
+//   relchk, relerr, locked, coverTry   release-check and cover-lookup bookkeeping (background.js writes these directly)
 
 import { emptyLabels, mergeTrash } from './merge.js';
 

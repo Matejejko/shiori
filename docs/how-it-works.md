@@ -223,6 +223,8 @@ opened in background tabs count when you switch to them; turning pages in a read
 in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
+A page that did not load counts nothing: on the browser's own error page Shiori does nothing (Chrome; Firefox
+can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip.
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
 22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
 across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
@@ -476,7 +478,8 @@ but its chapters can't be tracked (its addresses carry no chapter number).
 and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
-valir): a series shows them as new when they are free to read, and *next* never points at a paywall.
+valir): a series shows them as new when they are free to read, and *next* never points at a paywall. Open
+one anyway and the box asks before it counts, as for a skip.
 
 | siteId | chapter list (no JavaScript) | notes |
 |---|---|---|

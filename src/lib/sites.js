@@ -116,7 +116,7 @@ export const SITES = {
         }
         const list = (d && d.post && d.post.chapters) || [];
         // isLocked: coin early access, not out for you yet (as asura's is_premium)
-        return { chapters: list.filter((c) => typeof c.number === 'number' && c.isLocked !== true).map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: true };
+        return { chapters: list.filter((c) => typeof c.number === 'number' && c.isLocked !== true).map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: true, locked: list.filter((c) => c.isLocked === true).map((c) => c.number) };
       },
     },
   },
@@ -138,7 +138,7 @@ export const SITES = {
       // coin-locked chapters: no link in the list, but the "New Chapter" button still points at the newest
       parse: (e, text, req, ctx, h) => {
         const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^<>]*lockedChapterModal/g)].map((m) => Number(m[1])));
-        return { chapters: h.extractChapterLinks(e, text, req.url).filter((c) => !locked.has(c.chap)), complete: true };
+        return { chapters: h.extractChapterLinks(e, text, req.url).filter((c) => !locked.has(c.chap)), complete: true, locked: [...locked] };
       },
     },
   },
@@ -159,7 +159,7 @@ export const SITES = {
         const d = json(text);
         const list = (d && Array.isArray(d.data) && d.data) || [];
         // is_premium: still in paid early access, not out for you yet (counting it would skip it once it is)
-        return { chapters: list.filter((c) => typeof c.number === 'number' && c.is_premium !== true).map((c) => ({ chap: c.number, slug: String(c.number), id: c.id })), complete: true };
+        return { chapters: list.filter((c) => typeof c.number === 'number' && c.is_premium !== true).map((c) => ({ chap: c.number, slug: String(c.number), id: c.id })), complete: true, locked: list.filter((c) => c.is_premium === true).map((c) => c.number) };
       },
     },
   },
@@ -233,7 +233,7 @@ export const SITES = {
       parse: (e, text) => {
         const d = json(text);
         const list = (d && Array.isArray(d.data) && d.data) || [];
-        return { chapters: list.filter((c) => typeof c.number === 'number' && c.requiresPurchase !== true).map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: !(d && d.totalPages > 1) }; // paid: not out for you yet
+        return { chapters: list.filter((c) => typeof c.number === 'number' && c.requiresPurchase !== true).map((c) => ({ chap: c.number, slug: c.slug, id: c.id })), complete: !(d && d.totalPages > 1), locked: list.filter((c) => c.requiresPurchase === true).map((c) => c.number) }; // paid: not out for you yet
       },
     },
   },
@@ -267,7 +267,7 @@ export const SITES = {
             if (!byNum.has(chap)) byNum.set(chap, { chap, slug: m[1] });
           }
         }
-        return { chapters: [...byNum.values()].filter((c) => !locked.has(c.chap)), complete: !(pages && Number(pages[1]) > 1) };
+        return { chapters: [...byNum.values()].filter((c) => !locked.has(c.chap)), complete: !(pages && Number(pages[1]) > 1), locked: [...locked] };
       },
     },
   },

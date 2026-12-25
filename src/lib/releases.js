@@ -98,30 +98,32 @@ export function genericChapterLinks(entry, text, baseUrl) {
 
 /**
  * Fetch + parse one series. `fetchText(req)` performs a request ({url, method, headers}).
- * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean}>}
+ * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean, locked: number[]}>}
+ *   locked: chapters the site lists but still sells (paid early access): not out for you yet
  */
 export async function fetchChapters(entry, fetchText) {
   const page = genericSeriesPage(entry);
   // a page may list only some chapters (manganato: the newest 50): never complete (see applyChapters)
-  if (page) return { chapters: genericChapterLinks(entry, await fetchText({ url: page }), page), complete: false };
+  if (page) return { chapters: genericChapterLinks(entry, await fetchText({ url: page }), page), complete: false, locked: [] };
   const reqs = listRequest(entry);
   if (!reqs) throw new Error(`${entry.siteId}: release checks not supported for this site`);
   const all = new Map();
   let ctx = {};
-  let complete = false;
+  let complete = false, locked = [];
   for (const req of reqs) {
     const r = typeof req === 'function' ? req(ctx) : req;
     if (!r) continue;
     const text = await fetchText(r);
     const res = extractChapters(entry, text, r, ctx);
     if (res.ctx) ctx = { ...ctx, ...res.ctx };
+    locked = [...locked, ...res.locked];
     for (const c of res.chapters) {
       const had = all.get(c.chap); // of several uploads of the next chapter, the one already linked stays
       if (!had || (res.complete && !(entry.next?.chap === c.chap && linkOf(entry, had) === linkOf(entry, entry.next)))) all.set(c.chap, c);
     }
     if (res.complete && res.chapters.length) complete = true;
   }
-  return { chapters: [...all.values()], complete };
+  return { chapters: [...all.values()], complete, locked };
 }
 
 /** Which entries are due for a check. `checked` = {id: lastCheckTs}. */

@@ -15,13 +15,17 @@ computers in any order.
   cell in the middle of a name such as `Name;=1+1`, and computed it. The guard now goes there too, in names,
   tags and addresses, and importing the file takes it off again. If you open an older export of yours in a
   spreadsheet, export it again first.
-- **The box's buttons wait for Shiori's own protections.** The browser stops Shiori's background when it has
-  nothing to do and starts it at your next click. A button of the box pressed at that moment did not wait for
-  the rules that keep Shiori's requests off your home network, nor for the domains you switched sites to. On a
-  slow start it could also answer "The page changed: open the form again".
 
 ### Fixes
 
+- **Series window: Save and Delete say so when the series is gone.** When a sync, another library tab or a
+  Move took the series away while its window was open, a new chapter or **Delete** closed the window as if it
+  had worked. The window now stays, with what you typed.
+- **Sites: "Not working since" is the day a site stopped working.** It was the time of the last check, so a site
+  that has been down for a week seemed to have stopped a few hours ago.
+- **The box's buttons work right after a pause.** The browser stops Shiori's background when it has nothing to
+  do and starts it at your next click. A button pressed at that moment could answer "The page changed: open the
+  form again", because the domains you switched sites to and the chapters Shiori had learnt were not loaded yet.
 - **Series window: a slow Move no longer closes another series' window.** A move can take half a minute. If you
   closed its window meanwhile and opened another series, that one was closed when the move was done, with what
   you had typed in it. A cover that came late was shown on the wrong series in the same way. Move also says it

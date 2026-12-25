@@ -17,6 +17,7 @@ const page = `https://weebcentral.com/chapters/${chapter}`; // which series it i
 const arena = (n) => `https://arenascan.com/solo-max-chapter-${n}/`, other = (n) => `https://arenascan.com/other-one-chapter-${n}/`;
 const tabs = new Map([[1, page], [2, arena(6)], [3, other(8)]].map(([id, url]) => [id, { id, url, status: 'complete' }]));
 
+const shown = new Map();
 const local = area((k) => (k === 'chapterIds' ? 60 : 0)), session = area(() => 20);
 globalThis.chrome = {
   runtime: { id: 'shiori', getURL: (p) => `chrome-extension://shiori/${p}`, getManifest: () => ({ version: '0.0.0' }), sendMessage: async () => {}, onMessage: event('message'), onInstalled: event('installed'), onStartup: event('startup') },
@@ -24,7 +25,12 @@ globalThis.chrome = {
   alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: event('alarm') },
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
   tabs: { get: async (id) => { if (!tabs.has(id)) throw new Error('no such tab'); return tabs.get(id); }, query: async () => [], onUpdated: event('updated'), onActivated: event('activated'), onRemoved: event('removed') },
-  scripting: { executeScript: async () => [] },
+  // what a page answers: `shown.get(tabId)`: the status it was sent with, or 'error page' (the browser's own); nothing else is read from it
+  scripting: { executeScript: async ({ target, func }) => {
+    const v = shown.get(target.tabId);
+    if (v === 'error page') throw new Error('Frame with ID 0 is showing error page');
+    return func.name === 'loadedPage' ? [{ result: { url: tabs.get(target.tabId).url, status: v ?? 200 } }] : [];
+  } },
 };
 {
   const store = new Store(local);
@@ -137,4 +143,46 @@ test('"check failed" goes once the series leaves the folder release checks look 
   await local.set({ relerr: { ArenaSolo1: { at: 5, error: 'HTTP 404' } } });
   await runReleaseChecks({ force: true });
   assert.deepEqual((await local.get('relerr')).relerr, {});
+});
+
+test('a chapter whose page did not load is not read: the browser\'s error page counts nothing, a 404 or 503 asks, a reload that works counts', async () => {
+  await library([['ArenaSolo1', 'arena', 'solo-max', 5]]);
+  const at = async () => { const e = await store.getEntry('ArenaSolo1'); return [e.progress.chap, e.latest?.chap]; };
+  const held = async (tabId) => (await session.get(`held:${tabId}`))[`held:${tabId}`];
+  const load = async (tabId, answer) => { shown.set(tabId, answer); tabs.set(tabId, { id: tabId, url: arena(6), status: 'complete', active: true }); for (const f of on.updated) f(tabId, { status: 'complete' }, tabs.get(tabId)); await wait(5600); };
+  await Promise.all([load(11, 'error page'), load(12, 404), load(13, 503)]);
+  assert.deepEqual(await at(), [5, undefined]);
+  assert.deepEqual([await held(11), (await held(12)).chap, (await held(13)).chap], [undefined, 6, 6], 'asks where the site answered something');
+  assert.deepEqual(await box(13, { type: 'declineRead' }), { ok: true });
+  await load(13, 503);
+  assert.equal((await held(13)).declined, true, 'your No stays');
+  await load(11, 200); // the same address, loaded again
+  assert.deepEqual(await at(), [6, 6]);
+});
+
+test('a chapter still locked (paid early access) is not offered as Next, asks before it counts, and is new once it is free', async () => {
+  const free = (n) => ({ number: n, slug: `chapter-${n}`, id: n, isLocked: false }), real = globalThis.fetch;
+  let chapters = [free(17), free(18), { ...free(19), isLocked: true }];
+  globalThis.fetch = async (url) => page200(url, JSON.stringify(String(url).includes('/api/chapters') ? { post: { chapters } } : { post: { id: 7 } }));
+  const at = async () => { const e = await store.getEntry('VortexSer1'); return [e.progress.chap, e.latest?.chap]; };
+  const vortex = (n) => `https://vortexscans.org/series/space-marine/chapter-${n}`;
+  try {
+    await library([['VortexSer1', 'vortex', 'space-marine', 17]]);
+    await runReleaseChecks({ ids: ['VortexSer1'], force: true });
+    tabs.set(21, { id: 21, url: vortex(18), status: 'complete', active: true });
+    await trackTab(21, vortex(18));
+    assert.deepEqual(await at(), [18, 18]);
+    const lib = await store.loadLibrary(), info = { state: 'pinned', read: 18, here: 18, latest: 18 };
+    const links = { links: [vortex(17), vortex(19)], next: vortex(19), href: vortex(18) };
+    await globalThis.shiori.findNext(21, vortex(18), lib, info, links);
+    assert.equal(info.nextUrl, null, 'no way to the paywall');
+    tabs.set(22, { id: 22, url: vortex(19), status: 'complete', active: true });
+    await trackTab(22, vortex(19));
+    assert.deepEqual(await at(), [18, 18], 'its paywall is not read');
+    chapters = [free(17), free(18), free(19)];
+    await runReleaseChecks({ ids: ['VortexSer1'], force: true });
+    assert.deepEqual(await at(), [18, 19], 'free: new');
+    await trackTab(22, vortex(19));
+    assert.deepEqual(await at(), [19, 19]);
+  } finally { globalThis.fetch = real; }
 });

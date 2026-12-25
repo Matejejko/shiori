@@ -327,13 +327,13 @@ export function extractChapterLinks(entry, text, baseUrl) {
 
 const helpers = { extractChapterLinks, parseChapNumber };
 
-/** Parse one fetched response. Returns {chapters, complete, ctx?}. */
+/** Parse one fetched response. Returns {chapters, complete, locked, ctx?} (locked: see fetchChapters). */
 export function extractChapters(entry, text, req, ctx = {}) {
   const a = getAdapter(entry.siteId);
-  if (!a || !a.list) return { chapters: [], complete: false };
+  if (!a || !a.list) return { chapters: [], complete: false, locked: [] };
   const e = { ...entry, slug: entrySlug(entry) };
   const r = a.list.parse ? a.list.parse(e, text, req, ctx, helpers) || {} : { chapters: extractChapterLinks(e, text, req.url) };
-  return { chapters: r.chapters || [], complete: r.complete ?? a.list.complete !== false, ctx: r.ctx };
+  return { chapters: r.chapters || [], complete: r.complete ?? a.list.complete !== false, locked: r.locked || [], ctx: r.ctx };
 }
 
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
