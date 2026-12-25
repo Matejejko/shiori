@@ -17,7 +17,7 @@ const page = `https://weebcentral.com/chapters/${chapter}`; // which series it i
 const arena = (n) => `https://arenascan.com/solo-max-chapter-${n}/`, other = (n) => `https://arenascan.com/other-one-chapter-${n}/`;
 const tabs = new Map([[1, page], [2, arena(6)], [3, other(8)]].map(([id, url]) => [id, { id, url, status: 'complete' }]));
 
-const shown = new Map();
+const shown = new Map(), titles = new Map();
 const local = area((k) => (k === 'chapterIds' ? 60 : 0)), session = area(() => 20);
 globalThis.chrome = {
   runtime: { id: 'shiori', getURL: (p) => `chrome-extension://shiori/${p}`, getManifest: () => ({ version: '0.0.0' }), sendMessage: async () => {}, onMessage: event('message'), onInstalled: event('installed'), onStartup: event('startup') },
@@ -29,6 +29,7 @@ globalThis.chrome = {
   scripting: { executeScript: async ({ target, func }) => {
     const v = shown.get(target.tabId);
     if (v === 'error page') throw new Error('Frame with ID 0 is showing error page');
+    if (func.name === 'func') return [{ result: { title: titles.get(target.tabId) || '', links: [[`https://weebcentral.com/series/${series}/x`, 'x']] } }]; // (learnFromPage)
     return func.name === 'loadedPage' ? [{ result: { url: tabs.get(target.tabId).url, status: v ?? 200 } }] : [];
   } },
 };
@@ -45,7 +46,7 @@ globalThis.chrome = {
   });
   await local.set({ chapterIds: [[`weebcentral|${chapter}`, { slug: series, chap: 5 }]] });
 }
-await import('../src/background.js');
+const { cleanName } = await import('../src/background.js');
 const { store, trackTab, runReleaseChecks, handlers } = globalThis.shiori;
 /** A click in the reading box of that tab. */
 const box = (tabId, msg) => new Promise((done) => on.message[0]({ url: tabs.get(tabId).url, ...msg }, { id: 'shiori', url: tabs.get(tabId).url, tab: tabs.get(tabId) }, done));
@@ -185,4 +186,21 @@ test('a chapter still locked (paid early access) is not offered as Next, asks be
     await trackTab(22, vortex(19));
     assert.deepEqual(await at(), [19, 19]);
   } finally { globalThis.fetch = real; }
+});
+
+test('a chapter page whose title comes late (a slow site, a bot check first) counts once it says which chapter it is', async () => {
+  await library([['WeebCent01', 'weebcentral', series, 6]]);
+  await globalThis.shiori.store.withLock(async () => {});
+  const url = `https://weebcentral.com/chapters/01J76XZ1Q2ABCDEFGHJKMNPQR9`;
+  tabs.set(31, { id: 31, url, status: 'complete', active: true });
+  for (const f of on.updated) f(31, { status: 'complete' }, tabs.get(31));
+  await wait(5600);
+  titles.set(31, 'Chapter 7 | Weeb Central');
+  await wait(5400);
+  assert.equal(await progress('WeebCent01'), 7);
+});
+
+test('a hyphen inside a title is no site suffix ("The Well-Read Princess")', () => {
+  for (const t of ['The Well-Read Princess', 'My Web-Comic Hero', 'Semi-Manga Artist', 'Pre-Scan']) assert.equal(cleanName(t), t);
+  assert.deepEqual(['Berserk - Read Manga Online', 'Berserk -Read Online', 'Berserk| Manga', 'Berserk – Scans', 'Read Berserk Manga Online'].map((t) => cleanName(t)), Array(5).fill('Berserk'));
 });

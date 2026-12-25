@@ -44,9 +44,25 @@ const reEscape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // chapter 2.15 of the pinned original.
 const themesiaChapterForSlug = (slug) =>
   `^/(?<cslug>(?:\\d{9,12}-)?${reEscape(stripThemesiaId(slug))}-(?:chapter-)?(?<chap>\\d{1,5}(?:-\\d)?))/?$`;
+// words after the number ("-chapter-120-end"), unless a chapter number follows them ("re-life-chapter-2-volume-chapter-41")
+const TAIL = '(?:-(?![^/]*-chapter-\\d)[a-z][^/?#]*)?';
+// Its series page lists `<li data-num="23"> <a href="…">`, also chapters whose address does not name the series ("/chapter-23/")
+function themesiaList(e, text, url, h) {
+  const chapters = h.extractChapterLinks(e, text, url), had = new Set(chapters.map((c) => c.chap)), site = new URL(url).host;
+  for (const m of text.matchAll(/<li data-num="(\d{1,5}(?:\.\d{1,3})?)"[^<>]*>\s*<a\s[^<>]*?href="([^"<>]+)"/g)) {
+    const chap = Number(m[1]);
+    let u;
+    try { u = new URL(m[2], url); } catch { continue; }
+    const slug = /^\/([^/]+)\/?$/.exec(u.pathname)?.[1];
+    if (!slug || u.host !== site || had.has(chap)) continue;
+    had.add(chap); chapters.push({ chap, slug });
+  }
+  return { chapters, complete: true };
+}
 
 // "Chapter 12", "Ch. 12.5", "Episode 3" in a page title or a link
-const CHAP_TEXT = '(?:Chapter|Chap\\.?|Ch\\.?|Episode|Ep\\.?)\\s*(\\d{1,5}(?:\\.\\d{1,3})?)';
+// (not from inside a word: "Night Watch 2")
+const CHAP_TEXT = '(?<![a-z])(?:Chapter|Chap\\.?|Ch\\.?|Episode|Ep\\.?)\\s*(\\d{1,5}(?:\\.\\d{1,3})?)';
 const json = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
 // Comix: the series page embeds its data (incl. the poster) as JSON; the "detail" query is this
@@ -124,7 +140,7 @@ export const SITES = {
     name: 'Thunderscans EN', host: 'en-thunderscans.com',
     seriesRe: [`^/comics/(?<slug>${SEG})/?$`],
     chapterRe: [
-      `^/(?<cslug>(?<slug>[a-z0-9-]+?)-chapter-(?<chap>${NUM_DASH}))/?$`,
+      `^/(?<cslug>(?<slug>[a-z0-9-]+?)-chapter-(?<chap>${NUM_DASH})${TAIL})/?$`,
       `^/(?<cslug>\\d{9,12}-(?<slug>[a-z0-9-]+?)-(?<chap>\\d{1,5}))/?$`, // some chapters drop "chapter-" (integer only: "-8-12" is ambiguous)
     ],
     seriesUrl: '/comics/{slug}/',
@@ -138,7 +154,7 @@ export const SITES = {
       // coin-locked chapters: no link in the list, but the "New Chapter" button still points at the newest
       parse: (e, text, req, ctx, h) => {
         const locked = new Set([...text.matchAll(/<li data-num="([\d.]+)">\s*<a[^<>]*lockedChapterModal/g)].map((m) => Number(m[1])));
-        return { chapters: h.extractChapterLinks(e, text, req.url).filter((c) => !locked.has(c.chap)), complete: true, locked: [...locked] };
+        return { chapters: themesiaList(e, text, req.url, h).chapters.filter((c) => !locked.has(c.chap)), complete: true, locked: [...locked] };
       },
     },
   },
@@ -166,24 +182,24 @@ export const SITES = {
   arena: {
     name: 'Arena Scans', host: 'arenascan.com',
     seriesRe: [`^/manga/(?<slug>${SEG})/?$`],
-    chapterRe: [`^/(?<cslug>(?<slug>[a-z0-9-]+?)-chapter-(?<chap>${NUM_DASH}))/?$`],
+    chapterRe: [`^/(?<cslug>(?<slug>[a-z0-9-]+?)-chapter-(?<chap>${NUM_DASH})${TAIL})/?$`],
     seriesUrl: '/manga/{slug}/',
     chapterUrl: ['/{cslug}/', '/{slug}-chapter-{chap}/'],
     chapSep: '-',
     slugKey: stripThemesiaId,
     chapterForSlug: themesiaChapterForSlug,
-    list: { complete: true },
+    list: { parse: (e, text, req, ctx, h) => themesiaList(e, text, req.url, h) },
   },
   kingofshojo: {
     name: 'King of Shojo', host: 'kingofshojo.com',
     seriesRe: [`^/manga/(?<slug>${SEG})/?$`],
-    chapterRe: [`^/(?<cslug>(?<slug>[a-z0-9-]+?)-chapter-(?<chap>${NUM_DASH}))/?$`],
+    chapterRe: [`^/(?<cslug>(?<slug>[a-z0-9-]+?)-chapter-(?<chap>${NUM_DASH})${TAIL})/?$`],
     seriesUrl: '/manga/{slug}/',
     chapterUrl: ['/{cslug}/', '/{slug}-chapter-{chap}/'],
     chapSep: '-',
     slugKey: stripThemesiaId,
     chapterForSlug: themesiaChapterForSlug,
-    list: { complete: true },
+    list: { parse: (e, text, req, ctx, h) => themesiaList(e, text, req.url, h) },
   },
   rolia: {
     name: 'Rolia Scans', host: 'roliascan.com',
@@ -275,7 +291,7 @@ export const SITES = {
     name: 'MangaRead', host: 'www.mangaread.org', mirrors: ['mangaread.org'],
     seriesRe: [`^/manga/(?<slug>${SEG})/?$`],
     // a decimal only when nothing follows: "chapter-92-100-seconds" is chapter 92 titled "100 Seconds"
-    chapterRe: [`^/manga/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>\\d{1,5}(?:-\\d{1,3}(?=/?$))?)[^/?#]*)/?$`],
+    chapterRe: [`^/manga/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>\\d{1,5}(?:-\\d{1,3}(?=(?:/p/\\d{1,4})?/?$))?)[^/?#]*)(?:/p/\\d{1,4})?/?$`], // (/p/2/: a page of the chapter)
     seriesUrl: '/manga/{slug}/',
     chapterUrl: ['/manga/{slug}/{cslug}/', '/manga/{slug}/chapter-{chap}/'],
     chapSep: '-',

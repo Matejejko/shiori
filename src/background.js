@@ -498,7 +498,7 @@ async function noteGap(tabId, url, lib, chap) {
 // wait far longer than the worker stays awake (~30 s idle). One key per tab: no read-modify-write races.
 const waitKey = (tabId) => `waiting:${tabId}`;
 const setWaiting = (tabId, url) => (url ? api.storage.session.set({ [waitKey(tabId)]: url }) : api.storage.session.remove(waitKey(tabId))).catch(() => {});
-function startDwell(tabId, url) {
+function startDwell(tabId, url, tries = 0) {
   stopDwell(tabId);
   const key = readingKey(url);
   dwell.set(tabId, { key, timer: setTimeout(() => {
@@ -510,6 +510,8 @@ function startDwell(tabId, url) {
       if (readingKey(t.url) !== key || !t.active) return;
       await setWaiting(tabId, null);
       await trackTab(tabId, t.url);
+      // its title says which chapter it is, and may come later (a slow site, a bot check first): looked at again, for a minute
+      if (tries < 11 && unresolved(t.url) && !dwell.has(tabId) && (await api.tabs.get(tabId)).url === t.url) { await setWaiting(tabId, t.url); startDwell(tabId, t.url, tries + 1); }
     }, () => {}).catch((e) => console.warn('[shiori track]', e));
   }, DWELL_MS) });
 }
@@ -1058,7 +1060,7 @@ function scrapePage() {
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
 export function cleanName(s, hostname = '', chapterPage = false) {
   let n = String(s || '').replace(CONTROLS, '').replace(/\s+/g, ' ').trim();
-  n = n.replace(/^read\s+/i, '').replace(/\s*[|–—-]\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
+  n = n.replace(/^read\s+/i, '').replace(/(?:\s*[|–—]|\s+-)\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
   n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
   const label = hostname.toLowerCase().replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/g, '');
   const m = /^(.*\S)\s+[|–—-]\s+([^|–—-]+)$/.exec(n);

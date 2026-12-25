@@ -1,6 +1,7 @@
 // Regression tests for the bugs found in the fresh-eyes review (each one reproduced first).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as adapters from '../src/lib/adapters.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpers.mjs';
@@ -1419,6 +1420,54 @@ test('a site Shiori doesn\'t know: the chapter number is the chapter part\'s, no
   assert.deepEqual(at('/manga/re-life-chapter-2-volume/chapter-41/'), ['/manga/re-life-chapter-2-volume', 41]); // was 2
   assert.deepEqual(at('/manga/solo-leveling/chapter-13/'), ['/manga/solo-leveling', 13]);
   assert.deepEqual(at('/manga/x/chapter-5/page-2'), ['/manga/x/chapter-5/page-2', 5]); // no chapter part at the end: as before
+});
+
+test('a site Shiori doesn\'t know: Pin on a reader page finds the series, not that chapter or its volume', () => {
+  const at = (p) => { const s = seriesOf(`https://x.example${p}`); return [s.slug, s.chap]; };
+  assert.deepEqual(at('/en/romance/lore/episode-5/viewer'), ['/en/romance/lore', 5]);
+  assert.deepEqual(at('/en/fantasy/tower-of-god/season-3-ep-200/viewer'), ['/en/fantasy/tower-of-god', 200]);
+  assert.deepEqual(at('/manga/title-x/chapter-5/p/2/'), ['/manga/title-x', 5]);
+  assert.deepEqual(at('/manga/title-y/volume-2/chapter-12/'), ['/manga/title-y', 12]);
+  assert.deepEqual(at('/manga/title-y/vol-02/chapter-12.5/'), ['/manga/title-y', 12.5]);
+  // not a volume or a chapter: part of a name, or a season (its chapters may start again at 1)
+  assert.deepEqual(at('/manga/title-volume-2/chapter-12/'), ['/manga/title-volume-2', 12]);
+  assert.deepEqual(at('/manga/title-z/season-2/chapter-1/'), ['/manga/title-z/season-2', 1]);
+  assert.deepEqual(at('/manga/hi-tech-3/viewer'), ['/manga/hi-tech-3/viewer', null]);
+  // the same on a site it knows
+  const { matchUrl } = adapters;
+  assert.deepEqual(['5', '5-5'].map((n) => { const m = matchUrl(`https://www.mangaread.org/manga/title-x/chapter-${n}/p/2/`); return [m?.slug, m?.chap, m?.chapSlug]; }), [['title-x', 5, 'chapter-5'], ['title-x', 5.5, 'chapter-5-5']]);
+});
+
+test('Thunderscans, Arena, King of Shojo: a last chapter "…-chapter-120-end", and one whose address names no series, are in the list', async () => {
+  const { fetchChapters, applyChapters } = await import('../src/lib/releases.js');
+  const { matchUrl } = adapters;
+  const real = readFileSync(new URL('./fixtures/sites/thunder-series.html', import.meta.url), 'utf8'); // lists ch 23 as /chapter-23/
+  const e = { id: 'ThunderSe1', siteId: 'thunder', slug: '0086250808-i-got-the-weakest-class-dragon-tamer', name: 'x', progress: { chap: 22, ts: 5 }, ts: 5 };
+  const got = await fetchChapters(e, async () => real);
+  const next = applyChapters(e, got.chapters, 9, got).next;
+  assert.deepEqual([next.chap, next.slug, adapters.chapterUrl(e, next)], [23, 'chapter-23', 'https://en-thunderscans.com/chapter-23/']);
+  // that page is recognised as the series' next chapter, and still once it is read
+  const { locate, trackVisit, farRead } = await import('../src/lib/tracker.js');
+  const lib = emptyLibrary();
+  lib.entries.set(e.id, { ...e, next }); lib.order.push(e.id);
+  assert.equal(farRead(lib, 'https://en-thunderscans.com/chapter-23/'), null);
+  assert.equal(trackVisit(lib, 'https://en-thunderscans.com/chapter-23/', 10), e.id);
+  assert.deepEqual([lib.entries.get(e.id).progress.chap, locate(lib, 'https://en-thunderscans.com/chapter-23/').match.chap], [23, 23]);
+  assert.equal(locate(lib, 'https://en-thunderscans.com/chapter-24/').entry, null);
+  for (const [siteId, host, base] of [['arena', 'arenascan.com', 'manga'], ['kingofshojo', 'kingofshojo.com', 'manga'], ['thunder', 'en-thunderscans.com', 'comics']]) {
+    const html = [119, '120-end'].map((n) => `<li data-num="${parseInt(n, 10)}"><a href="https://${host}/solo-max-chapter-${n}/">x</a></li>`).join('') + `<li data-num="7"><a href="https://elsewhere.example/solo-7/">ad</a></li><li data-num="8"><a href="/${base}/solo-max/">x</a></li>`;
+    const list = (await fetchChapters({ siteId, slug: 'solo-max' }, async () => html)).chapters;
+    assert.deepEqual(list.map((c) => [c.chap, c.slug]), [[119, 'solo-max-chapter-119'], [120, 'solo-max-chapter-120-end']], siteId);
+    const m = (p) => { const x = matchUrl(`https://${host}/${p}/`); return x && [x.slug, x.chap]; };
+    assert.deepEqual(m('solo-max-chapter-120-end'), ['solo-max', 120]);
+    assert.deepEqual(m('re-life-chapter-2-volume-chapter-41'), ['re-life-chapter-2-volume', 41]);
+  }
+});
+
+test('a chapter number in a title is not taken from inside a word ("Night Watch 2 - Chapter 14" is 14)', () => {
+  const id = '01J76XZ1Q2ABCDEFGHJKMNPQRS', slug = '01J76XYCERXE60T7FKXVCCAQ0H';
+  const chap = (title) => adapters.chaptersOnPage(`https://weebcentral.com/chapters/${id}`, { title, links: [[`https://weebcentral.com/series/${slug}/x`, 'x']] })[0]?.chap;
+  assert.deepEqual(['Night Watch 2 - Chapter 14 | Weeb Central', 'Step 3 Chapter 7', 'Chapter 7 | Step 3', 'Vol.2Ch.5', 'Ch. 12.5'].map(chap), [14, 7, 7, 5, 12.5]);
 });
 
 test('a moved site\'s page writes a name with an apostrophe or "&" as React does: it still shows that series', async () => {

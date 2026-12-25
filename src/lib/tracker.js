@@ -78,6 +78,9 @@ export function locator(lib) {
         const hit = matchChapterForSeries(url, e.siteId, slug);
         if (hit) return { entry: e, match: hit };
       }
+      // a chapter whose address names no series ("/chapter-23/", as its series page lists it): one Shiori sent you to, or you read last
+      const at = !match.slug && list.length ? new URL(url).pathname.replace(/^\/|\/$/g, '') : null;
+      if (at) for (const { e } of list) for (const c of [e.next, e.progress]) if (c?.slug === at && isNum(c.chap)) return { entry: e, match: { siteId: e.siteId, slug: e.slug, kind: 'chapter', chap: c.chap, chapSlug: at } };
       return { entry: null, match };
     }
     // Generic sites: siteId is the hostname and MangaPin's slug is usually the full path (or a
@@ -181,7 +184,9 @@ export function nextUp(lib, folder, exceptId, min = 1) {
 // a site's list of its series (/manga/, /series, /en/, /en/manga/…) is none of them: as a series it would take over every one under it
 const LANG = '(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?';
 const LIST_PATH = new RegExp(`^/(?:${LANG}|(?:${LANG}/)?(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?))$`, 'i');
-const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/\d{1,4})?\/?$/i;
+const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/(?:p\/)?\d{1,4})?\/?$/i;
+const VIEWER_TAIL = /\/(?:[^/]*[-_])?(?:chapter|chap|ch|episode|ep)[-_.]?\d[^/]*\/viewer\/?$/i; // webtoons: /<series>/season-3-ep-200/viewer
+const VOLUME = /\/vol(?:ume)?[-_.]?\d{1,3}$/i; // /<series>/volume-2/chapter-12
 export const SEEN_MAX = 100;
 export const SEEN_TTL = 30 * 86400e3; // forget reads you never pinned after 30 days
 
@@ -197,8 +202,8 @@ export function seriesOf(url) {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   if (u.pathname.length > MAX_PATH) return null; // (see MAX_PATH)
   // generic site: like MangaPin's local sites, the slug is the series path on that host
-  const tail = GENERIC_CHAPTER_TAIL.exec(u.pathname);
-  const slug = (tail ? u.pathname.slice(0, tail.index) : u.pathname).replace(/\/+$/, '') || '/';
+  const tail = VIEWER_TAIL.exec(u.pathname) || GENERIC_CHAPTER_TAIL.exec(u.pathname);
+  const slug = (tail ? u.pathname.slice(0, tail.index).replace(VOLUME, '') : u.pathname).replace(/\/+$/, '') || '/';
   if (LIST_PATH.test(slug)) return null;
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
   const chap = genericChapter(tail ? tail[0] : u.pathname);
