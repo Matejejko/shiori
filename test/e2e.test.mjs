@@ -1380,8 +1380,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(await notices(), []);
     await remind(Date.now() + 60e3); // not due yet
     assert.deepEqual(await notices(), []);
-    await remind(Date.now() - 1);
+    await remind(Date.now() + 400 * 864e5); // set while the clock ran a year ahead: due now
     assert.ok(Math.abs(await due() - Date.now() - 30 * 864e5) < 60e3);
+    assert.equal((await notices()).length, 1);
     await app.waitForSelector('#notices .notice');
     assert.match(await app.textContent('#notices'), /Back up your library.*only in this browser.*Open Import \/ Export/);
     await app.click('#notices .notice button:not(.x)'); // on the library page: switches to Import / Export
@@ -1442,6 +1443,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       assert.equal(kept.latest, '99.0.0');
       assert.ok(Array.isArray(kept.sites.comix) && kept.sites.comix.length > 0);
       assert.ok(Math.abs(kept.at - (Date.now() - 23 * 3600e3)) < 60e3);
+      // read while the clock ran a month ahead: read again now, not in a month
+      const again = await sw.evaluate(async () => {
+        const { siteList: l } = await chrome.storage.local.get('siteList');
+        await chrome.storage.local.set({ siteList: { ...l, at: Date.now() + 30 * 86400e3 } });
+        await self.shiori.checkUpdate();
+        return (await chrome.storage.local.get('siteList')).siteList.at;
+      });
+      assert.ok(Math.abs(again - Date.now()) < 60e3);
       // a notice for the version you now have is not shown
       await sw.evaluate((v) => chrome.storage.local.set({ notices: [{ kind: 'update', version: v, nid: 'u1', at: Date.now() }] }), mine);
       assert.deepEqual(await sw.evaluate(() => self.shiori.handlers.notices()), []);

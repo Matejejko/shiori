@@ -150,7 +150,7 @@ function editNotices(fn) {
 const BACKUP_FIRST_MS = 7 * 86400e3, BACKUP_EVERY_MS = 30 * 86400e3;
 async function remindBackup(now = Date.now()) {
   const { backupDue } = await api.storage.local.get('backupDue');
-  if (backupDue > now || (await davFromSettings()) || !(await store.loadLibrary()).entries.size) return;
+  if ((backupDue > now && backupDue <= now + BACKUP_EVERY_MS) || (await davFromSettings()) || !(await store.loadLibrary()).entries.size) return;
   await api.storage.local.set({ backupDue: now + (backupDue ? BACKUP_EVERY_MS : BACKUP_FIRST_MS) });
   if (backupDue) await addNotices([{ kind: 'backup' }]);
 }
@@ -816,7 +816,7 @@ function fetchIcons(list) {
     const { siteIcons = {} } = await api.storage.local.get('siteIcons');
     for (const { siteId, host, link: home } of list) {
       const had = siteIcons[siteId];
-      if (!home || (had && had.host === host && Date.now() - had.at < (had.img ? ICON_KEEP_MS : ICON_RETRY_MS))) continue;
+      if (!home || (had && had.host === host && Math.abs(Date.now() - had.at) < (had.img ? ICON_KEEP_MS : ICON_RETRY_MS))) continue;
       let img = null;
       for (const url of iconLinks(await fetchText({ url: home }).catch(() => ''), home)) {
         try { img = (await makeCover(await fetchImage(url, { timeoutMs: 10000 }), 64)).b64; break; } catch { /* the next one */ }
@@ -836,7 +836,7 @@ const SITE_LIST_URL = 'https://raw.githubusercontent.com/Matejejko/shiori/main/s
 const RELEASES_URL = 'https://github.com/Matejejko/shiori/releases'; // releases/latest skips pre-releases
 async function siteList() {
   const { siteList: had } = await api.storage.local.get('siteList');
-  if (had && Date.now() - had.at < 86400e3) return had;
+  if (had && Math.abs(Date.now() - had.at) < 86400e3) return had; // (abs, here and below: a time noted while the clock ran ahead is no reason to wait)
   let l;
   try {
     const d = JSON.parse(await fetchText({ url: SITE_LIST_URL }));
@@ -873,7 +873,7 @@ async function lookAround(siteId, { manual = false } = {}) {
   const a = getAdapter(siteId);
   if (!a) return null;
   const h0 = (await healthAll())[siteId] || {};
-  if (!manual && h0.looked && Date.now() - h0.looked < 12 * 3600e3) return null;
+  if (!manual && h0.looked && Math.abs(Date.now() - h0.looked) < 12 * 3600e3) return null;
   await updateHealth((all) => { (all[siteId] ||= {}).looked = Date.now(); });
   const lib = await store.loadLibrary();
   const found = await keepingAlive(async () => findDomains(siteId, { // (a few domains that hang take minutes)
@@ -958,7 +958,7 @@ async function fillCovers({ manual = false } = {}) {
   // only series with no cover at all: a cover key whose file hasn't arrived yet may be one another
   // device just uploaded (or is about to) — replacing it would lose it everywhere. Find cover does those.
   const missing = (e) => !e.img;
-  const todo = [...lib.entries.values()].filter((e) => missing(e) && (manual || !(now - (coverTry[e.id] || 0) < COVER_RETRY_MS))).slice(0, manual ? 25 : COVERS_PER_RUN);
+  const todo = [...lib.entries.values()].filter((e) => missing(e) && (manual || !(Math.abs(now - (coverTry[e.id] || 0)) < COVER_RETRY_MS))).slice(0, manual ? 25 : COVERS_PER_RUN);
   let found = 0;
   for (const e of todo) {
     coverTry[e.id] = now;

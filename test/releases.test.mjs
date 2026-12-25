@@ -38,6 +38,15 @@ test('dueEntries: only release folder, only known sites, only stale', () => {
   assert.deepEqual(due.map((e) => e.id), ['AAAAAAAAAA']);
 });
 
+test('dueEntries: a check noted while the clock ran ahead does not hold the next one back until then', () => {
+  const lib = emptyLibrary();
+  addEntry(lib, E());
+  const now = 10 * 3600e3, checked = { AAAAAAAAAA: now + 30 * 86400e3 };
+  assert.equal(dueEntries(lib, { checked, now }).length, 1);
+  assert.equal(dueEntries(lib, { checked, now, interval: 0 }).length, 1, 'Check releases');
+  assert.equal(dueEntries(lib, { checked: { AAAAAAAAAA: now }, now, interval: 0 }).length, 1);
+});
+
 test('tracking: forward only, latest follows when reading past it', () => {
   const lib = emptyLibrary();
   addEntry(lib, E());

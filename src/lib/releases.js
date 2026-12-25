@@ -122,7 +122,7 @@ export function dueEntries(lib, { folder = 1, checked = {}, now = Date.now(), in
   for (const id of lib.order) {
     const e = lib.entries.get(id);
     if (!e || e.folder !== folder || !canCheck(e)) continue;
-    if ((checked[id] || 0) + interval > now) continue;
+    if (Math.abs(now - (checked[id] || 0)) < interval) continue; // (abs: a time noted while the clock ran ahead holds nothing back)
     out.push(e);
   }
   return out;
