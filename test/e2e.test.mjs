@@ -699,7 +699,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.fill('#edit label:has-text("Name") input', 'Half saved?');
     await app.fill('#edit label:has-text("Progress (chapter)") input', '-3');
     await app.click('#edit button:text-is("Move")');
-    await app.waitForFunction(() => /Progress must be a chapter number/.test(document.querySelector('#edit [role=status]')?.textContent || ''));
+    await app.waitForFunction(() => document.activeElement?.validity?.rangeUnderflow); // the browser says so at the field, as for Save
+    await app.waitForTimeout(300);
+    assert.equal(await app.textContent('#edit .ed-foot [role=status]'), '', 'no move on its way');
     assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), editId)).name, title, 'the rename was not saved');
     await app.fill('#edit label:has-text("Name") input', title);
     await app.fill('#edit label:has-text("Progress (chapter)") input', progress);
