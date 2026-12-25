@@ -56,7 +56,7 @@ export function locator(lib) {
         const s = String(e.slug ?? '');
         const prefixes = [];
         if (/^https?:\/\//i.test(s)) { try { prefixes.push(decodeURI(new URL(s).pathname)); } catch { /* ignore */ } }
-        else if (s.startsWith('/')) prefixes.push(s);
+        else if (s.startsWith('/')) { prefixes.push(s); try { prefixes.push(decodeURI(s)); } catch { /* ignore */ } } // ("/caf%C3%A9": paths are compared decoded)
         if (typeof e.url === 'string') { try { prefixes.push(decodeURI(new URL(e.url).pathname)); } catch { /* ignore */ } }
         list.push({ e, s, paths: prefixes.map((p) => p.replace(/\/+$/, '')).filter(Boolean) });
       }

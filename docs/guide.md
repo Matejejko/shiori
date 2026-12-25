@@ -30,7 +30,7 @@ for self-hosted servers.
   reads the name from the page (type it if the page can't be read), starts at the chapter in the address
   (or the one you type, 0 = not started), and finds the cover. It goes in your release-check folder, as Pin
   does, unless you pick another. A series you already have opens instead. A tracker's page (MyAnimeList,
-  AniList, MangaUpdates…) is no series to read: paste the series' page on the site you read it on.
+  AniList, MangaUpdates…) is no series to read, here or for Pin: use the series' page on the site you read it on.
 - **Trash:** a series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
   **Restore** brings it back with its chapter (or the one you read on to meanwhile), folder, tags, score,
   dates and cover; **Delete now** and

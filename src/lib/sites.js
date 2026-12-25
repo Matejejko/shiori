@@ -211,8 +211,8 @@ export const SITES = {
         const out = new Map();
         for (const c of (d && d.chapters) || []) {
           const chap = h.parseChapNumber(c.chapter);
-          if (chap === null || out.has(chap)) continue; // several groups may upload the same number
           const m = typeof c.url === 'string' ? /\/read\/[^/]+\/([^/]+)\/?$/.exec(c.url) : null;
+          if (chap === null || (out.has(chap) && !(m && m[1] === e.next?.slug))) continue; // several groups may upload the same number: the one already linked, else the first
           out.set(chap, { chap, slug: m ? m[1] : undefined, id: c.id });
         }
         return { chapters: [...out.values()], complete: !(d && d.has_more) };

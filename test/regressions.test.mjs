@@ -676,6 +676,22 @@ test('site moves: a parked domain that echoes the address asked ("/title/r0k1-be
   assert.deepEqual(found.filter((f) => f.host === 'comix.li' || f.host === 'comix.st').map((f) => [f.host, f.checked]).sort(), [['comix.li', 0], ['comix.st', 3]]);
 });
 
+test('learnt chapter ids: over 5,000 the oldest goes, also after the browser kept them (it sorts an object\'s keys)', async () => {
+  const { learnChapters, learntChapters, setLearntChapters } = await import('../src/lib/adapters.js');
+  const area = new MemoryArea(); // sorts keys on the way out, as Chrome's storage does
+  try {
+    setLearntChapters({ 'weebcentral|Z': { slug: 's', chap: 1 } }); // as 0.7.0 stored them
+    learnChapters('weebcentral', Array.from({ length: 4998 }, (_, i) => ({ id: `Y${i}`, slug: 's', chap: i })));
+    learnChapters('mangadex', [{ id: 'newest', slug: 'm', chap: 7 }]);
+    await area.set({ chapterIds: learntChapters() });
+    setLearntChapters((await area.get('chapterIds')).chapterIds);
+    learnChapters('weebcentral', [{ id: 'X', slug: 's', chap: 2 }]);
+    const kept = new Map(learntChapters());
+    assert.deepEqual([kept.size, kept.has('weebcentral|Z'), kept.get('mangadex|newest')], [5000, false, { slug: 'm', chap: 7 }]);
+    for (const junk of [undefined, null, 'x', [null, 1, ['k'], ['k', null]]]) { setLearntChapters(junk); assert.equal(learntChapters().length, 0); }
+  } finally { setLearntChapters({}); }
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();
@@ -1381,6 +1397,21 @@ test('Add series on a site Shiori doesn\'t know: a series page whose chapters li
   await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride' }); // pinned from a chapter: as before
   await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride-chapter-22/' }); // a chapter's address: as before
   assert.deepEqual(asked, [page, 'https://mirror.example/a-portrait-of-pride', 'https://mirror.example/a-portrait-of-pride']);
+});
+
+test('a series with an accented address whose chapters live elsewhere under its name: reading counts, and its checks find them', async () => {
+  const { trackVisit } = await import('../src/lib/tracker.js');
+  const { fetchChapters } = await import('../src/lib/releases.js');
+  for (const [mine, link] of [['caf%C3%A9-love', 'caf%C3%A9-love'], ['caf%c3%a9-love', 'caf%C3%A9-love'], ['100%-love', '100%-love']]) { // (a page may write %c3; "100%" is no code)
+    const page = `https://mirror.example/manga/${mine}/`;
+    const e = { id: 'AAAAAAAAAA', siteId: 'mirror.example', slug: `/${mine}`, url: page, name: 'Café Love', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1 };
+    const { chapters } = await fetchChapters(e, async () => `<a href="/${link}-chapter-2/">2</a><a href="/${link}-chapter-1/">1</a><a href="/${link}-story-chapter-9/">another series</a>`);
+    assert.deepEqual(chapters.map((c) => c.chap), [2, 1], mine);
+    const lib = emptyLibrary();
+    addEntry(lib, e);
+    assert.equal(trackVisit(lib, `https://mirror.example/${link}-chapter-1/`, 5), 'AAAAAAAAAA', mine);
+    assert.equal(lib.entries.get('AAAAAAAAAA').progress.chap, 1);
+  }
 });
 
 test('site moves: a new domain is tried with the series you read most recently, not the first ones you pinned (gone from the site)', async () => {

@@ -137,10 +137,11 @@ export function learnChapters(siteId, list) {
   while (idChapters.size > 5000) idChapters.delete(idChapters.keys().next().value);
   return n; // how many were new
 }
-export const learntChapters = () => Object.fromEntries(idChapters);
+export const learntChapters = () => [...idChapters]; // a list: the browser's storage sorts an object's keys, and the oldest is the first to go
 export function setLearntChapters(o) {
   idChapters.clear();
-  for (const [k, v] of Object.entries(o && typeof o === 'object' ? o : {})) if (v && typeof v.chap === 'number') idChapters.set(k, { slug: typeof v.slug === 'string' ? v.slug : undefined, chap: v.chap });
+  const list = Array.isArray(o) ? o.filter(Array.isArray) : Object.entries(o && typeof o === 'object' ? o : {}); // (an object: up to 0.7.0)
+  for (const [k, v] of list) if (v && typeof v.chap === 'number') idChapters.set(k, { slug: typeof v.slug === 'string' ? v.slug : undefined, chap: v.chap });
 }
 
 /**

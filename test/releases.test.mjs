@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyChapters, dueEntries } from '../src/lib/releases.js';
-import { emptyLibrary, addEntry, isUnread } from '../src/lib/library.js';
-import { trackVisit, genericChapter } from '../src/lib/tracker.js';
+import { applyChapters, dueEntries, fetchChapters } from '../src/lib/releases.js';
+import { emptyLibrary, addEntry, isUnread, setProgress } from '../src/lib/library.js';
+import { trackVisit, genericChapter, freshNext } from '../src/lib/tracker.js';
 
 const E = () => ({ siteId: 'arena', slug: 'a-portrait-of-pride', name: 'A Portrait of Pride', latest: { chap: 10, ts: 100, cycle: 2 }, progress: { chap: 8, ts: 90 }, cLang: 'en', folder: 1, tags: [], ts: 100, createTs: 1, id: 'AAAAAAAAAA' });
 
@@ -36,6 +36,50 @@ test('dueEntries: only release folder, only known sites, only stale', () => {
   const now = 10 * 3600e3;
   const due = dueEntries(lib, { folder: 1, checked: { DDDDDDDDDD: now - 3600e3 }, now });
   assert.deepEqual(due.map((e) => e.id), ['AAAAAAAAAA']);
+});
+
+test('dueEntries: a check noted while the clock ran ahead does not hold the next one back until then', () => {
+  const lib = emptyLibrary();
+  addEntry(lib, E());
+  const now = 10 * 3600e3, checked = { AAAAAAAAAA: now + 30 * 86400e3 };
+  assert.equal(dueEntries(lib, { checked, now }).length, 1);
+  assert.equal(dueEntries(lib, { checked, now, interval: 0 }).length, 1, 'Check releases');
+  assert.equal(dueEntries(lib, { checked: { AAAAAAAAAA: now }, now, interval: 0 }).length, 1);
+});
+
+test('applyChapters: a next chapter whose address the site changed gets the new one; one that still opens there stays', async () => {
+  // Thunderscans rotates the number in its addresses: one with an old number is a 404
+  const e = { ...E(), siteId: 'thunder', slug: 'x', next: { chap: 9, slug: '0086250808-x-chapter-9', ts: 95 } };
+  const list = [{ chap: 9, slug: '0099887766-x-chapter-9' }, { chap: 10, slug: '0099887766-x-chapter-10' }];
+  const out = applyChapters(e, list, 500);
+  assert.deepEqual(out.next, { chap: 9, slug: '0099887766-x-chapter-9', ts: 500 });
+  assert.equal(applyChapters(out, list, 900), null, 'the same list again: nothing to sync');
+  // a list of only some chapters can show another upload while the stored one still opens
+  assert.equal(applyChapters(e, list, 500, { complete: false }), null);
+  // several groups' uploads of one chapter, in any order: the stored one is still there
+  const md = { ...E(), siteId: 'mangadex', slug: 'b0b0b0b0-1111-4222-8333-444455556666', next: { chap: 9, slug: 'mine', id: 'mine', ts: 95 } };
+  for (const ids of [['mine', 'other'], ['other', 'mine']]) {
+    const feed = { total: 3, data: [...ids, 'ten'].map((id) => ({ id, attributes: { chapter: id === 'ten' ? '10' : '9' } })) };
+    const r = await fetchChapters(md, async () => JSON.stringify(feed));
+    assert.equal(applyChapters(md, r.chapters, 500, { complete: r.complete }), null, ids.join());
+    const ro = { ...E(), siteId: 'rolia', slug: 'x', rawId: '7', next: { chap: 9, slug: 'ch9-mine', id: 'mine', ts: 95 } };
+    const l = await fetchChapters(ro, async () => JSON.stringify({ chapters: ['ch10-ten', ...ids.map((id) => `ch9-${id}`)].map((s) => ({ chapter: /\d+/.exec(s)[0], url: `https://roliascan.com/read/x/${s}/`, id: s.split('-')[1] })) }));
+    assert.deepEqual(l.chapters.map((c) => c.chap), [10, 9]);
+    assert.equal(applyChapters(ro, l.chapters, 500, { complete: l.complete }), null, `rolia ${ids.join()}`);
+  }
+});
+
+test('applyChapters: set back across a missing number (65 -> 63), the next check offers 65 again', () => {
+  const lib = emptyLibrary(), id = 'AAAAAAAAAA', list = [{ chap: 63 }, { chap: 65, slug: 'a-portrait-of-pride-chapter-65' }];
+  addEntry(lib, applyChapters({ ...E(), progress: { chap: 63, ts: 90 } }, list, 200));
+  setProgress(lib, id, 65, { manual: true, now: 300 });
+  setProgress(lib, id, 63, { manual: true, now: 400 });
+  assert.equal(freshNext(lib.entries.get(id)), false);
+  const out = applyChapters(lib.entries.get(id), list, 500);
+  assert.equal(freshNext(out), true);
+  assert.equal(applyChapters(out, list, 900), null);
+  // progress dated ahead (a clock that was wrong): no change on every check until then
+  assert.equal(applyChapters({ ...lib.entries.get(id), progress: { chap: 63, ts: 1e6 } }, list, 500), null);
 });
 
 test('tracking: forward only, latest follows when reading past it', () => {

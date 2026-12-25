@@ -100,7 +100,7 @@ async function renderUnread(lib, cfg) {
     .sort((a, b) => (b.latest.ts || 0) - (a.latest.ts || 0));
   // only the release-check folder is checked for new chapters, so that is what this counts
   $('unreadCount').textContent = `in ${folderName(lib.labels, cfg.releaseFolder)}${list.length ? ` (${list.length})` : ''}`;
-  if (!list.length) { ul.append(h('li', { class: 'muted small', text: 'Nothing new. Release checks run every 6 h.' })); return; }
+  if (!list.length) { ul.append(h('li', { class: 'muted small', text: cfg.releaseChecks ? 'Nothing new. Release checks run every 6 h.' : 'Nothing new. Release checks are off (Library → ☰ → Sync settings).' })); return; }
   // the rows first, their covers as they come (200 per message, top first): at 2,000 unread, waiting for all took seconds
   const thumbs = new Map(); // cover key -> the empty thumbnails waiting for it
   for (const e of list) {

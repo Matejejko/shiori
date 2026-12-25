@@ -72,6 +72,7 @@ export function openEditor(id) {
     // checked before anything is sent: a bad number must not leave the other edits half saved
     const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
     if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
+    if (pc === null && init.progress !== '') throw new Error('Enter a chapter number (0 to start over)');
     // finished before and moved to Completed again: keep that date or use today (the reading box asks the same)
     if (cur.folder === COMPLETED && e.folder !== COMPLETED && e.endTs && cur.endTs === e.endTs) {
       const was = new Date(e.endTs).toLocaleDateString();
@@ -156,7 +157,7 @@ export function openEditor(id) {
         h('div', { class: 'full' }, h('div', { class: 'lbl', text: 'Cover' }),
           h('div', { class: 'row tight' },
             h('button', { type: 'button', class: 'ghost', text: 'Find cover', attrs: { title: 'Look the cover up on the site' }, on: { click: () => coverAction(() => send('findCover', { id })) } }),
-            h('button', { type: 'button', class: 'ghost', text: 'Upload image…', on: { click: () => f.coverFile.click() } }),
+            h('button', { type: 'button', class: 'ghost', text: 'Upload image…', on: { click: () => { f.coverFile.value = ''; f.coverFile.click(); } } }),
             f.coverFile))),
       ),
     h('div', { class: 'ed-foot' },

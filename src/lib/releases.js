@@ -1,8 +1,8 @@
 // Release checks: fetch a series' chapter list, update latest/next.
 
 import { withField } from './mangapin.js';
-import { getAdapter, listRequest, extractChapters, urlsIn } from './adapters.js';
-import { locate, seriesOf } from './tracker.js';
+import { getAdapter, listRequest, extractChapters, urlsIn, chapterUrl } from './adapters.js';
+import { locate, seriesOf, freshNext } from './tracker.js';
 import { privateUrl } from './cover.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
@@ -13,6 +13,8 @@ export function isBlockedPage(text) {
   return /<title>\s*(Just a moment\.\.\.|Attention Required!|Access denied)/i.test(head)
     || /cf_chl_opt|cf-chl-widget|cf-error-details/i.test(head); // not "challenge-platform": normal pages load that script too
 }
+
+const linkOf = (e, ch) => { try { return chapterUrl(e, ch); } catch { return null; /* no link for it */ } };
 
 /**
  * Apply a fetched chapter list to an entry. Returns the new entry, or null if nothing changed.
@@ -36,8 +38,11 @@ export function applyChapters(entry, chapters, now = Date.now(), { complete = tr
   // is not necessarily the next one: only accept it if it is directly after the read one.
   if (!complete) ahead = ahead.filter((c) => c.chap <= (Number.isFinite(read) ? Math.floor(read) + 1 : 1));
   if (ahead.length) {
-    const n = ahead[0];
-    if (!entry.next || entry.next.chap !== n.chap) {
+    const n = ahead[0], link = linkOf(entry, n);
+    // the same chapter: its address changed on the site (a partial list may only show another upload of it),
+    // or you moved back since it was found (see freshNext) and the list says it is still the next one
+    const moved = complete && link && link !== linkOf(entry, entry.next);
+    if (!entry.next || entry.next.chap !== n.chap || moved || (!freshNext(entry) && now > entry.progress.ts)) {
       const next = { chap: n.chap };
       if (n.slug) next.slug = n.slug;
       if (n.id) next.id = String(n.id);
@@ -50,10 +55,6 @@ export function applyChapters(entry, chapters, now = Date.now(), { complete = tr
   return withField(out, 'ts', Math.max(now, entry.ts || 0));
 }
 
-/**
- * A site Shiori has no adapter for: the series page, from the stored path (as the site writes it:
- * some answer an added "/" with a redirect to plain http) or address. Null on known sites.
- */
 /** Its own address, where that is a series page outside its path: its chapters live elsewhere (Add series on /manga/x/ of a /x-chapter-3/ site). */
 function listPage(e, slug) {
   let u;
@@ -62,6 +63,10 @@ function listPage(e, slug) {
   if (!/^https?:$/.test(u.protocol) || u.hostname !== e.siteId || p === slug || p.startsWith(`${slug}/`)) return null;
   return typeof seriesOf(u.href)?.chap === 'number' ? null : u.href;
 }
+/**
+ * A site Shiori has no adapter for: the series page, from the stored path (as the site writes it:
+ * some answer an added "/" with a redirect to plain http) or address. Null on known sites.
+ */
 function genericSeriesPage(e) {
   // MangaPin's own reader (my.mangapin.com/read/…) draws everything by script: no chapter links to find
   if (getAdapter(e.siteId) || /^(www\.)?my\.mangapin\.com$/i.test(String(e.siteId))) return null;
@@ -110,7 +115,10 @@ export async function fetchChapters(entry, fetchText) {
     const text = await fetchText(r);
     const res = extractChapters(entry, text, r, ctx);
     if (res.ctx) ctx = { ...ctx, ...res.ctx };
-    for (const c of res.chapters) if (!all.has(c.chap) || res.complete) all.set(c.chap, c);
+    for (const c of res.chapters) {
+      const had = all.get(c.chap); // of several uploads of the next chapter, the one already linked stays
+      if (!had || (res.complete && !(entry.next?.chap === c.chap && linkOf(entry, had) === linkOf(entry, entry.next)))) all.set(c.chap, c);
+    }
     if (res.complete && res.chapters.length) complete = true;
   }
   return { chapters: [...all.values()], complete };
@@ -122,7 +130,7 @@ export function dueEntries(lib, { folder = 1, checked = {}, now = Date.now(), in
   for (const id of lib.order) {
     const e = lib.entries.get(id);
     if (!e || e.folder !== folder || !canCheck(e)) continue;
-    if ((checked[id] || 0) + interval > now) continue;
+    if (Math.abs(now - (checked[id] || 0)) < interval) continue; // (abs: a time noted while the clock ran ahead holds nothing back)
     out.push(e);
   }
   return out;

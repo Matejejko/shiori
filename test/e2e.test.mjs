@@ -2,7 +2,7 @@
 // Skips when Playwright is not installed. The sync part needs an OpenCloud (see sync.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -630,8 +630,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await pop.waitForFunction((n) => document.querySelectorAll('#unread li .title').length === n, n1, { timeout: 4000 });
       assert.equal(await pop.$$eval('#unread img.thumb', (l) => l.length), 0);
       await pop.waitForFunction(() => document.querySelectorAll('#unread img.thumb').length > 0, null, { timeout: 12000 });
+      // nothing new: what it says about the checks is what they do (99: a folder with no series)
+      for (const [releaseChecks, says] of [[true, /run every 6 h/], [false, /checks are off/]]) {
+        await sw.evaluate((c) => self.shiori.store.setConfig(c), { releaseChecks, releaseFolder: 99 });
+        await pop.reload();
+        await pop.waitForSelector('#unread li');
+        assert.match(await pop.textContent('#unread'), says);
+      }
     } finally {
-      await sw.evaluate(() => { self.shiori.handlers.covers = self.shiori.realCovers; });
+      await sw.evaluate(async () => { self.shiori.handlers.covers = self.shiori.realCovers; await self.shiori.store.setConfig({ releaseChecks: true, releaseFolder: 1 }); });
       await pop.close();
     }
   });
@@ -742,6 +749,21 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(async () => { const { confirmBox } = await import('./shared.js'); const p = confirmBox('t', 'b', 'OK'); const l = document.querySelector('#confirm button[value=cancel]').textContent; document.querySelector('#confirm').close(); await p; return l; }), 'Cancel');
   });
 
+  await t.test('the series window: an emptied Progress is not saved as "nothing changed": it asks for a number, and nothing else is saved yet', async () => {
+    const before = await sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.folder === 1 && e.progress?.chap > 0));
+    await app.click(`#grid .tile[data-id="${before.id}"]`);
+    await app.waitForSelector('dialog#edit[open]');
+    await app.click('#edit .edit-toggle');
+    await app.fill('#edit label:has-text("Progress") input', '');
+    await app.fill('#edit label:has-text("Score") input', '3');
+    await app.click('#edit button[type=submit]');
+    await app.waitForFunction(() => /Enter a chapter number/.test(document.querySelector('#edit .ed-foot .small')?.textContent || ''), null, { timeout: 5000 });
+    assert.equal(await app.evaluate(() => document.querySelector('#edit').open), true);
+    assert.deepEqual(await sw.evaluate((i) => self.shiori.store.getEntry(i), before.id), before);
+    await app.keyboard.press('Escape'); await app.keyboard.press('Escape');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+  });
+
   await t.test('the series window: a tag another series spells otherwise shows ticked, and stays when you change the tags', async () => {
     // the page's first series is where the tag list takes a spelling from
     const [a, b] = await app.evaluate(async () => (await import('./shared.js')).state.lib.entries.slice(0, 2).map((e) => e.id));
@@ -814,6 +836,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(() => document.querySelector('#edit').classList.contains('editing')), true);
     assert.equal(await app.inputValue('#edit .ed-body input[type=number][step=any]:not([min])'), '7');
     assert.equal(await app.textContent('#edit .ed-title'), id);
+    await Promise.all([app.waitForEvent('filechooser'), app.click('#edit button:has-text("Upload image")')]);
+    assert.equal(await app.$eval('#edit input[type=file]', (el) => el.files.length), 0, 'the same file can be picked again');
     await app.keyboard.press('Escape'); // unsaved edits: the first Escape warns
     await app.keyboard.press('Escape');
     await app.waitForFunction(() => !document.querySelector('dialog#edit').open);
@@ -1380,8 +1404,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.deepEqual(await notices(), []);
     await remind(Date.now() + 60e3); // not due yet
     assert.deepEqual(await notices(), []);
-    await remind(Date.now() - 1);
+    await remind(Date.now() + 400 * 864e5); // set while the clock ran a year ahead: due now
     assert.ok(Math.abs(await due() - Date.now() - 30 * 864e5) < 60e3);
+    assert.equal((await notices()).length, 1);
     await app.waitForSelector('#notices .notice');
     assert.match(await app.textContent('#notices'), /Back up your library.*only in this browser.*Open Import \/ Export/);
     await app.click('#notices .notice button:not(.x)'); // on the library page: switches to Import / Export
@@ -1442,6 +1467,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       assert.equal(kept.latest, '99.0.0');
       assert.ok(Array.isArray(kept.sites.comix) && kept.sites.comix.length > 0);
       assert.ok(Math.abs(kept.at - (Date.now() - 23 * 3600e3)) < 60e3);
+      // read while the clock ran a month ahead: read again now, not in a month
+      const again = await sw.evaluate(async () => {
+        const { siteList: l } = await chrome.storage.local.get('siteList');
+        await chrome.storage.local.set({ siteList: { ...l, at: Date.now() + 30 * 86400e3 } });
+        await self.shiori.checkUpdate();
+        return (await chrome.storage.local.get('siteList')).siteList.at;
+      });
+      assert.ok(Math.abs(again - Date.now()) < 60e3);
       // a notice for the version you now have is not shown
       await sw.evaluate((v) => chrome.storage.local.set({ notices: [{ kind: 'update', version: v, nid: 'u1', at: Date.now() }] }), mine);
       assert.deepEqual(await sw.evaluate(() => self.shiori.handlers.notices()), []);
@@ -2236,6 +2269,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     } finally { await pg.close(); await ctx.unroute('https://themesia.example/**'); }
   });
 
+  await t.test('Pin refuses a tracker\'s page (MyAnimeList…), as Add series and Move do', async () => {
+    await ctx.route('https://myanimelist.net/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Berserk | Manga - MyAnimeList.net</title><h1>Berserk</h1>' }));
+    const pg = await ctx.newPage();
+    try {
+      await pg.goto('https://myanimelist.net/manga/2/Berserk');
+      const r = await sw.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: 'https://myanimelist.net/*' });
+        return self.shiori.handlers.pin({ tabId: tab.id, folder: 1 }).then(async ({ id }) => { await self.shiori.handlers.remove({ id }); return 'pinned'; }, (e) => e.message);
+      });
+      assert.match(r, /^myanimelist\.net is a tracker/);
+    } finally { await pg.close(); await ctx.unroute('https://myanimelist.net/**'); }
+  });
+
   await t.test('Move and Restore: the next chapter you read there before is taken; one further on asks in a notice (Save ch N); Move refuses the home network, a tracker and a page that doesn\'t exist', async () => {
     const page = readFileSync(join(SITE_FIXTURES, 'arena-series.html'), 'utf8');
     await ctx.route('https://arenascan.com/manga/e2e-move-*/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: page }));
@@ -2323,6 +2369,36 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(text.includes('CSV Moon,https://e2e-csv.example/manga/csv-moon,e2e-csv.example,Planned,4,'), 'the new series is in it');
     await sw.evaluate(async (id) => { await self.shiori.handlers.remove({ id }); }, moon.id);
     await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('Import: the same file picked again is read again (a CSV fixed after its dry run); one that can\'t be read says so', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shiori-csv-')), file = join(dir, 'list.csv');
+    const row = (n) => `Series ${n},https://e2e-csv.example/manga/again-${n}/\n`;
+    const cdp = await ctx.newCDPSession(app);
+    // through the browser, as you pick one: Playwright's own setInputFiles sends "change" for the same file too
+    const pick = async (path) => {
+      await Promise.all([app.waitForEvent('filechooser'), app.click('#file')]);
+      const { root: doc } = await cdp.send('DOM.getDocument');
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.nodeId, selector: '#file' });
+      await cdp.send('DOM.setFileInputFiles', { nodeId, files: [path] });
+    };
+    const inFile = (n) => app.waitForFunction((t) => document.querySelector('#summary dl dd')?.textContent === t, `${n} series`, { timeout: 5000 });
+    try {
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
+      await app.check('input[name=source][value=csv]');
+      writeFileSync(file, `Name,URL\n${row(1)}`);
+      await pick(file);
+      await inFile(1);
+      writeFileSync(file, `Name,URL\n${row(1)}${row(2)}`);
+      await pick(file);
+      await inFile(2);
+      await pick(join(dir, 'gone.csv'));
+      await app.waitForFunction(() => /Cannot read the file/.test(document.querySelector('#summary .err-text')?.textContent || ''), null, { timeout: 5000 });
+    } finally {
+      await cdp.detach();
+      rmSync(dir, { recursive: true, force: true });
+      await app.click('#folderTabs button[data-folder=""]');
+    }
   });
 
   await t.test('Add series: by its address on any manga site, named from the page, at the chapter in the address; one you have opens; the home network is refused', async () => {
