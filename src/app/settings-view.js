@@ -3,7 +3,7 @@ import { api, h, clear, send, ago, labelName, safeHttpUrl, applyTheme } from '..
 import { DEFAULT_LABELS } from '../lib/labels.js';
 import { ACCENTS, DEFAULT_ACCENT, accentOf } from '../lib/page-indicator.js';
 import { load } from './app.js';
-import { $, knownKeys, labelFor, state } from './shared.js';
+import { $, closeOutside, knownKeys, labelFor, state } from './shared.js';
 
 // ---------------------------------------------------------------------------------------
 // settings
@@ -76,7 +76,7 @@ $('copyDiag').addEventListener('click', async () => {
   } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
 });
 $('syncHelpOpen').addEventListener('click', () => $('syncHelp').showModal());
-$('syncHelp').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); }); // click outside closes
+closeOutside($('syncHelp'));
 $('settings').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const { cfg, token } = formCfg();
@@ -92,6 +92,7 @@ $('settings').addEventListener('submit', async (ev) => {
   msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
   if (state.st) state.st.cfg = saved;
   renderSettings();
+  load(); // the sync state on top too
 });
 $('test').addEventListener('click', async () => {
   const { cfg, token } = formCfg();

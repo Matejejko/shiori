@@ -3,9 +3,10 @@
 import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
-import { fillCovers, renderFilters, renderGrid } from './grid.js';
+import { refreshEditor } from './editor.js';
+import { fillCovers, holdPlace, renderFilters, renderGrid } from './grid.js';
 import { renderLabels, renderPrefs, renderReleaseFolder, renderSettings, renderStatus } from './settings-view.js';
-import { $, announce, knownKeys, labelFor, state } from './shared.js';
+import { $, announce, keepFocus, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
 import { renderDuplicates } from './duplicates-view.js';
@@ -49,7 +50,9 @@ function renderFolderTabs() {
   const count = (f) => state.lib.entries.filter((e) => f === '' || String(e.folder) === f).length;
   const tab = (f, name) => h('button', { type: 'button', class: 'tab', dataset: { tab: 'library', folder: f } },
     name, h('span', { class: 'count', text: String(count(f)) }));
-  clear(nav).append(tab('', 'All'), ...knownKeys('folder').map((f) => tab(String(f), labelFor('folder', f))));
+  const folders = knownKeys('folder').map(String);
+  if (state.folder && !folders.includes(state.folder)) state.folder = ''; // the one shown is gone (its last series left it): all, not an empty page
+  keepFocus(nav, () => clear(nav).append(tab('', 'All'), ...folders.map((f) => tab(f, labelFor('folder', f)))));
   if (!document.body.classList.contains('in-settings')) showTab('library', state.folder);
 }
 
@@ -63,10 +66,13 @@ export async function load() {
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);
   renderSyncPill();
+  const back = holdPlace();
   renderFilters();
   renderFolderTabs(); // draws the grid too (showTab), when the library is in front
+  back();
+  refreshEditor();
   renderNotices();
-  if (!$('tab-stats').hidden) renderStats();
+  if (!$('tab-stats').hidden) keepFocus($('stats'), renderStats);
   if (!$('tab-settings').hidden) renderStatus(st);
   // opened before the first load: drawn without your settings and folders
   if (first && !$('tab-prefs').hidden) { renderPrefs(); renderLabels(); }

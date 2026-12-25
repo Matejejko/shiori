@@ -31,7 +31,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
   const library = async (list) => {
     await sw.evaluate(async (list) => {
       const { store } = self.shiori, now = Date.now();
-      await store.setConfig({ releaseChecks: false, releaseFolder: 1 });
+      await store.setConfig({ releaseChecks: false, releaseFolder: 1, autoSync: false }); // (nor does a sync bring an earlier step's series back)
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
         lib.entries.clear(); lib.meta.clear(); lib.order.length = 0; lib.trash = {};
@@ -580,6 +580,127 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
       await sw.evaluate(() => Object.assign(self.shiori.handlers, self.e2eReal));
       await app.goto(`${base}/src/app/app.html`);
     }
+  });
+
+  await t.test('a change in another tab (a chapter read, a sync): the page keeps its place, and the open window shows it with its message and focus', async () => {
+    await library(Array.from({ length: 300 }, (_, i) => ({ id: `Many${String(i).padStart(6, '0')}`, name: `Many ${String(i).padStart(3, '0')} ${'long name '.repeat(i % 7)}`, progress: { chap: 5, ts: 1 }, latest: { chap: 9, ts: 1 } })));
+    const read = (id, chap) => sw.evaluate(([id, chap]) => self.shiori.handlers.setProgress({ id, chap, manual: true }), [id, chap]);
+    const top = () => app.evaluate(() => { const t = [...document.querySelectorAll('#grid .tile')].find((x) => x.getBoundingClientRect().bottom > 0); return [t.dataset.id, Math.round(t.getBoundingClientRect().top)]; });
+    await app.mouse.move(640, 500);
+    for (let i = 0; i < 12; i++) { await app.mouse.wheel(0, 500); await app.waitForTimeout(40); }
+    await app.waitForTimeout(200);
+    const was = await top();
+    assert.ok(was[0] > 'Many000060', `scrolled down: ${was}`);
+    await read('Many000001', 6);
+    await app.waitForFunction(() => /Read 6 \/ 9/.test(document.querySelector('#grid .tile[data-id=Many000001]').textContent));
+    await app.waitForTimeout(300);
+    const now = await top();
+    assert.equal(now[0], was[0]); assert.ok(Math.abs(now[1] - was[1]) <= 2, `${was} -> ${now}`);
+    // the window of a series that is read on meanwhile
+    const id = now[0].replace(/\d+$/, (n) => String(Number(n) + 14).padStart(n.length, '0'));
+    await app.click(tile(id));
+    await app.focus('#edit .edit-toggle');
+    await app.evaluate(() => { document.querySelector('#edit .ed-foot [role=status]').textContent = 'No new chapters.'; });
+    await read(id, 7);
+    await app.waitForFunction(() => document.querySelector('#edit .num.big').textContent === '7');
+    assert.deepEqual(await app.evaluate(() => [document.activeElement.textContent, document.querySelector('#edit .ed-foot [role=status]').textContent]), ['Edit details', 'No new chapters.']);
+    await app.click('#edit .edit-toggle');
+    assert.equal(await app.inputValue('#edit fieldset >> nth=0 >> input >> nth=0'), '7');
+    // while you edit, nothing changes under your hands
+    await app.fill('#edit fieldset >> nth=0 >> input >> nth=1', '8');
+    await read(id, 8);
+    await app.waitForFunction((id) => /Read 8 \/ 9/.test(document.querySelector(`#grid .tile[data-id=${id}]`).textContent), id);
+    assert.equal(await app.inputValue('#edit fieldset >> nth=0 >> input >> nth=1'), '8');
+    // closed: the keyboard is on its tile again, though the library was drawn again meanwhile
+    await app.keyboard.press('Escape');
+    await app.fill('#edit fieldset >> nth=0 >> input >> nth=1', '6'); // typed on after the warning: asked again
+    await app.keyboard.press('Escape');
+    assert.equal(await app.isVisible('dialog#edit'), true);
+    await app.keyboard.press('Escape');
+    assert.equal(await app.isVisible('dialog#edit'), false);
+    await app.waitForFunction((id) => document.activeElement.dataset.id === id, id);
+  });
+
+  await t.test('the series window: a selection dragged out of it or a double click on the tile does not close it; Move does not erase a half-typed score; short screens reach every button', async () => {
+    await library([{ id: 'DragOut001', name: 'Drag Out', score: 9 }, { id: 'OtherWin02', name: 'Other', slug: '/manga/other' }]);
+    const box = async (sel) => { const b = await app.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    await app.click(tile('DragOut001'));
+    await app.waitForTimeout(200);
+    await app.mouse.move(...await box('#edTitle')); await app.mouse.down(); await app.mouse.move(5, 300, { steps: 5 }); await app.mouse.up();
+    assert.equal(await app.isVisible('dialog#edit'), true, 'dragged out');
+    await app.mouse.click(5, 300);
+    assert.equal(await app.isVisible('dialog#edit'), false, 'a click outside closes it');
+    const [x] = await box(tile('DragOut001')), y = (await app.locator(tile('DragOut001')).boundingBox()).y + 20;
+    await app.mouse.dblclick(x, y);
+    await app.waitForTimeout(200);
+    assert.equal(await app.isVisible('dialog#edit'), true, 'double click');
+    // "e" alone is no number: the browser gives an empty value for it
+    await app.click('#edit .edit-toggle');
+    const score = app.locator('#edit fieldset >> nth=0 >> input >> nth=1');
+    await score.focus(); await app.keyboard.press('Control+A'); await app.keyboard.type('1e');
+    await app.click('#edit .move-open'); await app.fill('#edit .move-panel input', 'https://new.example/manga/drag-out');
+    await app.click('#edit .move-panel button:has-text("Move")');
+    await app.waitForTimeout(300);
+    assert.equal((await entry('DragOut001'))?.score, 9);
+    await app.keyboard.press('Escape'); await app.keyboard.press('Escape');
+    // a Save that takes long does not close the window you opened meanwhile
+    await app.click(tile('DragOut001')); await app.click('#edit .edit-toggle');
+    await sw.evaluate(() => { const H = self.shiori.handlers, real = H.edit; H.edit = (m) => new Promise((r) => { self.e2eSave = r; }).then(() => { H.edit = real; return real(m); }); });
+    await score.fill('7'); await app.click('#edit button[type=submit]');
+    await app.keyboard.press('Escape'); await app.keyboard.press('Escape');
+    await app.click(tile('OtherWin02'));
+    await sw.evaluate(() => self.e2eSave());
+    for (let i = 0; i < 40 && (await entry('DragOut001')).score !== 7; i++) await app.waitForTimeout(50);
+    await app.waitForTimeout(400);
+    assert.deepEqual([await app.isVisible('dialog#edit'), await app.textContent('#edTitle')], [true, 'Other']);
+    // 1366x768 at 200% zoom
+    await app.setViewportSize({ width: 683, height: 330 });
+    await app.click('#edit .edit-toggle');
+    await app.locator('#edit button[type=submit]').scrollIntoViewIfNeeded();
+    const b = await app.locator('#edit button[type=submit]').boundingBox(), d = await app.locator('dialog#edit').boundingBox();
+    assert.ok(b.y >= d.y && b.y + b.height <= d.y + d.height && d.y + d.height <= 330, JSON.stringify([b, d]));
+    await app.setViewportSize({ width: 1280, height: 720 });
+    await app.keyboard.press('Escape');
+  });
+
+  await t.test('a folder whose last series left it shows the whole library; an empty import file is refused in words; no server, no "Sync error"', async () => {
+    await library([{ id: 'LastOne001', name: 'Last One', folder: 78 }, { id: 'StaysHere1', name: 'Stays' }]);
+    await app.click('#folderTabs button[data-folder="78"]');
+    await sw.evaluate(() => self.shiori.handlers.edit({ id: 'LastOne001', patch: { folder: 1 } }));
+    await app.waitForFunction(() => document.querySelectorAll('#grid .tile').length === 2);
+    assert.equal(await app.getAttribute('#folderTabs .tab.on', 'data-folder'), '');
+    await app.focus('#folderTabs button[data-folder="1"]');
+    await sw.evaluate(() => self.shiori.handlers.edit({ id: 'LastOne001', patch: { name: 'Renamed' } }));
+    await app.waitForFunction(() => /Renamed/.test(document.querySelector('#grid').textContent));
+    assert.equal(await app.evaluate(() => document.activeElement.dataset.folder), '1');
+    await app.click('#openSettings'); await app.click('#menu [data-tab=io]');
+    await app.setInputFiles('#tab-io input[type=file]', { name: 'empty.json', mimeType: 'application/json', buffer: Buffer.alloc(0) });
+    await app.waitForFunction(() => /Cannot import/.test(document.querySelector('#summary').textContent));
+    await twoComputers(); // (a server is set up here)
+    await sw.evaluate(() => self.shiori.store.setSyncState({ lastError: 'made up', lastAttempt: Date.now() + 1e6 }));
+    await app.goto(`${base}/src/app/app.html`);
+    await app.waitForFunction(() => document.querySelector('#sync').textContent === 'Sync error');
+    await app.click('#openSettings'); await app.click('#menu [data-tab=settings]');
+    await app.fill('#settings [name=davUrl]', ''); await app.click('#settings button[type=submit]');
+    await app.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
+    await app.waitForFunction(() => document.querySelector('#sync').textContent === 'Sync not set up');
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('the popup: Set pressed twice shows the series once', async () => {
+    await library([{ id: 'PopTwice01', name: 'Pop Twice', slug: '/manga/pop-twice', progress: { chap: 3, ts: 1 } }]);
+    await ctx.route('https://old.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Pop Twice</title>' }));
+    const site = await ctx.newPage(), pop = await ctx.newPage();
+    try {
+      await site.goto('https://old.example/manga/pop-twice');
+      const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://old.example/*' }))[0].id);
+      await pop.goto(`${base}/src/popup/popup.html?tab=${tabId}`);
+      await pop.fill('#current input.chap', '4');
+      await pop.evaluate(() => { const f = document.querySelector('#current form'); f.requestSubmit(); f.requestSubmit(); });
+      await pop.waitForFunction(() => /Read 4/.test(document.querySelector('#current').textContent));
+      await pop.waitForTimeout(400);
+      assert.equal(await pop.locator('#current .title').count(), 1);
+    } finally { await site.close(); await pop.close(); await ctx.unroute('https://old.example/**'); }
   });
 
   await t.test('no console errors on the library page', () => {

@@ -17,7 +17,7 @@ async function importFile(opts) {
 async function dryRun() {
   const box = clear($('summary'));
   const run = ++runs; // only the latest dry run may show (a Replace one syncs first and comes back late)
-  if (!fileText) return;
+  if (fileText === null) return; // (an empty file is refused, in words)
   const mode = document.querySelector('input[name=mode]:checked').value;
   const source = document.querySelector('input[name=source]:checked').value;
   box.append(h('p', { class: 'muted', text: 'Analysing…' }));
