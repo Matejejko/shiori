@@ -1096,7 +1096,7 @@ const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').tr
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
 function startAt(lib, url, siteId, slug, chap) {
   const here = seriesOf(url);
-  const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.generic ? undefined : here.chapSlug } : null;
+  const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.chapSlug } : null;
   let read = [page, seenFor(lib.seen, siteId, slug)].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
   if (chap === null) read = null;
   else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap < 1e6 && chap !== read?.chap) read = { chap };
@@ -1317,6 +1317,7 @@ const handlers = {
   async library() {
     const lib = await store.loadLibrary();
     const { relerr = {} } = await api.storage.local.get('relerr');
+    const chapLink = (e, ch) => { try { return typeof ch?.chap === 'number' ? chapterUrl(e, ch) : null; } catch { return null; } }; // no link for it
     return {
       entries: lib.order.map((id) => lib.entries.get(id)),
       labels: lib.labels,
@@ -1327,7 +1328,7 @@ const handlers = {
         const e = lib.entries.get(id);
         // as the reading box: a next found before you set progress back would skip chapters (and reading it undo that)
         const next = e.next && (!e.progress || (e.next.chap > e.progress.chap && freshNext(e))) ? e.next : null;
-        return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: next ? chapterUrl(e, next) : null }];
+        return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: chapLink(e, next), last: chapLink(e, e.progress) }];
       })),
     };
   },

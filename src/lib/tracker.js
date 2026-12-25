@@ -105,7 +105,7 @@ export function locator(lib) {
     }
     if (!best) return { entry: null, match: null };
     const chap = genericChapter(best.rest);
-    return { entry: best.e, match: { siteId: best.e.siteId, slug: best.e.slug, kind: chap === null ? 'series' : 'chapter', chap: chap ?? undefined, generic: true } };
+    return { entry: best.e, match: { siteId: best.e.siteId, slug: best.e.slug, kind: chap === null ? 'series' : 'chapter', chap: chap ?? undefined, chapSlug: chap === null ? undefined : u.pathname, generic: true } };
   };
 }
 
@@ -124,7 +124,7 @@ function seriesRest(path, p) {
 export function trackVisit(lib, url, now = Date.now(), { bumpLatest = true } = {}) {
   const { entry, match } = locate(lib, url);
   if (!entry || !match || match.kind !== 'chapter' || typeof match.chap !== 'number') return null;
-  const changed = setProgress(lib, entry.id, match.chap, { slug: match.generic ? undefined : match.chapSlug, now });
+  const changed = setProgress(lib, entry.id, match.chap, { slug: match.chapSlug, now });
   if (!changed) return null;
   let e = lib.entries.get(entry.id);
   if (bumpLatest && (!e.latest || typeof e.latest.chap !== 'number' || e.latest.chap < match.chap)) {
@@ -201,7 +201,8 @@ export function seriesOf(url) {
   const slug = (tail ? u.pathname.slice(0, tail.index) : u.pathname).replace(/\/+$/, '') || '/';
   if (LIST_PATH.test(slug)) return null;
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
-  return { siteId: u.hostname, slug, chap: genericChapter(tail ? tail[0] : u.pathname), generic: true };
+  const chap = genericChapter(tail ? tail[0] : u.pathname);
+  return { siteId: u.hostname, slug, chap, chapSlug: chap === null ? undefined : u.pathname, generic: true };
 }
 
 /**

@@ -71,6 +71,24 @@ export async function loadPlaywright() {
   } catch { return null; }
 }
 
+/** Headless Chromium with this checkout's Shiori loaded, in a profile of its own. */
+export function launchShiori(pw, profile, env = null) {
+  return pw.chromium.launchPersistentContext(profile, {
+    headless: true,
+    channel: 'chromium',
+    acceptDownloads: true,
+    // covers.e2e.example: the test's image server on this machine (Shiori refuses local addresses for covers);
+    // github.com: a tab Shiori opens there (the update notice) goes nowhere (behind an HTTPS proxy, which
+    // resolves names itself, it does load the page)
+    // e2e-drop/e2e-big.example: a site on this machine that cuts its pages off or sends too much
+    // e2e-redirect.example: a site on this machine that sends Shiori on to the home network
+    // everything else: nowhere (no proxy either), but this machine and the WebDAV server of the sync tests. The
+    // extension checks series and finds covers by itself: run with a real export, it would ask the real sites
+    args: [`--disable-extensions-except=${dirname(here)}`, `--load-extension=${dirname(here)}`, '--no-proxy-server',
+      `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP e2e-redirect.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
+  });
+}
+
 // ---- comparing libraries with the files they came from ---------------------------------
 // What a library keeps of a MangaPin file: its entries in order (byte for byte, except that tag
 // numbers become names) + the covers they reference.

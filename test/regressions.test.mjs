@@ -8,7 +8,7 @@ import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
 import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry } from '../src/lib/library.js';
-import { locate, seriesOf } from '../src/lib/tracker.js';
+import { locate, seriesOf, trackVisit, pageInfo } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
 import { fakeDav } from './fakedav.mjs';
@@ -133,6 +133,17 @@ test('generic sites: a longer series path is not swallowed by a shorter pinned o
   assert.equal(locate(lib, 'https://mangasite.example/manga/tower-of-god/chapter-600').entry, null);
   assert.equal(locate(lib, 'https://www.webtoon.xyz/read/solo-leveling/chapter-60/').match.chap, 60);
   assert.equal(locate(lib, 'https://www.webtoon.xyz/read/solo-leveling-chapter-61/').match.chap, 61);
+});
+
+test('a site without built-in support: the chapter you read keeps its address, for "Back to ch N"', () => {
+  const lib = emptyLibrary(), site = 'https://e2e-any.example';
+  addEntry(lib, { siteId: 'e2e-any.example', slug: '/manga/café', name: 'C', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'GenericBk1' });
+  assert.equal(pageInfo(lib, `${site}/manga/caf%C3%A9`).lastUrl, null); // not started
+  trackVisit(lib, `${site}/manga/caf%C3%A9/chapter-1/?from=list#p2`, 100);
+  assert.deepEqual(lib.entries.get('GenericBk1').progress, { chap: 1, slug: '/manga/caf%C3%A9/chapter-1/', ts: 100 });
+  assert.equal(pageInfo(lib, `${site}/manga/caf%C3%A9`).lastUrl, `${site}/manga/caf%C3%A9/chapter-1/`);
+  setProgress(lib, 'GenericBk1', 9, { manual: true, now: 200 }); // typed by hand: no address known, none made up
+  assert.equal(pageInfo(lib, `${site}/manga/caf%C3%A9`).lastUrl, null);
 });
 
 test('thunderscans: a dash-less chapter path resolves against the pinned series', () => {
@@ -454,7 +465,7 @@ test('any manga site: series and chapter pages are recognised from the page; boo
   assert.equal(genericCandidate('https://m.example/about', 'Some Scans'), true);
   assert.equal(genericCandidate('https://m.example/x/chapter-3'), true);
   // "chapter/N" addresses; a bare chapter id ("/chapter/3355938") is no series
-  assert.deepEqual(seriesOf('https://m.example/comics/abc/chapter/26'), { siteId: 'm.example', slug: '/comics/abc', chap: 26, generic: true });
+  assert.deepEqual(seriesOf('https://m.example/comics/abc/chapter/26'), { siteId: 'm.example', slug: '/comics/abc', chap: 26, chapSlug: '/comics/abc/chapter/26', generic: true });
   assert.equal(seriesOf('https://m.example/chapter/3355938').slug, '/');
   const lib = emptyLibrary();
   assert.equal(pageInfo(lib, pages['nyx-chapter'].url), null); // not without asking the page
