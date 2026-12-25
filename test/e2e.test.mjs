@@ -630,8 +630,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await pop.waitForFunction((n) => document.querySelectorAll('#unread li .title').length === n, n1, { timeout: 4000 });
       assert.equal(await pop.$$eval('#unread img.thumb', (l) => l.length), 0);
       await pop.waitForFunction(() => document.querySelectorAll('#unread img.thumb').length > 0, null, { timeout: 12000 });
+      // nothing new: what it says about the checks is what they do (99: a folder with no series)
+      for (const [releaseChecks, says] of [[true, /run every 6 h/], [false, /checks are off/]]) {
+        await sw.evaluate((c) => self.shiori.store.setConfig(c), { releaseChecks, releaseFolder: 99 });
+        await pop.reload();
+        await pop.waitForSelector('#unread li');
+        assert.match(await pop.textContent('#unread'), says);
+      }
     } finally {
-      await sw.evaluate(() => { self.shiori.handlers.covers = self.shiori.realCovers; });
+      await sw.evaluate(async () => { self.shiori.handlers.covers = self.shiori.realCovers; await self.shiori.store.setConfig({ releaseChecks: true, releaseFolder: 1 }); });
       await pop.close();
     }
   });
