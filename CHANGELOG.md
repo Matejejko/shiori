@@ -26,6 +26,7 @@ New ways to keep a big library in order. It syncs with 0.7: update your computer
   new site. Shiori finds the others there, checks each page's title, and shows you the list before anything
   moves. It opens a page every 1.5 seconds or so, so 100 series take a few minutes. It can't do this on sites
   with an id in each address (Comix, Kagane, MangaDex, MangaFire, Weeb Central).
+- **The ☰ menu shows the version you have,** at the bottom.
 
 ### Fixes
 

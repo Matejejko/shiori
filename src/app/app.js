@@ -41,6 +41,7 @@ $('folderTabs').addEventListener('click', (ev) => { const b = ev.target.closest(
 for (const b of $('settingsNav').querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
 // ☰ menu (a popover: closes on outside click / Escape by itself)
 for (const b of $('menu').querySelectorAll('button')) b.addEventListener('click', () => { $('menu').hidePopover(); showTab(b.dataset.tab); });
+$('version').textContent = `Shiori ${api.runtime.getManifest().version}`;
 
 /** One tab per folder (defaults + named + used), each with its series count. */
 function renderFolderTabs() {

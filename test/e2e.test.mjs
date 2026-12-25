@@ -140,9 +140,12 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#fTag summary');
   });
 
-  await t.test('☰ menu opens the Stats page with the library totals', async () => {
+  await t.test('☰ menu shows the version in use, and opens the Stats page with the library totals', async () => {
     await app.click('#openSettings');
     await app.waitForSelector('#menu:popover-open');
+    const { version } = await app.evaluate(async () => (await fetch('/manifest.json')).json());
+    assert.equal(await app.textContent('#version', { timeout: 3000 }), `Shiori ${version}`);
+    assert.ok(await app.isVisible('#version'));
     await app.click('#menu button[data-tab=stats]');
     await app.waitForSelector('#stats .stat-tile');
     assert.equal(await app.evaluate(() => document.querySelector('#menu').matches(':popover-open')), false);

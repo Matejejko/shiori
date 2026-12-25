@@ -346,6 +346,7 @@ body:not(.in-settings) #settingsNav { display: none; }
   border-radius: var(--r-ctl); min-height: 38px; padding: 0 var(--s3);
 }
 #menu button:hover, #menu button:focus-visible { background: var(--ai-soft); filter: none; }
+#version { margin: var(--s1) 0 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: no-preference) { #menu:popover-open { animation: rise .12s ease-out; } }
 
 /* ---- Stats ------------------------------------------------------------------------- */
