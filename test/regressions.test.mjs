@@ -1577,3 +1577,38 @@ test('one absurd tag or name from an imported file does not freeze Search or Dup
   sameTitles([{ id: 'a', name: '\u0327\u0301'.repeat(50_000) }, { id: 'b', name: 'x' }]);
   assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
 });
+
+test('a MangaPin file that writes a series\' address another way still means the series you have: Replace keeps your reading, Merge adds no second one', () => {
+  const NOW = Date.now(), old = NOW - 9e8;
+  const forms = [ // [yours, the file's]
+    [['manganato', 'solo-max'], ['www.manganato.gg', '/manga/solo-max']],
+    [['foo.example', '/manga/solo-max'], ['foo.example', '/manga/solo-max/']],
+    [['foo.example', '/manga/solo-max'], ['foo.example', 'https://foo.example/manga/solo-max']],
+    [['foo.example', '/manga/solo-max'], ['www.foo.example', '/manga/solo-max']],
+    [['foo.example', '/manga/caf%C3%A9'], ['foo.example', '/manga/café']],
+  ];
+  for (const [[siteId, slug], [fSite, fSlug]] of forms) for (const mode of ['merge', 'replace']) {
+    const lib = emptyLibrary();
+    addEntry(lib, { siteId, slug, name: 'Solo Max', folder: 1, tags: [], cLang: 'en', score: 9, ts: NOW - 1e6, createTs: old, id: 'ShioriOwn1', progress: { chap: 50, ts: NOW - 1e6 } }, NOW - 1e6);
+    const text = JSON.stringify({ version: 1, entries: [{ siteId: fSite, slug: fSlug, name: 'Solo Max', folder: 1, tags: [], cLang: 'en', ts: old, createTs: old, id: 'MangaPin01', progress: { chap: 20, ts: old } }], covers: {} });
+    const { lib: out, summary } = planImport(lib, new Set(), text, mode, NOW, 'mangapin');
+    const at = `${mode}: ${fSite} ${fSlug}`;
+    assert.deepEqual([...out.entries.values()].map((e) => [e.siteId, e.slug, e.progress.chap, e.score]), [[siteId, slug, 50, 9]], at);
+    assert.deepEqual([summary.added.length, summary.removed.length], [0, 0], at);
+  }
+});
+
+test('Delete and Restore keep a chapter you set back and a score you cleared, also when an older backup is imported', async () => {
+  const NOW = Date.now(), lib = emptyLibrary();
+  addEntry(lib, { siteId: 'mangadex', slug: 'x1', name: 'X', folder: 1, tags: [], cLang: 'en', score: 3, ts: NOW - 9e6, createTs: NOW - 9e6, id: 'SetBack001', progress: { chap: 50, ts: NOW - 9e6 } }, NOW - 9e6);
+  const { exportBackup, trashEntry, restoreEntry } = await import('../src/lib/library.js');
+  const backup = exportBackup(lib, () => undefined, NOW - 8e6);
+  setProgress(lib, 'SetBack001', 10, { manual: true, now: NOW - 7e6 });
+  editEntry(lib, 'SetBack001', { score: undefined }, NOW - 7e6);
+  trashEntry(lib, 'SetBack001', NOW - 6e6);
+  restoreEntry(lib, 'SetBack001', NOW - 5e6);
+  for (const mode of ['merge', 'replace']) {
+    const out = planImport(lib, new Set(), backup, mode, NOW, 'shiori').lib;
+    assert.deepEqual([...out.entries.values()].map((e) => [e.progress.chap, e.score]), [[10, undefined]], mode);
+  }
+});
