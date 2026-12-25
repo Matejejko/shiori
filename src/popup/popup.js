@@ -29,11 +29,13 @@ async function renderCurrent(lib, cfg) {
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
   try { cur = await send('currentTab', { tabId }); } catch (e) { box.append(h('p', { class: 'muted', text: e.message })); return; }
+  clear(box); // Set pressed twice draws twice at once: only one card stays
   if (!cur.url || !/^https?:/.test(cur.url)) { box.append(h('p', { class: 'muted', text: 'Open a manga page to track or pin it.' })); return; }
 
   if (cur.entry) {
     const e = cur.entry;
     const covers = e.img ? await send('covers', { keys: [e.img] }) : {};
+    clear(box);
     const p = e.progress?.chap, l = e.latest?.chap;
     const chapHere = cur.match && cur.match.kind === 'chapter' ? cur.match.chap : null;
     const input = h('input', { type: 'number', step: 'any', min: 0, value: p ?? '', attrs: { 'aria-label': 'Chapter read' }, class: 'chap' });

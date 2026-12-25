@@ -333,6 +333,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal((await entryWhen((e) => e?.progress?.chap === 1)).progress?.chap, 1);
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-7/');
     assert.match(await boxWhen(/not saved/), /not savedChapter 7 · you were on 1.*Save ch 7No/);
+    const [wide, room] = await sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => { const m = globalThis.__shioriIndicator.root.querySelector('.main'); m.querySelector('.of').dataset.t = ' · you were on 1111.5'; return [m.scrollWidth, m.clientWidth]; } }))[0].result, tabId);
+    assert.ok(wide <= room, `the question is cut off: ${wide} > ${room}`);
     await click('confirm');
     assert.equal((await entryWhen((e) => e?.progress?.chap === 7)).progress?.chap, 7);
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-8/');

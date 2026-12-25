@@ -63,7 +63,7 @@ export function renderPageIndicator(info) {
   // shadow roots, so a page could read your series, folders and next series letter by letter
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.dataset.t = text; return n; };
   const say = (n, text) => { n.dataset.t = text; };
-  const textOf = (n) => [...n.querySelectorAll('[data-t]')].map((x) => x.dataset.t).join('');
+  const textOf = (n, sep = '') => [...n.querySelectorAll('[data-t]')].map((x) => x.dataset.t).join(sep);
   const ch = (n) => String(n);
   const http = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 
@@ -125,7 +125,7 @@ export function renderPageIndicator(info) {
     .txt { display: flex; flex-direction: column; min-width: 0; }
     .lbl { font-size: .82em; color: var(--ink2); }
     .nm { font-size: .82em; font-weight: 650; max-width: 20em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .main { font-weight: 650; overflow-wrap: anywhere; }
     .of { font-weight: 500; color: var(--ink2); }
     .new { display: inline-block; margin-${'left'}: .4em; padding: 0 .45em; border-radius: 1em; background: var(--ac); color: var(--acink); font-size: .8em; font-weight: 700; vertical-align: .1em; }
     .btn { all: unset; cursor: pointer; padding: .4em .65em; border-radius: .55em; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
@@ -375,7 +375,7 @@ export function renderPageIndicator(info) {
     const at = has(info.here) ? info.here : info.read;
     o.append(mark(), el('span', 'num', has(at) ? ch(at) : '–'));
     if (asking || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
-    o.setAttribute('aria-label', `Shiori: ${textOf(summary())}. Open`);
+    o.setAttribute('aria-label', `Shiori: ${textOf(summary(), ' ')}. Open`);
     t.append(o);
     if (canContinue) { const g = link('›', 'go', 'next', go.url); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
     return t;
