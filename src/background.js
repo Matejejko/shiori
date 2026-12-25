@@ -3,9 +3,9 @@
 
 import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
-import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
+import { normalizeTag, normalizeTags, tagKey, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, trashEntry, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
@@ -1285,6 +1285,36 @@ const handlers = {
       const ok = trashEntry(lib, id);
       if (ok) await store.saveLibrary(lib);
       return { ok };
+    });
+  },
+  // many series at once (the library's Select): one save, so all of them or none
+  async editMany({ ids, folder, addTag, removeTag }) {
+    const into = folder === undefined ? null : Number(folder), tag = addTag === undefined ? null : normalizeTag(addTag);
+    if (into !== null && !(Number.isInteger(into) && into > 0)) throw new Error('Choose a folder.');
+    if (addTag !== undefined && !tag) throw new Error('That is not a tag name: it needs a letter.');
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary(), now = Date.now();
+      let changed = 0;
+      for (const id of new Set(ids)) {
+        const e = lib.entries.get(id), patch = {};
+        if (!e) continue; // deleted meanwhile
+        const tags = Array.isArray(e.tags) ? e.tags : [], has = (t) => tags.some((x) => tagKey(x) === tagKey(t));
+        if (into !== null && into !== e.folder) patch.folder = into;
+        if (tag && !has(tag)) patch.tags = [...tags, tag];
+        if (removeTag !== undefined && has(removeTag)) patch.tags = tags.filter((x) => tagKey(x) !== tagKey(removeTag));
+        if (!Object.keys(patch).length) continue;
+        editEntry(lib, id, folderDates(e, patch, now), now); // (a Finished date from before stays)
+        changed++;
+      }
+      if (changed) await store.saveLibrary(lib);
+      return { changed };
+    });
+  },
+  async removeMany({ ids }) {
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary(), removed = trashEntries(lib, ids);
+      if (removed) await store.saveLibrary(lib);
+      return { removed };
     });
   },
   async trash() {

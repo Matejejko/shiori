@@ -41,7 +41,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .viewswitch button:last-child { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; margin-left: -1px; }
 .viewswitch button[aria-pressed="true"] { background: var(--ai-soft); font-weight: 600; }
 #count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-2); padding: 0 var(--s1); white-space: nowrap; }
-@media (max-width: 1360px) { /* one row needs about that much: search, filters, view, sort, Check releases, Add series */
+@media (max-width: 1440px) { /* one row needs about that much: search, filters, view, sort, Select, Check releases, Add series */
   .toolbar { grid-template-columns: 1fr auto; }
   .toolbar .search { grid-column: 1 / -1; }
 }
@@ -128,6 +128,29 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
   .grid.list .tile .unread { justify-self: end; }
   .grid.list .tile progress { display: none; }
 }
+
+/* Select: ticked series, and the bar that acts on them (it floats: a long library scrolls under it) */
+.grid.picking .spine::before {
+  content: ""; position: absolute; z-index: 1; top: 6px; left: 6px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--ink-2); background: var(--sheet); color: var(--ai-ink); font: 700 13px/18px system-ui, sans-serif; text-align: center;
+}
+.grid.picking .tile[aria-pressed="true"] .spine::before { content: "✓"; background: var(--ai); border-color: var(--ai); }
+.grid.picking .tile[aria-pressed="true"] .spine { box-shadow: 0 0 0 3px var(--ai); }
+.grid.picking .art.tone { padding-left: 34px; }
+.grid.list.picking .spine::before { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.grid.list.picking .tile[aria-pressed="true"] { background: var(--ai-soft); }
+.pane:has(> .pickbar:not([hidden])) { padding-bottom: 120px; } /* the last row can scroll clear of it */
+.pickbar {
+  position: fixed; z-index: 3; left: 50%; bottom: var(--s4); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * var(--s4));
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); box-sizing: border-box;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r-float); box-shadow: var(--shadow-float);
+}
+.pickbar .pair { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.pickbar input { width: 11em; }
+#pickCount { font-variant-numeric: tabular-nums; }
+#pickMsg { width: 0; min-width: 100%; } /* a line of its own, that doesn't widen the bar */
+#pick[aria-pressed="true"] { background: var(--ai-soft); font-weight: 600; }
+#pickMsg:empty { display: none; }
 
 /* states */
 #grid:empty::before { content: "Loading library…"; grid-column: 1 / -1; padding: var(--s6) 0; text-align: center; color: var(--ink-2); }

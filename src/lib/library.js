@@ -324,12 +324,22 @@ export function deleteEntry(lib, id, now = Date.now()) {
 }
 
 /** Delete a series you chose to delete: it waits in the trash for 30 days (merge.mergeTrash), on every synced device. */
-export function trashEntry(lib, id, now = Date.now()) {
-  const e = lib.entries.get(id);
-  if (!e) return false;
-  // at its tombstone's time: after a restore of its id (a replace import), also one stamped while another clock ran ahead
-  lib.trash = { ...mergeTrash(lib.trash, {}, now), [id]: { at: tombTime(metaOf(e, lib.meta.get(id)), now), e } };
-  return deleteEntry(lib, id, now);
+export const trashEntry = (lib, id, now = Date.now()) => trashEntries(lib, [id], now) > 0;
+
+/** The same for many: the trash is gone through once, not once per series. Returns how many were deleted. */
+export function trashEntries(lib, ids, now = Date.now()) {
+  const trash = mergeTrash(lib.trash, {}, now);
+  let n = 0;
+  for (const id of ids) {
+    const e = lib.entries.get(id);
+    if (!e) continue;
+    // at its tombstone's time: after a restore of its id (a replace import), also one stamped while another clock ran ahead
+    trash[id] = { at: tombTime(metaOf(e, lib.meta.get(id)), now), e };
+    deleteEntry(lib, id, now);
+    n++;
+  }
+  if (n) lib.trash = trash;
+  return n;
 }
 
 /**

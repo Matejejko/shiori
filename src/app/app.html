@@ -63,10 +63,24 @@
           <option value="read">Last read</option>
         </select>
         <span id="count" class="muted small"></span>
+        <button id="pick" type="button" class="ghost" aria-pressed="false" title="Pick several series, then move, tag or delete them together">Select</button>
         <button id="checkAll" type="button" class="ghost" title="Check releases for the release folder now">Check releases</button>
         <button id="addOpen" type="button" class="ghost">Add series</button>
         </div>
       </div>
+      <form id="pickBar" class="pickbar" aria-label="Selected series" hidden>
+        <strong id="pickCount"></strong>
+        <button id="pickAll" type="button" class="ghost"></button>
+        <span class="pair"><select name="folder" aria-label="Folder to move them to"></select>
+          <button type="button" class="ghost" data-do="move">Move</button></span>
+        <span class="pair"><input name="tag" type="text" list="pickTags" maxlength="40" placeholder="Tag" aria-label="Tag to add or remove">
+          <button type="button" class="ghost" data-do="addTag">Add tag</button>
+          <button type="button" class="ghost" data-do="removeTag">Remove tag</button></span>
+        <datalist id="pickTags"></datalist>
+        <button type="button" class="danger quiet" data-do="delete">Delete</button>
+        <button id="pickDone" type="button">Done</button>
+        <span id="pickMsg" class="small" role="status"></span>
+      </form>
       <div id="grid" class="grid"></div>
     </section>
 

@@ -6,6 +6,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPlaywright, launchShiori } from './helpers.mjs';
+import { fakeDav } from './fakedav.mjs';
+import { WebDav } from '../src/lib/webdav.js';
+import { syncOnce } from '../src/lib/sync.js';
+import { Store, MemoryArea } from '../src/lib/store.js';
+import { setProgress } from '../src/lib/library.js';
 
 const pw = await loadPlaywright();
 
@@ -40,6 +45,24 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
   };
   const tile = (id) => `#grid .tile[data-id="${id}"]`;
   const entry = (id) => sw.evaluate((i) => self.shiori.store.getEntry(i), id);
+
+  // a second computer on the same (made-up) server: { store, sync } there, and `sync` here
+  let dav = null;
+  await ctx.route('https://dav.test/**', async (route) => {
+    const req = route.request();
+    const res = await dav.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() || undefined });
+    return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+  });
+  const twoComputers = async () => {
+    dav = fakeDav();
+    await sw.evaluate(([url, user, token]) => self.shiori.handlers.saveSettings({ cfg: { davUrl: url, user, autoSync: false }, token }), [dav.root, dav.user, dav.token]);
+    const there = new Store(new MemoryArea()), client = new WebDav({ url: dav.root, user: dav.user, token: dav.token, fetch: dav.fetch });
+    const both = async () => { // here, there, and here again: what each has goes to the other
+      for (const s of [() => sw.evaluate(() => self.shiori.runSync('manual')), () => syncOnce({ store: there, dav: client }), () => sw.evaluate(() => self.shiori.runSync('manual'))]) { const r = await s(); assert.notEqual(r.ok, false, r.error); }
+    };
+    await both();
+    return { there, both, read: (id, chap) => there.withLock(async () => { const lib = await there.loadLibrary(); setProgress(lib, id, chap); await there.saveLibrary(lib); }) };
+  };
 
   await t.test('the series window: Continue to the next chapter; none known, Back to the last one read; not started, only Open series', async () => {
     const ts = Date.now() - 5000;
@@ -85,6 +108,79 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.waitForSelector('dialog#edit[open]');
     await app.keyboard.press('/');
     assert.notEqual(await focused(), 'q', 'not from behind an open window');
+    await app.keyboard.press('Escape');
+  });
+
+  await t.test('Select: ticked series are moved, tagged and deleted together; a filter that hides one drops it; the other computer\'s reading stays', async () => {
+    const ts = Date.now() - 5000;
+    await library([
+      { id: 'PickAaaa01', name: 'A', folder: 3, tags: ['Drama'], progress: { chap: 5, ts } },
+      { id: 'PickBbbb01', name: 'B', folder: 1, tags: [], endTs: 12345 },
+      { id: 'PickCccc01', name: 'C', folder: 1, tags: ['science-fiction', 'Drama'] },
+      { id: 'PickDddd01', name: 'D', folder: 1 },
+    ]);
+    const pc = await twoComputers();
+    const count = () => app.textContent('#pickCount');
+    const said = async (re) => { await app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#pickMsg').textContent), re.source); };
+    await app.click('#pick');
+    assert.equal(await count(), '0 selected');
+    assert.equal(await app.isDisabled('#pickBar [data-do=delete]'), true);
+    for (const id of ['PickAaaa01', 'PickBbbb01', 'PickCccc01']) await app.click(tile(id));
+    assert.equal(await app.$('dialog#edit[open]'), null, 'a click ticks, it opens nothing');
+    assert.equal(await count(), '3 selected');
+    // moved together, with the dates a move sets: A was Planned (started now), B keeps the day it was finished
+    await pc.read('PickAaaa01', 6);
+    await app.click('#pickBar [data-do=move]');
+    await said(/^Choose a folder first/);
+    await app.selectOption('#pickBar select', '4');
+    await app.click('#pickBar [data-do=move]');
+    await said(/^3 series moved to Completed/);
+    const [a, b, c, d] = await Promise.all(['PickAaaa01', 'PickBbbb01', 'PickCccc01', 'PickDddd01'].map(entry));
+    assert.deepEqual([a.folder, b.folder, c.folder, d.folder], [4, 4, 4, 1]);
+    assert.ok(a.startTs > ts && a.endTs > ts && c.endTs > ts);
+    assert.equal(b.endTs, 12345);
+    assert.equal(d.ts < ts + 5000, true, 'the one not ticked is as it was');
+    // a tag, in its usual spelling, once; removed in any spelling
+    await app.fill('#pickBar input', 'SCI-FI');
+    await app.click('#pickBar [data-do=addTag]');
+    await said(/^2 series tagged/);
+    assert.deepEqual([(await entry('PickAaaa01')).tags, (await entry('PickBbbb01')).tags], [['Drama', 'Science Fiction'], ['Science Fiction']]);
+    await app.fill('#pickBar input', 'drama');
+    await app.click('#pickBar [data-do=removeTag]');
+    await said(/^2 series no longer tagged/);
+    assert.deepEqual((await entry('PickAaaa01')).tags, ['Science Fiction']);
+    // what the other computer read meanwhile, and all of this, on both
+    await pc.both();
+    const over = (await pc.there.loadLibrary()).entries;
+    assert.deepEqual([over.get('PickAaaa01').folder, over.get('PickAaaa01').tags, over.get('PickAaaa01').progress.chap], [4, ['Science Fiction'], 6]);
+    assert.equal((await entry('PickAaaa01')).progress.chap, 6);
+    // a search that hides ticked ones drops them, also once it is cleared
+    await app.fill('#q', 'pickbbbb01');
+    await app.waitForFunction(() => document.querySelector('#pickCount').textContent === '1 selected');
+    await app.fill('#q', '');
+    await app.waitForFunction(() => document.querySelectorAll('#grid .tile').length === 4);
+    assert.equal(await count(), '1 selected');
+    await app.click('#pickAll');
+    assert.deepEqual([await count(), await app.textContent('#pickAll')], ['4 selected', 'Select none']);
+    await app.click(tile('PickDddd01'));
+    // Delete asks; Cancel deletes nothing
+    await app.click('#pickBar [data-do=delete]');
+    assert.match(await app.textContent('#confirm .c-title'), /Delete 3 series\?/);
+    await app.click('#confirm button[value=cancel]');
+    assert.equal(await app.$$eval('#grid .tile', (l) => l.length), 4);
+    await app.click('#pickBar [data-do=delete]');
+    await app.click('#confirm .c-ok');
+    await said(/^3 series deleted/);
+    await app.waitForFunction(() => document.querySelectorAll('#grid .tile').length === 1);
+    assert.equal(await count(), '0 selected');
+    await pc.both();
+    assert.deepEqual([...(await pc.there.loadLibrary()).entries.keys()], ['PickDddd01']);
+    assert.equal(Object.keys((await pc.there.loadLibrary()).trash).length, 3);
+    // Done: a click opens a series again
+    await app.click('#pickDone');
+    assert.equal(await app.isVisible('#pickBar'), false);
+    await app.click(tile('PickDddd01'));
+    await app.waitForSelector('dialog#edit[open]');
     await app.keyboard.press('Escape');
   });
 
