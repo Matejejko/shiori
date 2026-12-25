@@ -327,7 +327,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
       if (typeof e.endTs === 'number' && e.endTs && e.folder !== COMPLETED) info.finish = { folder: COMPLETED, ts: e.endTs };
       info.name = String(e.name || e.slug).slice(0, 300); // which series Shiori matched (mirrors, renamed slugs)
       // Undo of the automatic save on this page; after Undo, the chapter waits for Save ch N
-      const u = (await undoAll())[tabId];
+      const u = await getUndo(tabId);
       if (u && sameRead(u.url, url) && u.id === e.id) {
         if (u.undone && !(info.read >= u.chap)) info.held = { chap: u.chap, known: typeof info.read === 'number' ? info.read : null, undone: true };
         else if (!u.undone && info.read === u.chap) info.undo = { chap: u.prev };
@@ -515,16 +515,17 @@ api.tabs.onActivated.addListener(({ tabId }) => {
 });
 
 /** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
-// Undo of an automatic save, per tab: { [tabId]: {url, id, prev, chap, undone?} } in session storage
+// Undo of an automatic save, one key per tab: {url, id, prev, prevSlug, chap, undone?} in session storage
 // (the worker sleeps after ~30 s idle; an in-memory map would be gone by the time you press Undo)
-const undoAll = async () => (await api.storage.session.get('undo').catch(() => ({}))).undo || {};
-async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId] = v; else delete all[tabId]; await api.storage.session.set({ undo: all }).catch(() => {}); }
+const undoKey = (tabId) => `undo:${tabId}`;
+const getUndo = async (tabId) => (await api.storage.session.get(undoKey(tabId)).catch(() => ({})))[undoKey(tabId)];
+const setUndo = (tabId, v) => (v ? api.storage.session.set({ [undoKey(tabId)]: v }) : api.storage.session.remove(undoKey(tabId))).catch(() => {});
 
 async function trackTab(tabId, url, { confirmed = false, synced = false } = {}) {
   await sitesReady;
   await learnFromPage(tabId, url);
   let saved = null, keep = null, atRead = null;
-  const u = (await undoAll())[tabId], h = await getHeld(tabId), gap = await gapFor(url);
+  const u = await getUndo(tabId), h = await getHeld(tabId), gap = await gapFor(url);
   const far = await store.withLock(async () => {
     const lib = await store.loadLibrary();
     const { entry, match } = locate(lib, url);
@@ -1705,7 +1706,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // …or save the held read on that tab's page (only one Shiori held, for exactly this address)
     if (msg.type === 'undoRead') {
       (async () => {
-        const u = (await undoAll())[tabId];
+        const u = await getUndo(tabId);
         if (!u || u.undone || !sameRead(u.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to undo here.');
         await store.withLock(async () => {
           const lib = await store.loadLibrary();
@@ -1726,7 +1727,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const url = sender.tab.url;
         let h = await getHeld(tabId);
         if (h && !sameRead(h.url, url)) h = null; // held on a page this tab has left
-        const u = (await undoAll())[tabId];
+        const u = await getUndo(tabId);
         if (!h && u && u.undone && sameRead(u.url, url)) h = { url }; // Save after Undo (on any page of that chapter)
         // nothing held for it (not yet, or the browser restarted since): the box's page, if it is still this tab's and still a skip
         if (!h && typeof msg.url === 'string' && msg.url === url.split('#')[0] && farRead(await store.loadLibrary(), msg.url, await gapFor(msg.url))) h = { url };

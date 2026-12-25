@@ -1,0 +1,54 @@
+// The background worker itself, in Node with a made-up browser: orders of events a real browser gives too rarely to test.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Store, MemoryArea } from '../src/lib/store.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const on = {}; // 'tabs.onRemoved' -> its listeners
+const event = (name) => ({ addListener: (f) => (on[name] ||= []).push(f) });
+const area = (lag) => { // storage whose answer takes `lag(key)` ms to come back
+  const m = new MemoryArea();
+  return { get: async (k) => { const v = await m.get(k); await wait(lag(k)); return v; }, set: async (o) => m.set(o), remove: async (k) => m.remove(k) };
+};
+
+const series = '01J76XYCERXE60T7FKXVCCAQ0H', chapter = '01J76XZ1Q2ABCDEFGHJKMNPQRS';
+const page = `https://weebcentral.com/chapters/${chapter}`; // which series it is of, only the learnt chapters say
+const arena = (n) => `https://arenascan.com/solo-max-chapter-${n}/`, other = (n) => `https://arenascan.com/other-one-chapter-${n}/`;
+const tabs = new Map([[1, page], [2, arena(6)], [3, other(8)]].map(([id, url]) => [id, { id, url, status: 'complete' }]));
+
+const local = area((k) => (k === 'chapterIds' ? 60 : 0)), session = area(() => 20);
+globalThis.chrome = {
+  runtime: { id: 'shiori', getURL: (p) => `chrome-extension://shiori/${p}`, getManifest: () => ({ version: '0.0.0' }), sendMessage: async () => {}, onMessage: event('message'), onInstalled: event('installed'), onStartup: event('startup') },
+  storage: { local, session, onChanged: event('changed') },
+  alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: event('alarm') },
+  action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+  tabs: { get: async (id) => { if (!tabs.has(id)) throw new Error('no such tab'); return tabs.get(id); }, query: async () => [], onUpdated: event('updated'), onActivated: event('activated'), onRemoved: event('removed') },
+  scripting: { executeScript: async () => [] },
+};
+{
+  const store = new Store(local);
+  await store.setConfig({ autoSync: false, releaseChecks: false });
+  await store.withLock(async () => {
+    const lib = await store.loadLibrary();
+    for (const [id, siteId, slug, chap] of [['WeebCent01', 'weebcentral', series, 4], ['ArenaSolo1', 'arena', 'solo-max', 5], ['ArenaOther', 'arena', 'other-one', 7]]) {
+      lib.entries.set(id, { id, siteId, slug, name: id, folder: 1, tags: [], cLang: 'en', progress: { chap, ts: 5 }, ts: 5, createTs: 5 });
+      lib.order.push(id);
+    }
+    await store.saveLibrary(lib);
+  });
+  await local.set({ chapterIds: [[`weebcentral|${chapter}`, { slug: series, chap: 5 }]] });
+}
+await import('../src/background.js');
+const { store, trackTab } = globalThis.shiori;
+/** A click in the reading box of that tab. */
+const box = (tabId, msg) => new Promise((done) => on.message[0]({ url: tabs.get(tabId).url, ...msg }, { id: 'shiori', url: tabs.get(tabId).url, tab: tabs.get(tabId) }, done));
+const progress = async (id) => (await store.getEntry(id)).progress.chap;
+
+test('Undo stays in every tab when two tabs save, or one closes, at the same moment', async () => {
+  tabs.set(4, { id: 4, url: arena(6), status: 'complete' });
+  await Promise.all([trackTab(2, arena(6)), trackTab(3, other(8)), ...on.removed.map((f) => f(4))]);
+  await wait(100);
+  assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [6, 8]);
+  assert.deepEqual([await box(2, { type: 'undoRead' }), await box(3, { type: 'undoRead' })], [{ ok: true }, { ok: true }]);
+  assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [5, 7]);
+});
