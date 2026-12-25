@@ -477,7 +477,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     // its last series leaves this folder: the button is off, the focus stays in the bar
     await app.selectOption('#pickBar [name=folder]', '1');
     await app.focus('[data-do=move]'); await app.keyboard.press('Enter'); await did(/^1 series moved to/);
-    assert.equal(await app.evaluate(() => document.activeElement.id), 'pickAll');
+    await app.waitForFunction(() => document.activeElement.id === 'pickAll'); // (once the list is drawn again, just after the message)
     await app.click('#folderTabs button[data-folder=""]');
     await app.click(tile('PickMore00')); await app.click('[data-do=delete]');
     assert.match(await app.textContent('#confirm .c-body'), /^It waits 30 days/);
