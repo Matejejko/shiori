@@ -30,6 +30,7 @@ build a bigger feature, open an issue first, so we can agree on it before you sp
 
   The browser tests need Playwright (`npm i -D playwright`), and the sync tests a throwaway OpenCloud
   (`test/opencloud/start.sh`). Both are skipped when missing; say so in your pull request.
+  GitHub runs everything, with both, on every push and pull request (`.github/workflows/test.yml`).
 - **Ask first** (open an issue before you code) for:
   - a new permission in `manifest.json`;
   - a runtime dependency;

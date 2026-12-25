@@ -28,6 +28,9 @@ node --test test/*.test.mjs
   fetch doesn't count): Playwright's DevTools session on the worker turns that stop off. Long network work in
   the worker runs inside `keepingAlive()` for that reason; check such changes with Chromium launched by hand.
 
+GitHub runs the whole suite, with Playwright and OpenCloud, on every push and pull request
+(`.github/workflows/test.yml`); a run where anything was skipped fails.
+
 ## Layout
 
 ```

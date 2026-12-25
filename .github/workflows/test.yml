@@ -1,0 +1,35 @@
+# The whole suite on every push: unit tests, the extension in headless Chromium, sync against a throwaway OpenCloud.
+name: Tests
+on:
+  push:
+    branches: ['**'] # not tags: a release tags a commit that was tested when it was pushed
+  pull_request:
+permissions:
+  contents: read
+concurrency: # a newer push to the same branch replaces a run still going
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    # a pull request from this repository's own branch was tested by its push
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Playwright and its Chromium (not in the repository, only the tests use it)
+        run: |
+          npm install --global playwright@1.63.0
+          playwright install --with-deps chromium
+      - name: Start OpenCloud
+        run: test/opencloud/start.sh > /dev/null # it prints the test user's token
+      - name: Test
+        run: |
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=result.tap test/*.test.mjs
+      - name: Nothing was skipped (without Playwright or OpenCloud their tests skip, and all looks fine)
+        run: grep -x '# skipped 0' result.tap
