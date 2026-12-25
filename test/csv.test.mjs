@@ -42,9 +42,9 @@ test('Export CSV: in a spreadsheet that splits at ; or tabs too, a site\'s name,
   const lib = emptyLibrary(), add = (id, name, path, tags) => addEntry(lib, { siteId: 'x.example', slug: path, url: `https://x.example${path}`, name, id, folder: 1, tags, ts: NOW, createTs: NOW }, NOW);
   add('AAAAAAAAA1', 'Re;=1+1;z', '/manga/a;=3+3;z', ['Action', 'Tag;=2+2;z', 'Tab\t=4+4']);
   add('AAAAAAAAA2', '=Tab\t @SUM(1)', '/manga/b;v=1', []);
-  add('AAAAAAAAA3', "It's; 'fine'", '/manga/c', []);
+  add('AAAAAAAAA3', "It's; 'fine'", '/manga/c', ['Quoted; "=5+5"']); // some programs take a quote there as an opening one
   const text = libraryCsv(lib);
-  for (const cell of text.split(/[;\t\r\n]/)) assert.doesNotMatch(cell, /^\s*"?[=+\-@]/);
+  for (const cell of text.split(/[;\t\r\n]/)) assert.doesNotMatch(cell, /^[\s"]*[=+\-@]/);
   const back = [...planCsv(emptyLibrary(), text, NOW).lib.entries.values()];
   assert.deepEqual(back.map((e) => [e.name, e.url]), [['Re;=1+1;z', 'https://x.example/manga/a;=3+3;z'], ['=Tab @SUM(1)', 'https://x.example/manga/b;v=1'], ["It's; 'fine'", 'https://x.example/manga/c']]);
 });

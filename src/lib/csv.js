@@ -20,8 +20,8 @@ const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n) : ''
 // names, tags and addresses come from sites: text a spreadsheet would run as a formula (= + - @ first) gets a ' in front.
 // Also in the middle, after a ; or a tab: a spreadsheet that splits there (; is the default in many countries) starts a new
 // cell at it, in quotes or not (LibreOffice)
-const text = (v) => { const s = (typeof v === 'string' ? v : '').replace(/([;\t\r\n] *)(?=[=+\-@])/g, "$1'"); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
-const unText = (s) => (/^'[=+\-@\t\r]/.test(s) ? s.slice(1).trim() : s).replace(/([;\t\r\n] *)'(?=[=+\-@])/g, '$1');
+const text = (v) => { const s = (typeof v === 'string' ? v : '').replace(/([;\t\r\n][ "]*)(?=[=+\-@])/g, "$1'"); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
+const unText = (s) => (/^'[=+\-@\t\r]/.test(s) ? s.slice(1).trim() : s).replace(/([;\t\r\n][ "]*)'(?=[=+\-@])/g, '$1');
 const quote = (s) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
 /** The library as CSV, in its order: UTF-8 with a BOM (so Excel shows accents), comma-separated, CRLF lines. */
