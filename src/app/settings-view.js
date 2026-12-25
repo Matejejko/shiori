@@ -12,10 +12,10 @@ import { $, knownKeys, labelFor, state } from './shared.js';
 export function renderReleaseFolder() {
   if (state.lib && state.st) clear($('settings').releaseFolder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === state.st.cfg.releaseFolder })));
 }
-export async function renderSettings() {
-  const st = await send('state');
-  state.st = st;
-  const form = $('settings');
+let edited = false; // you changed a field since the form was filled in: a late answer must not put it back
+$('settings').addEventListener('input', () => { edited = true; });
+function fillSettings() {
+  const st = state.st, form = $('settings');
   form.davUrl.value = st.cfg.davUrl || '';
   form.user.value = st.cfg.user || '';
   form.token.value = '';
@@ -23,6 +23,14 @@ export async function renderSettings() {
   form.autoSync.checked = !!st.cfg.autoSync;
   form.releaseChecks.checked = !!st.cfg.releaseChecks;
   renderReleaseFolder();
+}
+export async function renderSettings() {
+  const known = !!state.st;
+  edited = false;
+  if (known) fillSettings(); // at once, with what the page knows
+  const st = await send('state');
+  state.st = st;
+  if (!known || !edited) fillSettings();
   try {
     const all = await api.permissions.contains({ origins: ['<all_urls>'] });
     $('hostAccess').hidden = all;
@@ -76,11 +84,13 @@ $('settings').addEventListener('submit', async (ev) => {
   // no server is fine (release checks and their folder are here too); a server needs a username
   const bad = !cfg.davUrl ? '' : !safeHttpUrl(cfg.davUrl) ? 'URL must be http(s)' : !cfg.user ? 'Enter your username on this server' : '';
   if (bad) { msg.textContent = bad; msg.className = 'small err-text'; return; }
+  msg.textContent = 'Saving…'; msg.className = 'small';
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
   try { ({ cfg: saved } = await send('saveSettings', { cfg, token: token || undefined })); }
   catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; return; }
   msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
+  if (state.st) state.st.cfg = saved;
   renderSettings();
 });
 $('test').addEventListener('click', async () => {

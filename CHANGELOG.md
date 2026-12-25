@@ -35,6 +35,8 @@ New ways to keep a big library in order. It syncs with 0.7: update your computer
 - **Moving a series syncs first** (with automatic sync on). A chapter your other computer had read on the old
   site, and this one had not heard of yet, stayed behind.
 - The next chapter's link is right on sites that are on http only, or on a port of their own.
+- **Sync settings:** what you change while the page is still filling in stays. It could jump back, and Save then
+  kept the old value.
 
 ## 0.7.1
 

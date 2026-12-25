@@ -607,10 +607,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       for (let i = 0; i < 50 && b !== (n ? String(n) : ''); i++) { b = await sw.evaluate(() => chrome.action.getBadgeText({})); await new Promise((r) => setTimeout(r, 100)); }
       assert.equal(b, n ? String(n) : '');
     };
-    await save(false, 2);
-    await badgeIs(n2);
-    await save(true, 1);
-    await badgeIs(n1);
+    // the answers come late: what you pick while the form fills in stays, and "Saved." is about this save, not the one before
+    await sw.evaluate(() => { const H = self.shiori.handlers, { state, saveSettings } = H; self.shiori.quick = { state, saveSettings }; for (const [n, f] of Object.entries(self.shiori.quick)) H[n] = async (...a) => { await new Promise((r) => setTimeout(r, 150)); return f.apply(H, a); }; });
+    try {
+      await save(false, 2);
+      await badgeIs(n2);
+      await save(true, 1);
+      await badgeIs(n1);
+    } finally { await sw.evaluate(() => Object.assign(self.shiori.handlers, self.shiori.quick)); }
     await app.click('#folderTabs button[data-folder=""]');
     // the popup lists them before their covers come (at 2,000 unread, waiting for all the covers took seconds)
     await sw.evaluate(() => { self.shiori.realCovers = self.shiori.handlers.covers; self.shiori.handlers.covers = async (m) => { await new Promise((r) => setTimeout(r, 5000)); return self.shiori.realCovers(m); }; });
