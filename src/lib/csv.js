@@ -17,8 +17,11 @@ const COLUMNS = ['Name', 'Address', 'Site', 'Folder', 'Chapter', 'Latest', 'Tags
 const pad = (n) => String(n).padStart(2, '0');
 const day = (ts) => { if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return ''; const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }; // (0: not known)
 const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n) : '');
-// names and tags come from sites: text a spreadsheet would run as a formula (= + - @ first) gets a ' in front
-const text = (v) => { const s = typeof v === 'string' ? v : ''; return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
+// names, tags and addresses come from sites: text a spreadsheet would run as a formula (= + - @ first) gets a ' in front.
+// Also in the middle, after a ; or a tab: a spreadsheet that splits there (; is the default in many countries) starts a new
+// cell at it, in quotes or not (LibreOffice)
+const text = (v) => { const s = (typeof v === 'string' ? v : '').replace(/([;\t\r\n] *)(?=[=+\-@])/g, "$1'"); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
+const unText = (s) => (/^'[=+\-@\t\r]/.test(s) ? s.slice(1).trim() : s).replace(/([;\t\r\n] *)'(?=[=+\-@])/g, '$1');
 const quote = (s) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
 /** The library as CSV, in its order: UTF-8 with a BOM (so Excel shows accents), comma-separated, CRLF lines. */
@@ -133,8 +136,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
   const inFile = new Map(); // id -> the entry as it was here (null: added by this file)
   for (const [r, line] of lines) {
     const cell = (f) => {
-      const v = col[f] === undefined ? '' : String(r[col[f]] ?? '').trim();
-      return /^'[=+\-@\t\r]/.test(v) ? v.slice(1).trim() : v; // without the ' Export CSV puts before what a spreadsheet would run
+      return unText(col[f] === undefined ? '' : String(r[col[f]] ?? '').trim()); // without the ' Export CSV puts before what a spreadsheet would run
     };
     const number = (f, label) => {
       const v = cell(f);
