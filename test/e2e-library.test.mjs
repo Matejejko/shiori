@@ -290,13 +290,13 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#sites [aria-label="Move all series from old.example"]');
     assert.equal(await app.textContent('#moveAllTitle'), 'Move all series from old.example');
     const find = async (url) => { await app.fill('#moveAllForm [name=url]', url); await app.click('#moveAllForm [type=submit]'); };
-    const said = (re) => app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#moveAllMsg').textContent), re.source);
+    const said = (re) => app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#moveAllMsg').textContent), re.source, { timeout: 30_000 }); // (1.5 s per request)
     // an example it can't use says why, and nothing is asked for the others
     await find('https://old.example/manga/berserk/'); await said(/on old\.example itself/);
     await find('http://192.168.1.5/manga/berserk/'); await said(/home network/);
     await find('https://mangadex.org/title/801513ba-a712-498c-8f57-cae55b38cc92/berserk'); await said(/On MangaDex, every series has its own id/);
     await find(`${at}/manga/numbered-manhwa/`); await said(/“Numbered”: you have no series of that title on old\.example/);
-    await find(`${at}/manga/berserk-77`); await said(/a number or an id next to the title/);
+    await find(`${at}/manga/berserk-77`); await said(/a number or an id in it/);
     await find(`${at}/manga/nothing-manhwa/`); await said(/page doesn't exist/);
     asked.length = 0;
     await find(`${at}/manga/berserk-manhwa/?from=search#top`);
