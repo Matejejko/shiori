@@ -676,6 +676,22 @@ test('site moves: a parked domain that echoes the address asked ("/title/r0k1-be
   assert.deepEqual(found.filter((f) => f.host === 'comix.li' || f.host === 'comix.st').map((f) => [f.host, f.checked]).sort(), [['comix.li', 0], ['comix.st', 3]]);
 });
 
+test('learnt chapter ids: over 5,000 the oldest goes, also after the browser kept them (it sorts an object\'s keys)', async () => {
+  const { learnChapters, learntChapters, setLearntChapters } = await import('../src/lib/adapters.js');
+  const area = new MemoryArea(); // sorts keys on the way out, as Chrome's storage does
+  try {
+    setLearntChapters({ 'weebcentral|Z': { slug: 's', chap: 1 } }); // as 0.7.0 stored them
+    learnChapters('weebcentral', Array.from({ length: 4998 }, (_, i) => ({ id: `Y${i}`, slug: 's', chap: i })));
+    learnChapters('mangadex', [{ id: 'newest', slug: 'm', chap: 7 }]);
+    await area.set({ chapterIds: learntChapters() });
+    setLearntChapters((await area.get('chapterIds')).chapterIds);
+    learnChapters('weebcentral', [{ id: 'X', slug: 's', chap: 2 }]);
+    const kept = new Map(learntChapters());
+    assert.deepEqual([kept.size, kept.has('weebcentral|Z'), kept.get('mangadex|newest')], [5000, false, { slug: 'm', chap: 7 }]);
+    for (const junk of [undefined, null, 'x', [null, 1, ['k'], ['k', null]]]) { setLearntChapters(junk); assert.equal(learntChapters().length, 0); }
+  } finally { setLearntChapters({}); }
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();
