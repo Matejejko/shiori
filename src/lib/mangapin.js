@@ -81,10 +81,12 @@ function maxNestedTs(e) {
 const tooDeep = (v, d = 0) => d > 50 || (!!v && typeof v === 'object' && Object.values(v).some((x) => tooDeep(x, d + 1)));
 /**
  * An entry Shiori can hold at all (crafted files): an object with a string id; siteId, slug and name are
- * text when present; not nested absurdly deep (that broke every merge, so every sync).
+ * text when present; not nested absurdly deep (that broke every merge, so every sync); not "__proto__", which as
+ * a key of what is kept per site or series is every object's own.
  */
 export function usableEntry(e) {
   if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.id !== 'string') return false;
+  if (e.id === '__proto__' || e.siteId === '__proto__') return false;
   for (const k of ['siteId', 'slug', 'name']) if (e[k] !== undefined && typeof e[k] !== 'string') return false;
   return !tooDeep(e);
 }

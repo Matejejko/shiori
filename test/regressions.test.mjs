@@ -1151,6 +1151,12 @@ test('crafted files: a "constructor" device in reading days does not break sync 
   assert.equal(out.constructor.injected, 1); // kept as an ordinary device name
 });
 
+test('crafted files: a series of the site "__proto__" is left out (a check of it wrote its failure into Object.prototype)', async () => {
+  const { usableEntry } = await import('../src/lib/mangapin.js');
+  const e = { id: 'AAAAAAAAAA', siteId: 'x.example', slug: 'https://x.example/manga/x', name: 'X', folder: 1, tags: [], ts: 5, createTs: 5 };
+  assert.deepEqual([e, { ...e, siteId: '__proto__' }, { ...e, id: '__proto__' }].map(usableEntry), [true, false, false]);
+});
+
 test('crafted files: entries with a non-text name/site/slug or absurd nesting are left out, the rest imports', async () => {
   const { libFromDoc } = await import('../src/lib/sync.js');
   const { parseExport } = await import('../src/lib/mangapin.js');
