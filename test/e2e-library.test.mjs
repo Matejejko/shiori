@@ -62,6 +62,32 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     assert.deepEqual((await links('TypedIn001')).map((l) => l[0]), ['Open series']);
   });
 
+  await t.test('search finds tags too; "/" goes to the search box, not while you type or have a window open', async () => {
+    await library([
+      { id: 'TaggedSoL1', name: 'Quiet Days', tags: ['Slice of Life', 'Drama'] },
+      { id: 'NamedLife1', name: 'My Life', tags: ['Action'] },
+      { id: 'OtherOne01', name: 'Sword', tags: ['Action'] },
+    ]);
+    const shown = () => app.$$eval('#grid .tile', (l) => l.map((x) => x.dataset.id).sort());
+    const search = async (text, want) => { await app.fill('#q', text); await app.waitForFunction((n) => document.querySelectorAll('#grid .tile').length === n, want.length); assert.deepEqual(await shown(), want); };
+    await search('life', ['NamedLife1', 'TaggedSoL1']);
+    await search('drama', ['TaggedSoL1']);
+    await search('', ['NamedLife1', 'OtherOne01', 'TaggedSoL1']);
+    const focused = () => app.evaluate(() => document.activeElement?.id || document.activeElement?.className);
+    await app.focus(tile('OtherOne01'));
+    await app.keyboard.press('/');
+    assert.equal(await focused(), 'q');
+    assert.equal(await app.inputValue('#q'), '', 'the key itself is not typed');
+    await app.keyboard.type('a/b'); // in the box it is a letter like any other
+    assert.equal(await app.inputValue('#q'), 'a/b');
+    await search('', ['NamedLife1', 'OtherOne01', 'TaggedSoL1']);
+    await app.click(tile('OtherOne01'));
+    await app.waitForSelector('dialog#edit[open]');
+    await app.keyboard.press('/');
+    assert.notEqual(await focused(), 'q', 'not from behind an open window');
+    await app.keyboard.press('Escape');
+  });
+
   await t.test('no console errors on the library page', () => {
     assert.deepEqual(consoleErrors, []);
   });

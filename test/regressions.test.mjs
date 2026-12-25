@@ -11,6 +11,7 @@ import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch
 import { locate, seriesOf, trackVisit, pageInfo } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
+import { tagSearch } from '../src/lib/labels.js';
 import { fakeDav } from './fakedav.mjs';
 
 const fixture = exportFixtures()[0].text;
@@ -123,6 +124,18 @@ test('editor: a cleared Score, Type or date is saved (a message drops a key whos
   const shown = { ...e };
   const sent = JSON.parse(JSON.stringify(formPatch(e, shown, { ...shown, type: undefined, score: undefined, startTs: undefined, endTs: undefined })));
   assert.deepEqual(sent, { type: null, score: null, startTs: null, endTs: null }); // the edit handler deletes a null field
+});
+
+test('search in tags: a tag, or a word in it, starts with what you typed, in any spelling', () => {
+  const finds = (typed, tag) => tagSearch(typed)(tag);
+  for (const q of ['slice', 'Life', 'slice of l', 'of life', 'sliceof']) assert.equal(finds(q, 'Slice of Life'), true, q);
+  for (const q of ['lice', 'ife', 'slice life', '', ' ', '-']) assert.equal(finds(q, 'Slice of Life'), false, q);
+  assert.equal(finds('art', 'Martial Arts'), true); // "Arts"
+  assert.equal(finds('art', 'Party'), false);
+  for (const q of ['sci-fi', 'scifi', 'fiction']) assert.equal(finds(q, 'Science Fiction'), true, q);
+  assert.equal(finds('ecole', 'Vie d’École'), true); // accents, and one written with a combining mark
+  assert.equal(finds('é', 'E\u0301cole'), true);
+  assert.equal(finds('마법', '마법 소녀'), true);
 });
 
 test('generic sites: a longer series path is not swallowed by a shorter pinned one', () => {

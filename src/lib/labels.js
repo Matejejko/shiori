@@ -56,6 +56,23 @@ export function normalizeTags(list) {
   return out;
 }
 
+/**
+ * Search in tags: does a tag, or a word in it, start with what was typed ("life" and "slice of l" find Slice of Life; "art"
+ * finds Martial Arts, not Party)? Any spelling, also another name of it ("sci-fi": Science Fiction).
+ * @returns {(tag:string) => boolean} remembers its answers: a library repeats a few tags thousands of times
+ */
+export function tagSearch(typed) {
+  const q = tagKey(typed), same = tagKey(normalizeTag(typed) || ''), known = new Map();
+  if (!q) return () => false;
+  return (tag) => {
+    if (!known.has(tag)) {
+      const words = String(tag).split(/[^\p{L}\p{N}\p{M}]+/u).map(tagKey);
+      known.set(tag, tagKey(tag) === same || words.some((_, i) => words.slice(i).join('').startsWith(q)));
+    }
+    return known.get(tag);
+  };
+}
+
 /** Folders to offer when pinning or moving a series: the defaults, the named ones and the used ones, with names. */
 export function folderChoices(labels, entries = []) {
   const keys = new Set(Object.keys(DEFAULT_LABELS.folder).map(Number));

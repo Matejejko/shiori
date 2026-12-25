@@ -1,6 +1,6 @@
 // Library tab: filters and the grid of series.
 import { h, clear, send, fmtChap, coverUrl, ago } from '../ui/dom.js';
-import { tagKey } from '../lib/labels.js';
+import { tagKey, tagSearch } from '../lib/labels.js';
 import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
 import { $, announce, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
@@ -30,10 +30,10 @@ export function fillCovers() {
 }
 
 export function renderGrid() {
-  const q = $('q').value.trim().toLowerCase();
+  const q = $('q').value.trim().toLowerCase(), inTag = tagSearch(q);
   const f = { folder: state.folder, type: $('fType').value, tags: pickedTags($('fTag')), site: $('fSite').value, unread: $('fUnread').checked };
   let list = state.lib.entries.filter((e) => {
-    if (q && !(`${e.name} ${e.siteId} ${e.slug}`.toLowerCase().includes(q))) return false;
+    if (q && !(`${e.name} ${e.siteId} ${e.slug}`.toLowerCase().includes(q) || (Array.isArray(e.tags) && e.tags.some(inTag)))) return false;
     if (f.folder && String(e.folder) !== f.folder) return false;
     if (f.type && String(e.type ?? 1) !== f.type) return false;
     if (f.tags.length && !f.tags.every((t) => Array.isArray(e.tags) && e.tags.some((x) => tagKey(x) === tagKey(t)))) return false; // all ticked tags, any spelling
@@ -146,6 +146,13 @@ for (const id of ['fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventLi
 // a big library takes a good part of a second to draw: search once typing pauses, not on every letter
 let typing = null;
 $('q').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(renderGrid, 150); });
+// "/" goes to the search box, on the library only and never while you type or have a window or a list open
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || $('tab-library').hidden) return;
+  if (ev.target.closest?.('input:not([type=checkbox]), textarea, select') || document.querySelector('dialog[open], :popover-open, details.tagpick[open]')) return;
+  ev.preventDefault(); // not typed into the box, and not Firefox's own quick find
+  $('q').focus(); $('q').select();
+});
 $('checkAll').addEventListener('click', async () => {
   if ($('checkAll').getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
   $('checkAll').setAttribute('aria-disabled', 'true'); $('checkAll').textContent = 'Checking…';
