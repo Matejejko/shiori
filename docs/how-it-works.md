@@ -64,17 +64,17 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
-- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series deleted in the
-  series window, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
+- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series you
+  deleted, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
   `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
   delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
   an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
   can't merge it back; it is refused when the series is in the library again. A chapter you read since the delete
   (noted as read before pinning) is taken if it is the next one; one further on may have been a look, so it waits
-  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only the
-  series window's Delete and a notice's **Delete it again** feed it, not sync, imports or Move. **Empty trash**
-  deletes the series the page listed: one a sync brings in while you confirm stays.
+  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only a
+  delete of yours feeds it (the series window, **Select** → Delete, Duplicates → **Keep this one**, a notice's
+  **Delete it again**), not sync, imports or Move. **Empty trash** deletes the series the page listed: one a sync brings in while you confirm stays.
   Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
   updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage
@@ -158,7 +158,8 @@ the library meanwhile):
   meanwhile keeps its own name, folder and tags at the next sync. Export CSV writes Name, Address, Site,
   Folder, Chapter, Latest, Tags, Score, Started, Finished, Added, Last read; with a BOM (Excel shows
   accents), and a cell starting with `=` `+` `-` `@` gets a leading `'`, so a spreadsheet doesn't run a
-  site's series name as a formula (the import takes it off again).
+  site's series name as a formula; so does such a character after a `;` or a tab inside a cell, where some
+  spreadsheets start a new one (the import takes both off again).
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
   deleted series in the file come back, and the file's order becomes the library's. Shiori syncs first, so
   series that so far only exist on another device are included. Per entry it still merges like sync: it never
@@ -222,6 +223,10 @@ opened in background tabs count when you switch to them; turning pages in a read
 in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
+A page that did not load counts nothing: on the browser's own error page Shiori does nothing (Chrome; Firefox
+can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip.
+Where only the page's title names the chapter (Weeb Central, MangaDex, MangaFire) and it isn't there yet, Shiori
+looks again every 5 seconds, for a minute.
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
 22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
 across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
@@ -475,7 +480,8 @@ but its chapters can't be tracked (its addresses carry no chapter number).
 and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
-valir): a series shows them as new when they are free to read, and *next* never points at a paywall.
+valir): a series shows them as new when they are free to read, and *next* never points at a paywall. Open
+one anyway and the box asks before it counts, as for a skip.
 
 | siteId | chapter list (no JavaScript) | notes |
 |---|---|---|

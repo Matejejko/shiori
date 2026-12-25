@@ -95,10 +95,11 @@ export const verified = (checked, of) => of > 0 && checked >= Math.min(2, of);
  */
 export function siteState(h = {}, now = Date.now()) {
   const fail = h.fail && (!h.ok || h.fail.at > h.ok) ? h.fail : null;
+  const since = fail?.since || fail?.at; // the first failed check since one worked
   const best = (h.found || []).filter((f) => verified(f.checked, f.of)).sort((x, y) => y.checked - x.checked || y.at - x.at)[0];
-  if (fail && SITE_GONE.has(fail.kind)) return { state: best ? 'moved' : 'gone', since: fail.at, to: best?.host, found: best };
-  if (fail && fail.kind === 'blocked') return { state: 'blocked', since: fail.at };
-  if (fail) return { state: 'layout', since: fail.at };
+  if (fail && SITE_GONE.has(fail.kind)) return { state: best ? 'moved' : 'gone', since, to: best?.host, found: best };
+  if (fail && fail.kind === 'blocked') return { state: 'blocked', since };
+  if (fail) return { state: 'layout', since };
   if (h.ok || h.visit) return { state: 'ok' };
   return { state: 'unknown' };
 }

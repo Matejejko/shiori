@@ -266,6 +266,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://arenascan.com/*' }))[0].id);
 
     const popup = await ctx.newPage();
+    // also when this step fails: left open in front, they made every click in the later steps take 15 s
+    t.after(() => Promise.allSettled([site.close(), popup.close()]));
     watch(popup, 'popup');
     await popup.goto(`${base}/src/popup/popup.html?tab=${tabId}`);
     await popup.waitForSelector('#current form button[type=submit]');
@@ -333,6 +335,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal((await entryWhen((e) => e?.progress?.chap === 1)).progress?.chap, 1);
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-7/');
     assert.match(await boxWhen(/not saved/), /not savedChapter 7 · you were on 1.*Save ch 7No/);
+    const [wide, room] = await sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => { const m = globalThis.__shioriIndicator.root.querySelector('.main'); m.querySelector('.of').dataset.t = ' · you were on 1111.5'; return [m.scrollWidth, m.clientWidth]; } }))[0].result, tabId);
+    assert.ok(wide <= room, `the question is cut off: ${wide} > ${room}`);
     await click('confirm');
     assert.equal((await entryWhen((e) => e?.progress?.chap === 7)).progress?.chap, 7);
     await site.goto('https://arenascan.com/e2e-pin-test-chapter-8/');
@@ -364,7 +368,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // Next is opened by the background: the page, which sees (and can cancel) its own navigations, never sees it
     const here = (await sw.evaluate(async (id) => chrome.tabs.get(id), tabId)).url;
     await site.evaluate(() => navigation.addEventListener('navigate', (e) => e.preventDefault()));
-    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('nextup') }), tabId);
+    const pressed = await sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('nextup') }))[0].result, tabId);
+    assert.equal(pressed, true, `Next is still there: ${await box()}`);
     let went = here;
     for (let i = 0; i < 50 && went === here; i++) { const tb = await sw.evaluate(async (id) => chrome.tabs.get(id), tabId); went = tb.pendingUrl || tb.url; await new Promise((r) => setTimeout(r, 100)); }
     assert.ok(went !== here && !went.includes('e2e-pin-test'), `Next opened another series (${went})`);
@@ -443,14 +448,15 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await new Promise((r) => setTimeout(r, 1200));
     assert.equal(await inBox((st) => st.root.querySelector('[name=name]')?.value), 'Read Seen Manga');
     await inBox((st, v) => st.set('folder', v), '3');
-    // a page that fades the box out (filter: opacity), filters or blends it away, or cuts it away over bait
-    // gets no click through it
-    for (const css of ['filter: opacity(0)', 'filter: brightness(100)', 'mix-blend-mode: screen', 'clip-path: inset(50%)']) {
-      await inBox((st, c) => { st.host.style.cssText = c; }, css);
-      await inBox((st) => st.click('submit'));
-      assert.match(await readIndicator(), /Hidden by the page/, css);
-      await inBox((st) => { st.host.style.cssText = ''; });
+    // a page's styles for the box (fading, filtering, blending or cutting it away over bait) do nothing to it; fading
+    // the whole page does, and then the box gets no click through
+    for (const css of ['opacity: 0', 'filter: opacity(0)', 'mix-blend-mode: screen', 'clip-path: inset(50%)', 'visibility: hidden']) {
+      const got = await inBox((st, c) => { st.host.style.cssText = c; const s = getComputedStyle(st.host); const r = [s.opacity, s.filter, s.mixBlendMode, s.clipPath, s.visibility]; st.host.style.cssText = ''; return r; }, css);
+      assert.deepEqual(got, ['1', 'none', 'normal', 'none', 'visible'], css);
     }
+    await rd.evaluate(() => { document.documentElement.style.filter = 'opacity(0)'; });
+    await inBox((st) => st.click('submit'));
+    assert.match(await readIndicator(), /Hidden by the page/);
     await rd.evaluate(() => { document.documentElement.style.filter = 'invert(0.9) hue-rotate(180deg)'; }); // Dark Reader's filter mode
     await inBox((st) => st.click('submit'));
     for (let i = 0; i < 50 && !/read up toChapter 23/.test(shown || ''); i++) { shown = await readIndicator(); await new Promise((r) => setTimeout(r, 100)); }
@@ -696,7 +702,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.fill('#edit label:has-text("Name") input', 'Half saved?');
     await app.fill('#edit label:has-text("Progress (chapter)") input', '-3');
     await app.click('#edit button:text-is("Move")');
-    await app.waitForFunction(() => /Progress must be a chapter number/.test(document.querySelector('#edit [role=status]')?.textContent || ''));
+    await app.waitForFunction(() => document.activeElement?.validity?.rangeUnderflow); // the browser says so at the field, as for Save
+    await app.waitForTimeout(300);
+    assert.equal(await app.textContent('#edit .ed-foot [role=status]'), '', 'no move on its way');
     assert.equal((await sw.evaluate((i) => self.shiori.store.getEntry(i), editId)).name, title, 'the rename was not saved');
     await app.fill('#edit label:has-text("Name") input', title);
     await app.fill('#edit label:has-text("Progress (chapter)") input', progress);
@@ -2601,7 +2609,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#edit .edit-toggle');
     await app.click('#edit button.danger');
     await app.waitForSelector('dialog#confirm[open]');
-    assert.match(await app.textContent('#confirm .c-body'), /^It stays in Trash for 30 days/);
+    assert.match(await app.textContent('#confirm .c-body'), /^It waits 30 days in the trash \(☰ → Trash\)/);
     await app.click('#confirm .c-ok');
     await app.waitForFunction((id) => !document.querySelector(`#grid .tile[data-id="${id}"]`), x.id);
     await sw.evaluate(() => self.shiori.handlers.purgeTrash({ id: '' })); // Delete now on a series whose id is "" (an import can bring one): that one only

@@ -7,7 +7,7 @@ import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl, chapterUrl } from './adapters.js';
 import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
-import { seenFor, inOrder } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
+import { seenFor, inOrder, locator } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
 
 export function emptyLibrary() {
   return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, trash: {}, layoutTs: 0 };
@@ -76,6 +76,15 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     throw new Error(read.kind === 'mangapin' ? 'this is a MangaPin export — choose "MangaPin export" above' : 'this is a Shiori file — choose "Shiori backup" above');
   }
   const { lib: file, covers: fileCovers } = read;
+  if (read.kind === 'mangapin') { // a series you have, its address written another way (host name, www., decoded, whole address): that series
+    adoptKnown(file, 0);
+    const find = locator(local);
+    for (const [id, e] of file.entries) {
+      if (getAdapter(e.siteId)) continue;
+      const slug = String(e.slug ?? ''), { entry, match } = find(/^https?:/i.test(slug) ? slug : `https://${e.siteId}${slug}`);
+      if (entry && match.kind === 'series') file.entries.set(id, withField(withField(e, 'siteId', entry.siteId), 'slug', entry.slug));
+    }
+  }
   // a file's choices can't outrank yours for good (times capped at now), and a site is only ever put on
   // one of its built-in domains: a shared backup could send a site's series, and their checks, to a look-alike
   const capT = (t) => (typeof t === 'number' && t > now ? now : t);
@@ -206,10 +215,13 @@ export function newId(existing = new Set()) {
   }
 }
 
+/** Deleted or moved (a new id) meanwhile, here or on another computer. */
+export const GONE = 'This series is no longer in your library: it was deleted or moved meanwhile.';
+
 /** Apply user edits to "rest" fields. `patch` values of undefined delete the field. */
 export function editEntry(lib, id, patch, now = Date.now()) {
   const e = lib.entries.get(id);
-  if (!e) throw new Error('no such entry');
+  if (!e) throw new Error(GONE);
   let out = e;
   const edited = [];
   for (const [k, v] of Object.entries(patch)) {
@@ -354,6 +366,9 @@ export function restoreEntry(lib, id, now = Date.now()) {
   const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
   const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
   addEntry(lib, e, now);
+  // its chapter and its empty fields are your last word: without a time, an older backup's further chapter or cleared score came back
+  const f = Object.fromEntries(['score', 'startTs', 'endTs', 'type', 'img'].filter((k) => !(k in e)).map((k) => [k, e.ts]));
+  lib.meta.set(fresh, metaOf(e, { r: e.ts, f, pm: e.progress?.ts }));
   takeSeen(lib, fresh, t.at, now); // read on while it was in the trash
   const at = Math.max(now, t.at); // (see purgeTrash)
   lib.trash = { ...lib.trash, [id]: { at, gone: at } };
@@ -391,7 +406,7 @@ export function purgeTrash(lib, ids, now = Date.now()) {
  */
 export function moveEntry(lib, id, { siteId, slug, url }, now = Date.now()) {
   const e = lib.entries.get(id);
-  if (!e) throw new Error('no such entry');
+  if (!e) throw new Error(GONE);
   if (!siteId || !slug) throw new Error('That is not a series page.');
   const target = seriesKey({ siteId, slug });
   if (target === seriesKey(e)) throw new Error('The series is already on that site.');

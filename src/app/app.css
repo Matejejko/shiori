@@ -235,6 +235,8 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 #edit.editing .ed-progress, #edit.editing .ed-links, #edit.editing .ed-cover .badge { display: none; }
 #edit.editing .ed-title { font-size: 20px; }
 @media (max-width: 600px) { .ed-head { grid-template-columns: 96px 1fr; } .ed-cover .cover { width: 96px; height: 134px; } fieldset.form-grid { grid-template-columns: 1fr; } }
+/* a short window, or zoomed in: all of it scrolls, so its buttons can be reached */
+@media (max-height: 560px) { .editor { overflow: auto; } .ed-view, .ed-body { overflow: visible; flex: none; } }
 
 /* ---- Import / Export, Settings ------------------------------------------------------ */
 #tab-io, #tab-settings { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--s4); }
@@ -319,7 +321,7 @@ dialog#confirm {
 .num.big.quiet { font-size: 26px; color: var(--ink-2); font-weight: 700; }
 
 /* ---- folder tabs + settings area ---------------------------------------------------- */
-#folderTabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+#folderTabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
 #folderTabs .tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .tab .count { font-size: 11px; font-weight: 600; color: var(--ink); background: var(--line); border-radius: 999px; padding: 0 6px; line-height: 17px; font-variant-numeric: tabular-nums; }
 .tab.on .count { background: var(--ai-soft); color: var(--ink); }

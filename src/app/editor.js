@@ -4,7 +4,7 @@ import { formPatch } from '../lib/library.js';
 import { COMPLETED, tagKey } from '../lib/labels.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { load } from './app.js';
-import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
+import { $, closeOutside, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
 
 // ---------------------------------------------------------------------------------------
 // editor
@@ -23,7 +23,13 @@ async function closeEditor() {
   d.close();
 }
 // click on the backdrop (outside the window) closes the series dialog and the confirmation
-$('edit').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) closeEditor(); });
+closeOutside($('edit'), closeEditor);
+// back to its tile, also when the library was drawn again meanwhile (the browser only knows the old tile)
+$('edit').addEventListener('close', (ev) => {
+  const at = document.activeElement;
+  if (at === document.body || ev.currentTarget.contains(at)) document.querySelector(`#grid .tile[data-id="${CSS.escape(ev.currentTarget.seriesId)}"]`)?.focus({ preventScroll: true });
+});
+$('edit').addEventListener('input', (ev) => { ev.currentTarget.escArmed = false; }); // typed on after the warning: asked again
 // Escape with unsaved edits: the first press warns, the second discards. (No nested dialog: an
 // Escape is not a user activation, and Chrome then ties a dialog opened from it to this one.)
 $('edit').addEventListener('cancel', (ev) => {
@@ -31,8 +37,17 @@ $('edit').addEventListener('cancel', (ev) => {
   if (d.isDirty && d.isDirty() && !d.escArmed) { ev.preventDefault(); d.escArmed = true; d.warn('Unsaved changes: press Escape again to discard them, or Save.'); }
 });
 
+const shown = (id) => JSON.stringify([state.lib.entries.find((x) => x.id === id), state.lib.urls[id], state.lib.relerr?.[id], state.lib.labels]);
+/** The library changed (a chapter read in another tab, a release check, a sync): the open window shows it, unless you are editing. */
+export function refreshEditor() {
+  const d = $('edit'), id = d.seriesId;
+  if (!d.open || d.classList.contains('editing') || d.shows === shown(id) || !state.lib.entries.some((e) => e.id === id)) return;
+  const controls = () => [...d.querySelectorAll('.ed-head a, .ed-foot button')], was = document.activeElement, at = controls().indexOf(was);
+  openEditor(id, d.msg);
+  if (at >= 0) (controls().find((x) => x.textContent === was.textContent) ?? controls()[at])?.focus();
+}
 
-export function openEditor(id) {
+export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 'status' } })) {
   const e = state.lib.entries.find((x) => x.id === id);
   if (!e) return;
   const dlg = clear($('edit'));
@@ -63,7 +78,6 @@ export function openEditor(id) {
     endTs: f.endTs.value === toDateInput(e.endTs) ? e.endTs : fromDateInput(f.endTs.value),
   });
   const init = { ...readForm(), progress: f.progress.value };
-  const msg = h('span', { class: 'small', attrs: { role: 'status' } });
   const seriesLink = safeHttpUrl(urls.series || e.url); // urls.series: on the domain the site is used on now
   // the form's edits, sent as Save does (also before a Move, so they are not lost)
   const saveForm = async () => {
@@ -82,14 +96,20 @@ export function openEditor(id) {
     if (Object.keys(patch).length) await send('edit', { id, patch });
     if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
   };
+  let moving = false; // (a flag: a disabled button would drop the keyboard focus)
   const moveBtn = h('button', { type: 'button', text: 'Move', on: { click: async () => {
+    if (moving || !moveBtn.form.reportValidity()) return; // Move saves the form too: a half-typed score or date would be erased
+    moving = true;
+    msg.textContent = 'Moving… (the new site can take a while to answer)'; msg.className = 'small';
     try {
       await saveForm();
       const r = await send('move', { id, url: f.moveUrl.value });
-      dlg.close();
+      // closed meanwhile, or another series' window: left alone. This series opened again: shown as moved, unless you typed in it
+      const here = dlg.open && (msg.isConnected || (dlg.seriesId === id && !dlg.isDirty()));
+      if (here) dlg.close();
       await load();
-      openEditor(r.id);
-    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
+      if (here) openEditor(r.id);
+    } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; } finally { moving = false; }
   } } });
   f.moveUrl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); moveBtn.click(); } }); // not the form's Save
   const movePanel = h('div', { class: 'move-panel', attrs: { hidden: true } },
@@ -102,7 +122,7 @@ export function openEditor(id) {
     ev.preventDefault();
     try {
       await saveForm();
-      dlg.close();
+      if (msg.isConnected) dlg.close(); // (closed meanwhile, another one opened: that stays)
       await load();
     } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
   } } },
@@ -164,8 +184,9 @@ export function openEditor(id) {
     h('div', { class: 'ed-foot' },
       h('div', { class: 'row tight' },
         h('button', { type: 'button', class: 'danger quiet edit-only', text: 'Delete', on: { click: async () => {
-        if (!(await confirmBox(`Delete “${e.name}”?`, 'It stays in Trash for 30 days (on all your synced computers): Settings → Trash brings it back.', 'Delete'))) return;
+        if (!(await confirmBox(`Delete “${e.name}”?`, 'It waits 30 days in the trash (☰ → Trash), on all your synced computers.', 'Delete'))) return;
         try { await send('remove', { id }); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; return; }
+        if (!msg.isConnected && dlg.open && dlg.seriesId !== id) { await load(); return; } // another one opened meanwhile
         dlg.close();
         await load();
         $($('tab-library').hidden ? 'duplicates' : 'q').focus(); // (the two places it opens from)
@@ -190,7 +211,7 @@ export function openEditor(id) {
     try {
       const { key } = await run();
       if (!state.covers[key]) Object.assign(state.covers, await send('covers', { keys: [key] }));
-      dlg.querySelector('.ed-cover .cover').replaceWith(h('img', { class: 'cover', src: coverUrl(key, state.covers[key]), attrs: { alt: '' } }));
+      msg.closest('form').querySelector('.ed-cover .cover').replaceWith(h('img', { class: 'cover', src: coverUrl(key, state.covers[key]), attrs: { alt: '' } }));
       msg.textContent = 'Cover changed.'; msg.className = 'small ok-text';
       load(); // the library behind the window
     } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; }
@@ -199,10 +220,11 @@ export function openEditor(id) {
     const file = f.coverFile.files[0];
     if (file) coverAction(async () => send('uploadCover', { id, b64: bytesToB64(new Uint8Array(await file.arrayBuffer())) }));
   });
+  dlg.seriesId = id; dlg.shows = shown(id); dlg.msg = msg;
   dlg.escArmed = false;
   dlg.warn = (t) => { msg.textContent = t; msg.className = 'small err-text'; };
   dlg.isDirty = () => dlg.classList.contains('editing')
     && (JSON.stringify({ ...readForm(), progress: f.progress.value }) !== JSON.stringify(init) || !!f.newTag.value.trim() || !!f.moveUrl.value.trim());
   dlg.classList.remove('editing'); // always open on the details view
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
 }

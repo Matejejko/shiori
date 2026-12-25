@@ -1,6 +1,6 @@
 // Settings → Trash: the series you deleted, for 30 days, on every synced computer (lib/merge.js mergeTrash).
 import { h, clear, send, ago } from '../ui/dom.js';
-import { $, announce, confirmBox, labelFor } from './shared.js';
+import { $, announce, confirmBox, keepFocus, labelFor } from './shared.js';
 
 const DAY = 86400e3;
 let shown = []; // the ids in the list on screen (Empty trash)
@@ -12,7 +12,7 @@ export async function renderTrash() {
   $('emptyTrash').hidden = !list.length;
   shown = list.map((t) => t.id);
   if (!list.length) { clear(box).append(h('p', { class: 'muted', text: 'Nothing in the trash. Series you delete wait here for 30 days.' })); return; }
-  clear(box).append(...list.map((t) => {
+  keepFocus(box, () => clear(box).append(...list.map((t) => {
     const left = Math.max(1, Math.ceil((t.at + 30 * DAY - Date.now()) / DAY));
     const msg = h('p', { class: 'small', attrs: { role: 'status' } });
     const run = (fn) => async (ev) => {
@@ -36,7 +36,7 @@ export async function renderTrash() {
           if (!(await confirmBox(`Delete “${t.name}” for good?`, 'It is gone from the trash on all your synced computers too.', 'Delete'))) return;
           await send('purgeTrash', { id: t.id });
         }) } })));
-  }));
+  })));
 }
 
 $('emptyTrash').addEventListener('click', async () => {
