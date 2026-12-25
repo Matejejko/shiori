@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.8.0
+
+New ways to keep a big library in order. It syncs with 0.7: update your computers in any order.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
+`chrome://extensions`.
+
+### New
+
+- **Continue is always in the series window,** next to *Open series*. It opens the next chapter, or **Back
+  to ch N**, the last one you read, when you are caught up. On sites without built-in support, Shiori now
+  remembers the address of the chapter you read last, so Continue is there after the next chapter you read.
+- **Search finds tags,** by the start of a word: *slice* finds *Slice of Life*. Press **/** to go to the
+  search box.
+- **Select several series** (Library → **Select**), then move them to a folder, add or remove a tag, or
+  delete them together. Only series you can see are changed. Delete asks first, and goes to the Trash.
+- **Hear of a series only once several chapters are waiting** (☰ → Settings → New chapters): the number on
+  Shiori's icon, the popup's list and the next series the box offers wait until then. The library still
+  shows every **+N**. Each computer has its own number; it starts at 1, so nothing changes until you set it.
+- **Duplicates** (☰ → Duplicates) lists series with the same title, on two sites or on one. **Keep this
+  one** takes the furthest chapter of them, and the others go to the Trash. Titles written differently are
+  not found.
+- **Move all** (☰ → Sites → **Move all…**): when a site closes, paste the address of one of its series on the
+  new site. Shiori finds the others there, checks each page's title, and shows you the list before anything
+  moves. It opens a page every 1.5 seconds or so, so 100 series take a few minutes. It can't do this on sites
+  with an id in each address (Comix, Kagane, MangaDex, MangaFire, Weeb Central).
+
+### Fixes
+
+- **Moving a series keeps the day you last read it.** It counted as read at the moment of the move, in the
+  *Last read* order, the stats and the CSV.
+
 ## 0.7.1
 
 Fixes only, found in an audit of 0.7.0. It syncs with 0.7.0: update your computers in any order.

@@ -20,12 +20,19 @@ for self-hosted servers.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut: Library → ☰ → Settings → Reading indicator → *Choose keys…*.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
-  default; change it in ☰ → Sync settings). **Check releases** checks now.
-- **The library** (popup → Library): folders across the top, search, tag and site filters, *Unread only*.
+  default; change it in ☰ → Sync settings). **Check releases** checks now. Rather read several at once?
+  ☰ → Settings → New chapters: a series then counts in the toolbar number, the popup's list and the box's next
+  series only once that many chapters are waiting (each computer has its own number).
+- **The library** (popup → Library): folders across the top, search (names and tags; **/** goes
+  to it), tag and site filters, *Unread only*.
   **Grid / List** switches between covers and rows (each computer keeps its own choice); a row shows the
   new chapters and when you last read it. Sort: recently updated, name, most unread, recently added, latest
   release, or **Last read**.
-  Click a series to see it, edit it, find or upload a cover, or delete it.
+  Click a series to see it, continue where you were, edit it, find or upload a cover, or delete it.
+- **Several series at once:** **Select** in the library, tick the series (or *Select all shown*), then move them
+  to a folder, add or remove a tag, or delete them. A filter or search that hides a ticked series unticks it.
+- **Duplicates:** ☰ → Duplicates lists series with the same title, on two sites or on one. **Keep this one** takes
+  the furthest chapter of them and keeps its own folder, tags, score and dates; the others go to the Trash.
 - **Add series:** in the library, paste the address of a series or chapter page, on any manga site. Shiori
   reads the name from the page (type it if the page can't be read), starts at the chapter in the address
   (or the one you type, 0 = not started), and finds the cover. It goes in your release-check folder, as Pin
@@ -51,7 +58,8 @@ for self-hosted servers.
   Without sync, a notice reminds you every 30 days.
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
-  → **Site** → *Move to another site…*.
+  → **Site** → *Move to another site…*. For all of a site's series: ☰ → Sites → **Move all…** (see
+  [Moving all series of a site](how-it-works.md#moving-all-series-of-a-site)).
 - **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
 - **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, a
   chart by day (30 days), week or month (12 each), and totals. The reading log counts from the version that added it

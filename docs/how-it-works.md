@@ -409,7 +409,25 @@ folder, tags, score, dates, name and cover; the old id is deleted, so the dead s
 sync back. Reading done on the old site on a device that hadn't synced the move yet is not carried over.
 A chapter you read on the new site before (noted as read before pinning) is taken if it is the next one; one
 further on may have been a look, so it waits in a notice with **Save ch N**. As Add series, Move refuses a
-tracker's page, a page that doesn't exist and addresses on your home network.
+tracker's page, a page that doesn't exist and addresses on your home network. The day you last read it stays.
+
+### Moving all series of a site
+
+☰ → Sites → **Move all…** on the site's card. You paste the address of one of its series on the new site. Shiori
+reads that page to see which series it is, and where its title stands in the address. It then builds the
+address of each other series the same way (from its name, and from how its address on the old site writes it)
+and opens it, one page every 1.5 seconds. A series counts as found only when the page's own title is its
+name; capitals, accents and punctuation don't matter.
+
+- **Nothing moves before you press Move.** The list shows what was found (ticked), and why the others stay: no
+  page there, a page with another title, or already in your library on that site.
+- **It stops** when the first 8 others are not there, when the site sends a bot check or asks to slow down, and
+  when you press *Stop* or close the window. What was found until then can still be moved.
+- **Not possible** where addresses hold an id: another series' id can't be guessed. That is so on Comix, Kagane,
+  MangaDex, MangaFire and Weeb Central, and on any site with a number next to the title. Also not on a site
+  whose pages Shiori can't read (a bot check). Move those one by one.
+
+Each one moves as described above.
 
 ## Sites that move
 
