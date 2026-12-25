@@ -266,6 +266,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://arenascan.com/*' }))[0].id);
 
     const popup = await ctx.newPage();
+    // also when this step fails: left open in front, they made every click in the later steps take 15 s
+    t.after(() => Promise.allSettled([site.close(), popup.close()]));
     watch(popup, 'popup');
     await popup.goto(`${base}/src/popup/popup.html?tab=${tabId}`);
     await popup.waitForSelector('#current form button[type=submit]');
@@ -366,7 +368,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // Next is opened by the background: the page, which sees (and can cancel) its own navigations, never sees it
     const here = (await sw.evaluate(async (id) => chrome.tabs.get(id), tabId)).url;
     await site.evaluate(() => navigation.addEventListener('navigate', (e) => e.preventDefault()));
-    await sw.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('nextup') }), tabId);
+    const pressed = await sw.evaluate(async (id) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: () => globalThis.__shioriIndicator.click('nextup') }))[0].result, tabId);
+    assert.equal(pressed, true, `Next is still there: ${await box()}`);
     let went = here;
     for (let i = 0; i < 50 && went === here; i++) { const tb = await sw.evaluate(async (id) => chrome.tabs.get(id), tabId); went = tb.pendingUrl || tb.url; await new Promise((r) => setTimeout(r, 100)); }
     assert.ok(went !== here && !went.includes('e2e-pin-test'), `Next opened another series (${went})`);
