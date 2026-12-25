@@ -5,7 +5,7 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTag, normalizeTags, tagKey, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates, GONE } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
@@ -929,7 +929,7 @@ async function switchSite(siteId, host) {
 function setCover(id, cover, { ifMissing = false } = {}) {
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
-    if (!lib.entries.has(id)) throw new Error('no such entry');
+    if (!lib.entries.has(id)) throw new Error(GONE);
     // the automatic lookup decided "no cover" before its site fetches: one synced meanwhile (e.g. uploaded on the other PC) wins
     if (ifMissing && lib.entries.get(id).img) return { key: lib.entries.get(id).img };
     await store.putCovers([[cover.key, cover.b64]]); // before the entry that uses it (see Store cover cleanup)
@@ -942,7 +942,7 @@ function setCover(id, cover, { ifMissing = false } = {}) {
 /** Look the cover up where the site shows it (see adapters.coverSource) and use it. */
 async function findCover(id, { ifMissing = false } = {}) {
   const e = (await store.loadLibrary()).entries.get(id);
-  if (!e) throw new Error('no such entry');
+  if (!e) throw new Error(GONE);
   const src = coverSource(e);
   if (!src) throw new Error('No page to look for this series on.');
   // its address comes from a sync or an imported file: never look on this machine or the home network
@@ -1245,6 +1245,7 @@ const handlers = {
   async setProgress({ id, chap, manual = true }) {
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
+      if (!lib.entries.has(id)) throw new Error(GONE); // else the window closes as if it were saved
       const ok = setProgress(lib, id, Number(chap), { manual });
       if (ok) await store.saveLibrary(lib);
       return { ok };
@@ -1264,7 +1265,7 @@ const handlers = {
       if (clean.folder === undefined && 'folder' in clean) delete clean.folder; // folder is required by MangaPin
       if ('url' in clean && clean.url !== undefined && !/^https?:\/\//i.test(clean.url)) throw new Error('URL must be http(s)');
       const cur = lib.entries.get(id);
-      if (!cur) throw new Error('no such entry');
+      if (!cur) throw new Error(GONE);
       // only real changes: an untouched "Save" must not bump ts or alter the entry's bytes
       for (const k of Object.keys(clean)) if (JSON.stringify(cur[k]) === JSON.stringify(clean[k])) delete clean[k];
       if (!Object.keys(clean).length) return { ok: true, unchanged: true };
@@ -1386,9 +1387,9 @@ const handlers = {
   async remove({ id }) {
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      const ok = trashEntry(lib, id);
-      if (ok) await store.saveLibrary(lib);
-      return { ok };
+      if (!trashEntry(lib, id)) throw new Error(GONE);
+      await store.saveLibrary(lib);
+      return { ok: true };
     });
   },
   // many series at once (the library's Select): one save, so all of them or none

@@ -550,6 +550,32 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
       await app.waitForTimeout(400);
       assert.equal(await app.isVisible('dialog#edit'), true);
       assert.deepEqual([await title(), await app.$$eval('#edit input[type=text]', (l) => l.some((x) => x.value === 'Half typed'))], ['Other Window', true]);
+      await app.keyboard.press('Escape'); await app.keyboard.press('Escape');
+      // the same series opened again meanwhile: the moved one is shown; with something typed in it, that stays, and Save says why it can't
+      const id = (n) => sw.evaluate(async (n) => [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.name === n)?.id, n);
+      const moveSlow = async (to) => {
+        await sw.evaluate(() => { self.shiori.handlers.move = (m) => new Promise((r) => { self.e2eGo.move = r; }).then(() => self.shiori.handlers.moveMany({ items: [{ id: m.id, to: self.e2eTo }] })).then(async () => ({ id: [...(await self.shiori.store.loadLibrary()).entries.values()].find((e) => e.name === 'Slow One').id })); });
+        await sw.evaluate((to) => { self.e2eGo.move = null; self.e2eTo = to; }, to);
+        const from = await id('Slow One');
+        await open(from);
+        await app.click('#edit .move-open'); await app.fill('#edit .move-panel input', to.url); await app.press('#edit .move-panel input', 'Enter'); await asked('move');
+        await app.keyboard.press('Escape'); await app.keyboard.press('Escape');
+        await open(from);
+        return from;
+      };
+      await moveSlow({ siteId: 'new.example', slug: '/manga/slow-one', url: 'https://new.example/manga/slow-one' });
+      await answer('move');
+      await app.waitForFunction(() => /new\.example/.test(document.querySelector('#edit .site-bar').textContent));
+      await app.keyboard.press('Escape');
+      await moveSlow({ siteId: 'third.example', slug: '/manga/slow-one', url: 'https://third.example/manga/slow-one' });
+      const chapter = '#edit fieldset >> nth=0 >> input >> nth=0';
+      await app.fill(chapter, '12');
+      await answer('move');
+      await app.waitForFunction(() => /third\.example/.test(document.querySelector('#grid').textContent));
+      assert.equal(await app.inputValue(chapter), '12');
+      await app.click('#edit button[type=submit]');
+      await app.waitForFunction(() => /no longer in your library/.test(document.querySelector('#edit .ed-foot [role=status]').textContent));
+      assert.equal(await app.isVisible('dialog#edit'), true, 'not closed as if it were saved');
     } finally {
       await sw.evaluate(() => Object.assign(self.shiori.handlers, self.e2eReal));
       await app.goto(`${base}/src/app/app.html`);

@@ -206,10 +206,13 @@ export function newId(existing = new Set()) {
   }
 }
 
+/** Deleted or moved (a new id) meanwhile, here or on another computer. */
+export const GONE = 'This series is no longer in your library: it was deleted or moved meanwhile.';
+
 /** Apply user edits to "rest" fields. `patch` values of undefined delete the field. */
 export function editEntry(lib, id, patch, now = Date.now()) {
   const e = lib.entries.get(id);
-  if (!e) throw new Error('no such entry');
+  if (!e) throw new Error(GONE);
   let out = e;
   const edited = [];
   for (const [k, v] of Object.entries(patch)) {
@@ -391,7 +394,7 @@ export function purgeTrash(lib, ids, now = Date.now()) {
  */
 export function moveEntry(lib, id, { siteId, slug, url }, now = Date.now()) {
   const e = lib.entries.get(id);
-  if (!e) throw new Error('no such entry');
+  if (!e) throw new Error(GONE);
   if (!siteId || !slug) throw new Error('That is not a series page.');
   const target = seriesKey({ siteId, slug });
   if (target === seriesKey(e)) throw new Error('The series is already on that site.');

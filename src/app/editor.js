@@ -90,7 +90,8 @@ export function openEditor(id) {
     try {
       await saveForm();
       const r = await send('move', { id, url: f.moveUrl.value });
-      const here = dlg.open && msg.isConnected; // you may have closed it, or opened another series, meanwhile
+      // closed meanwhile, or another series' window: left alone. This series opened again: shown as moved, unless you typed in it
+      const here = dlg.open && (msg.isConnected || (dlg.seriesId === id && !dlg.isDirty()));
       if (here) dlg.close();
       await load();
       if (here) openEditor(r.id);
@@ -204,6 +205,7 @@ export function openEditor(id) {
     const file = f.coverFile.files[0];
     if (file) coverAction(async () => send('uploadCover', { id, b64: bytesToB64(new Uint8Array(await file.arrayBuffer())) }));
   });
+  dlg.seriesId = id;
   dlg.escArmed = false;
   dlg.warn = (t) => { msg.textContent = t; msg.className = 'small err-text'; };
   dlg.isDirty = () => dlg.classList.contains('editing')
