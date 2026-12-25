@@ -2245,6 +2245,19 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     } finally { await pg.close(); await ctx.unroute('https://themesia.example/**'); }
   });
 
+  await t.test('Pin refuses a tracker\'s page (MyAnimeList…), as Add series and Move do', async () => {
+    await ctx.route('https://myanimelist.net/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Berserk | Manga - MyAnimeList.net</title><h1>Berserk</h1>' }));
+    const pg = await ctx.newPage();
+    try {
+      await pg.goto('https://myanimelist.net/manga/2/Berserk');
+      const r = await sw.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: 'https://myanimelist.net/*' });
+        return self.shiori.handlers.pin({ tabId: tab.id, folder: 1 }).then(async ({ id }) => { await self.shiori.handlers.remove({ id }); return 'pinned'; }, (e) => e.message);
+      });
+      assert.match(r, /^myanimelist\.net is a tracker/);
+    } finally { await pg.close(); await ctx.unroute('https://myanimelist.net/**'); }
+  });
+
   await t.test('Move and Restore: the next chapter you read there before is taken; one further on asks in a notice (Save ch N); Move refuses the home network, a tracker and a page that doesn\'t exist', async () => {
     const page = readFileSync(join(SITE_FIXTURES, 'arena-series.html'), 'utf8');
     await ctx.route('https://arenascan.com/manga/e2e-move-*/', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: page }));

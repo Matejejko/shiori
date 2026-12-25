@@ -1068,6 +1068,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   else {
     const s = seriesOf(tab.url); // generic site: the series path on that host
     if (!s || s.slug === '/') throw new Error('Open a series or chapter page of a manga site to pin it.');
+    if (trackerHost(s.siteId)) throw new Error(`${s.siteId} is a tracker, not a site you read on: pin the series on the site you read it on.`);
     ({ siteId, slug } = s);
     // a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series, as in Add series
     if (typeof s.chap !== 'number') slug = chapterSeries(s, ((await scanPage(tabId).catch(() => null))?.links || []).join('\n'), tab.url);
