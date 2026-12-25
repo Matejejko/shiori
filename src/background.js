@@ -1706,6 +1706,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // …or save the held read on that tab's page (only one Shiori held, for exactly this address)
     if (msg.type === 'undoRead') {
       (async () => {
+        await sitesReady;
         const u = await getUndo(tabId);
         if (!u || u.undone || !sameRead(u.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to undo here.');
         await store.withLock(async () => {
@@ -1724,6 +1725,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'confirmRead') {
       (async () => {
+        await sitesReady;
         const url = sender.tab.url;
         let h = await getHeld(tabId);
         if (h && !sameRead(h.url, url)) h = null; // held on a page this tab has left
@@ -1739,6 +1741,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // …or say No to the skip held on that tab's page: it stays unsaved, and the box gets small
     if (msg.type === 'declineRead') {
       (async () => {
+        await sitesReady;
         const h = await getHeld(tabId);
         if (!h || h.declined || !sameRead(h.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to answer here.');
         await setHeld(tabId, { ...h, declined: true });
@@ -1749,6 +1752,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // …or open the box's "Next: <series>" in that tab (from here, so the page never sees its address)
     if (msg.type === 'openNextUp') {
       (async () => {
+        await sitesReady;
         const lib = await store.loadLibrary();
         const at = typeof msg.url === 'string' ? pageSeries(lib, msg.url) : null;
         if (!at || at !== pageSeries(lib, sender.tab.url)) throw new Error('The page changed.');
@@ -1766,6 +1770,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const chap = msg.chap === null ? null : typeof msg.chap === 'number' && Number.isFinite(msg.chap) && msg.chap >= 0 && msg.chap < 1e6 ? msg.chap : undefined;
     const name = typeof msg.name === 'string' ? msg.name.trim().slice(0, 300) : '';
     const act = (async () => {
+      await sitesReady;
       // the series the form was opened for must still be this tab's: a page script can change the
       // address under your click (to another series' page)
       const lib = await store.loadLibrary();

@@ -44,6 +44,11 @@ const { store, trackTab } = globalThis.shiori;
 const box = (tabId, msg) => new Promise((done) => on.message[0]({ url: tabs.get(tabId).url, ...msg }, { id: 'shiori', url: tabs.get(tabId).url, tab: tabs.get(tabId) }, done));
 const progress = async (id) => (await store.getEntry(id)).progress.chap;
 
+test('a button of the box pressed as the worker wakes waits for what it needs to know the page', async () => {
+  assert.deepEqual(await box(1, { type: 'editFromPage', chap: 5 }), { ok: true, result: { done: true } }); // first in this file: the worker has just started
+  assert.equal(await progress('WeebCent01'), 5);
+});
+
 test('Undo stays in every tab when two tabs save, or one closes, at the same moment', async () => {
   tabs.set(4, { id: 4, url: arena(6), status: 'complete' });
   await Promise.all([trackTab(2, arena(6)), trackTab(3, other(8)), ...on.removed.map((f) => f(4))]);
