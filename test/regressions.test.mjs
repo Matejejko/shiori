@@ -380,6 +380,7 @@ test('moving a series to another site keeps what is yours, drops the dead site, 
   await a.saveLibrary(la);
   const e = la.entries.get(id);
   assert.deepEqual([e.siteId, e.slug, e.name, e.folder, e.tags, e.score, e.progress.chap, e.createTs, e.img], ['vortex', 'solo-max', 'Solo Max', 4, ['Manhwa', 'Donghua'], 9, 80, 1, 'local:3:00000000000000000000000000000000.webp']);
+  assert.equal(e.progress.ts, 4, 'a move is no reading: "Last read" stays');
   assert.equal(e.latest, undefined); assert.equal(e.next, undefined); assert.equal(e.progress.slug, undefined);
   assert.equal(la.entries.has('OldOldOld1'), false);
   assert.equal(la.order[0], id);

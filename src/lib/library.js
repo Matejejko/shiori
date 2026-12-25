@@ -402,8 +402,8 @@ export function moveEntry(lib, id, { siteId, slug, url }, now = Date.now()) {
   for (const k of Object.keys(e)) if (!drop.has(k)) Object.defineProperty(out, k, { value: e[k], enumerable: true, writable: true, configurable: true });
   out = withField(withField(withField(out, 'siteId', siteId), 'slug', slug), 'id', newIdv);
   if (url) out = withField(out, 'url', url);
-  // chapter numbers carry over; the old site's chapter slug does not
-  if (typeof e.progress?.chap === 'number') out = withField(out, 'progress', { chap: e.progress.chap, ts: now });
+  // the chapter and when you read it carry over; the old site's chapter slug does not
+  if (typeof e.progress?.chap === 'number') out = withField(out, 'progress', { chap: e.progress.chap, ts: e.progress.ts || now });
   out = withField(out, 'ts', Math.max(now, (e.ts || 0) + 1));
   const at = lib.order.indexOf(id);
   lib.entries.set(newIdv, out);
