@@ -38,9 +38,10 @@ and keeps your library the same on every computer. No account, no server, no tra
   that your series are there, and asks before it switches.
 - 🌐 **Works on most manga sites.** Built-in support for 13 sites, and on other sites any page that looks
   like a manga series or chapter. [Which sites](docs/how-it-works.md#sites).
-- 🔒 **Your data stays yours.** You can export everything to one file, and your cloud keeps a backup from each
-  day you change something. Shiori also imports MangaPin exports, and shows you what will change before
-  anything does.
+- 🔒 **Your data stays yours.** You can export everything to one file or to a spreadsheet (CSV), and your
+  cloud keeps a backup from each day you change something. A series you delete waits 30 days in the trash.
+  Shiori also imports MangaPin exports and CSV lists from other trackers, and shows you what will change
+  before anything does.
 
 <table>
 <tr>
@@ -149,8 +150,10 @@ In a folder called `Shiori`:
 - `backups/`: your library as it was before the first change of each day (the newest 14 are kept).
 
 > [!TIP]
-> **The backups are your undo.** Deleting a series removes it on every device; to get it back, download a
-> backup from your cloud, then in ☰ → Import / Export choose **Replace my library with the file**.
+> **Deleted a series by mistake?** It waits in ☰ → Trash for 30 days, on every device: **Restore** brings it
+> back. After that it is gone. Deleted it for good by mistake (**Delete now**, **Empty trash**)? A backup from
+> before you deleted it still has it while your cloud keeps it (the newest 14): download it, then in
+> ☰ → Import / Export choose **Replace my library with the file**.
 
 **Your app password** stays only in this browser's extension storage: Shiori never syncs it, never
 exports it, sends it only over https, and only to the server you saved it for.
@@ -161,16 +164,21 @@ exports it, sends it only over https, and only to the server you saved it for.
   the page, and click **Pin** in the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
-  forward. Moved by mistake? **Undo** in the box, or set the chapter in the popup.
+  forward, and only to the next chapter by itself: a skip ahead (22 → 66, or chapter 103 of a series you
+  haven't started) asks first in the box, **Save ch 66** or **No**. Moved by mistake? **Undo** in the box,
+  or set the chapter in the popup.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
   default). **Check releases** checks now.
+- **Add a series without opening it:** **Add series** in the library takes the address of a series or
+  chapter page, on any manga site.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
   Without sync, a notice reminds you every 30 days.
 
-The [guide](docs/guide.md#using-shiori) covers the rest: the library's filters, start and finish dates,
-MangaPin import, sites that change their domain, themes and accent colours, and stats.
+The [guide](docs/guide.md#using-shiori) covers the rest: the library's list view, filters and sorts, start
+and finish dates, the trash, MangaPin and CSV import, sites that change their domain, themes and accent
+colours, and stats.
 
 ### Manga sites
 
@@ -187,6 +195,7 @@ The [site list](docs/how-it-works.md#sites) says what works where.
 | `alarms` | Sync every 15 minutes, check for new chapters every 6 hours |
 | `tabs` | See the address of the page you are reading, to track chapters |
 | `scripting` | Read the series name and cover when you pin, and show the reading box |
+| `declarativeNetRequestWithHostAccess` | Stop Shiori's own requests to your home network, also when a site redirects one there (your sync server is let through). No warning at install |
 | Access to all sites | Check manga sites for new chapters, fetch covers, talk to your cloud |
 
 Shiori collects nothing. It only connects to the manga sites of your series and their image servers

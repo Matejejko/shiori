@@ -1,15 +1,16 @@
 // Pure library operations: import planning (dry run + apply), backup export, local edits.
 
 import { referencedImgKeys, verifyCover, withField, ID_RE } from './mangapin.js';
-import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey } from './merge.js';
+import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash } from './merge.js';
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
-import { getAdapter, matchUrl, liveUrl } from './adapters.js';
+import { getAdapter, matchUrl, liveUrl, chapterUrl } from './adapters.js';
 import { SITES } from './sites.js';
 import { PLANNED, COMPLETED } from './labels.js';
+import { seenFor, inOrder } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
 
 export function emptyLibrary() {
-  return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, layoutTs: 0 };
+  return { order: [], entries: new Map(), meta: new Map(), tombs: new Map(), labels: emptyLabels(), days: {}, seen: {}, folds: new Set(), sites: {}, trash: {}, layoutTs: 0 };
 }
 
 const BACKUP_FORMAT = 'shiori-backup';
@@ -18,14 +19,14 @@ export const BACKUP_VERSION = 1;
 /** Shiori backup: the library exactly as it syncs (incl. edit times and deletes) + its covers. */
 export function exportBackup(lib, coverData, now = Date.now()) {
   const covers = {};
-  for (const k of referencedImgKeys([...lib.entries.values()])) { const v = coverData(k); if (typeof v === 'string') covers[k] = v; }
+  for (const k of referencedImgKeys([...lib.entries.values(), ...Object.values(lib.trash || {}).map((t) => t.e)])) { const v = coverData(k); if (typeof v === 'string') covers[k] = v; }
   return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported: now, library: docOf(lib, now), covers });
 }
 
 /** Import file (Shiori backup, server snapshot or MangaPin export) -> { kind, lib, covers: Map<key,b64>, problems }. */
 function readImportFile(text) {
   let d;
-  try { d = JSON.parse(text); } catch (err) { throw new Error('not valid JSON: ' + err.message); }
+  try { d = JSON.parse(text); } catch (err) { throw new Error(`not valid JSON (${err.message}). A spreadsheet? Choose "CSV" above`); }
   if (d && d.format === BACKUP_FORMAT) {
     if (!(typeof d.version === 'number' && d.version <= BACKUP_VERSION)) throw new Error(`this backup was made by a newer Shiori (format ${d.version}) — update Shiori first`);
     const covers = new Map(Object.entries(d.covers && typeof d.covers === 'object' ? d.covers : {}).filter(([, v]) => typeof v === 'string'));
@@ -41,7 +42,7 @@ function readImportFile(text) {
 const short = (e) => ({ id: e.id, name: typeof e.name === 'string' ? e.name : '', siteId: e.siteId });
 
 /** Short stable fingerprint of what an import will do (dry run vs apply must agree). */
-function planId(mode, summary) {
+export function planId(mode, summary) {
   const ids = (l) => l.map((x) => x.id).sort().join(',');
   const s = `${mode}|a:${ids(summary.added)}|u:${ids(summary.updated)}|r:${ids(summary.removed)}|s:${ids(summary.skippedDeleted)}|x:${ids(summary.restored)}`;
   let h = 2166136261;
@@ -86,11 +87,12 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   file.sites = Object.fromEntries(Object.entries(capAll(file.sites)).filter(([id, v]) => own(id, v && v.host)));
   file.seen = capAll(file.seen);
   file.labels = { ...file.labels, folder: capAll(file.labels && file.labels.folder) };
-  for (const [id, e] of file.entries) {
+  const capEntry = (e) => {
     let x = capT(e.ts) === e.ts ? e : withField(e, 'ts', now);
     for (const k of ['progress', 'latest', 'next']) { const v = cap(x[k]); if (v !== x[k]) x = withField(x, k, v); }
-    file.entries.set(id, x);
-  }
+    return x;
+  };
+  for (const [id, e] of file.entries) file.entries.set(id, capEntry(e));
   for (const [id, m] of file.meta) { // edit, correction and restore times, older names (b, pe) too
     if (!m || typeof m !== 'object') continue;
     const c = { ...m };
@@ -100,6 +102,8 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     file.meta.set(id, c);
   }
   for (const [id, t] of file.tombs) file.tombs.set(id, capT(t));
+  // its trash too: a delete dated ahead would never leave it, and Restore would bring the series back dated ahead
+  file.trash = Object.fromEntries(Object.entries(mergeTrash(file.trash, {}, now)).map(([id, t]) => [id, t.e ? { at: capT(t.at), e: capEntry(t.e) } : { at: capT(t.at), gone: capT(t.gone) }]));
   const summary = {
     mode,
     kind: read.kind,
@@ -274,7 +278,7 @@ export function formPatch(entry, initial, current) {
       const own = (Array.isArray(entry.tags) ? entry.tags : []).filter((t) => keep.has(t));
       patch.tags = [...own, ...now.filter((t) => !own.includes(t))];
     } else if (!same(initial[k], current[k])) {
-      patch[k] = current[k];
+      patch[k] = current[k] === undefined ? null : current[k]; // cleared: a message drops a key whose value is undefined
     }
   }
   return patch;
@@ -317,6 +321,55 @@ export function deleteEntry(lib, id, now = Date.now()) {
   lib.meta.delete(id);
   lib.order = lib.order.filter((x) => x !== id);
   return true;
+}
+
+/** Delete a series you chose to delete: it waits in the trash for 30 days (merge.mergeTrash), on every synced device. */
+export function trashEntry(lib, id, now = Date.now()) {
+  const e = lib.entries.get(id);
+  if (!e) return false;
+  // at its tombstone's time: after a restore of its id (a replace import), also one stamped while another clock ran ahead
+  lib.trash = { ...mergeTrash(lib.trash, {}, now), [id]: { at: tombTime(metaOf(e, lib.meta.get(id)), now), e } };
+  return deleteEntry(lib, id, now);
+}
+
+/**
+ * Bring a series back from the trash: a new id with everything it had (the old id stays deleted, so a
+ * device that still holds it can't merge its old copy back). Refused if the series is in the library again.
+ */
+export function restoreEntry(lib, id, now = Date.now()) {
+  const t = mergeTrash(lib.trash, {}, now)[id];
+  if (!t?.e) throw new Error('That series is no longer in the trash.');
+  const k = seriesKey(t.e);
+  for (const o of lib.entries.values()) if (seriesKey(o) === k) throw new Error(`“${o.name}” is already in your library.`);
+  const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
+  const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
+  addEntry(lib, e, now);
+  takeSeen(lib, fresh, t.at, now); // read on while it was in the trash
+  const at = Math.max(now, t.at); // (see purgeTrash)
+  lib.trash = { ...lib.trash, [id]: { at, gone: at } };
+  return fresh;
+}
+
+/**
+ * Where you read on to there before (noted as read before pinning, since `since`), for Move and Restore: the next chapter is
+ * taken (forward only). One further on may have been only a look: it is left as it is, and returned ({id, chap, known, url})
+ * for you to save, as a skip is (a notice asks).
+ */
+export function takeSeen(lib, id, since = 0, now = Date.now()) {
+  const e = lib.entries.get(id), r = e && seenFor(lib.seen, e.siteId, e.slug, now);
+  if (!r || !(r.ts >= since)) return null;
+  const p = e.progress?.chap, read = typeof p === 'number' ? p : null;
+  if (inOrder(r.chap, read)) { setProgress(lib, id, r.chap, { slug: r.slug, now }); return null; }
+  return { id, chap: r.chap, known: read, url: chapterUrl(e, { chap: r.chap, slug: r.slug }) };
+}
+
+/** Delete series from the trash for good (all of it without ids): on every synced device. */
+export function purgeTrash(lib, ids, now = Date.now()) {
+  const trash = mergeTrash(lib.trash, {}, now);
+  // stamped now, and never before the delete (a computer whose clock is behind): it beats every copy of the
+  // series it was made from, and outlives them
+  for (const id of ids ?? Object.keys(trash)) if (trash[id]?.e) { const at = Math.max(now, trash[id].at); trash[id] = { at, gone: at }; }
+  lib.trash = trash;
 }
 
 /**

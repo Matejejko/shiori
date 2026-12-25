@@ -1,7 +1,7 @@
 // Sync: /Shiori/library.json via GET -> merge -> conditional PUT, retry on 412.
 // Covers are content-addressed files /Shiori/covers/<bytes>-<md5>.webp, uploaded once.
 
-import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels, mergeSites } from './merge.js';
+import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels, mergeSites, mergeTrash } from './merge.js';
 import { coverKeyToFile, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
 import { md5 } from './md5.js';
 import { b64ToBytes, bytesToB64 } from './base64.js';
@@ -13,7 +13,8 @@ const FORMAT = 'shiori-library';
 // of rewriting the file in a shape it doesn't understand; an older one (before 0.3) is not read.
 // 3: tags are names, labels are folder names only, per-series bookkeeping is {r, f, pm, pf, rs}.
 // 4: `sites`, the domain each built-in site is used on (a site that moved).
-export const LIB_VERSION = 4;
+// 5: `trash`, the series you deleted, for 30 days (merge.mergeTrash). A Shiori of format 4 would drop it.
+export const LIB_VERSION = 5;
 const OLDEST_READ = 3;
 const pathsFor = (dir = REMOTE_DIR) => ({ DIR: dir, DOC: `${dir}/library.json`, COVERS: `${dir}/covers`, BACKUPS: `${dir}/backups` });
 // Server-side snapshots of library.json (the undo for a final delete or a wrong replace import):
@@ -43,6 +44,7 @@ export function docOf(lib, now = Date.now()) {
     seen: lib.seen || {},
     folds: [...(lib.folds || [])].sort(),
     sites: lib.sites || {},
+    trash: mergeTrash(lib.trash, {}),
     layoutTs: lib.layoutTs || 0,
   };
 }
@@ -81,6 +83,7 @@ export function libFromDoc(d, what = 'library') {
     seen: d.seen && typeof d.seen === 'object' && !Array.isArray(d.seen) ? d.seen : {},
     folds: new Set(Array.isArray(d.folds) ? d.folds.filter((x) => typeof x === 'string') : []),
     sites: mergeSites(d.sites, {}), // only well-formed {host, ts}
+    trash: mergeTrash(d.trash, {}), // only well-formed items, none older than 30 days
     layoutTs: typeof d.layoutTs === 'number' ? d.layoutTs : 0,
   };
 }
@@ -219,7 +222,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     return stats;
   }
   if (state.coversOk) await store.setSyncState({ coversOk: false }); // until this pass is through (a worker stopped mid-way)
-  const needed = referencedImgKeys([...merged.entries.values()]);
+  const needed = referencedImgKeys([...merged.entries.values(), ...Object.values(merged.trash || {}).map((t) => t.e)]); // + the trash's: restored anywhere with its cover
   // the listing grows with the covers (~400 B each on OpenCloud): 5,000 of them are 2 MB, more than 30 s on a slow link
   const listing = await dav.propfind(COVERS + '/', 1, { size: needed.length * 500 });
   if (listing === null) { await store.setSyncState({ dirsOk: false }); throw new DavError('covers folder missing on server', 404); }

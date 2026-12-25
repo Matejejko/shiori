@@ -3,7 +3,7 @@
 // Layout (all values JSON-safe; entries are stored as *strings* because
 // chrome.storage.local returns objects with alphabetically sorted keys):
 //   e:<id>      raw JSON string of the entry, verbatim
-//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?}}, tombs:{id:ts}, labels, days, seen, folds, sites, layoutTs }
+//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?}}, tombs:{id:ts}, labels, days, seen, folds, sites, trash, layoutTs }
 //   c:<key>     base64 WebP for cover key "local:<bytes>:<md5>.webp"
 //   cidx        array of cover keys present locally
 //   cfg         settings (never contains the token)
@@ -12,7 +12,7 @@
 //   dseq        local change counter (bumped by every non-silent library save)
 //   relchk, relerr, coverTry   release-check and cover-lookup bookkeeping (background.js writes these directly)
 
-import { emptyLabels } from './merge.js';
+import { emptyLabels, mergeTrash } from './merge.js';
 
 // Version of the data in this browser's storage (the index's `v`; none = 1). 2: tags are names.
 // Data from before 0.3 (no `v`) is not read: remove and reinstall Shiori, then sync or import.
@@ -91,6 +91,7 @@ export class Store {
       // read-before-pin memory: synced since it moved into the library; older versions kept it under 'seen'
       seen: idx.seen || (await this.area.get('seen')).seen || {},
       sites: idx.sites && typeof idx.sites === 'object' ? idx.sites : {}, // the domain each built-in site is used on (merge.mergeSites)
+      trash: mergeTrash(idx.trash, {}), // deleted series, for 30 days: what is older goes at the next save
       layoutTs: idx.layoutTs || 0,
     };
   }
@@ -119,6 +120,7 @@ export class Store {
       folds: [...(lib.folds || [])].sort(),
       seen: lib.seen || {},
       sites: lib.sites || {},
+      trash: lib.trash || {},
       layoutTs: lib.layoutTs || 0,
     };
     if (!silent) {
@@ -130,7 +132,7 @@ export class Store {
     await this.area.remove([...removed, 'seen']);
     // covers no entry uses any more (deleted series) go too; the server keeps every cover, so
     // snapshots stay restorable. (Callers store a new cover before the entry that uses it.)
-    const used = new Set([...lib.entries.values()].map((e) => e && e.img));
+    const used = new Set([...lib.entries.values(), ...Object.values(lib.trash || {}).map((t) => t && t.e)].map((e) => e && e.img)); // (a series in the trash keeps its cover)
     const unused = (await this.coverKeys()).filter((k) => !used.has(k));
     if (unused.length) await this.removeCovers(unused);
     if (this.onChange) this.onChange(silent ? 'library-synced' : 'library', lib);

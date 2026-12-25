@@ -10,15 +10,20 @@ the library in this browser, and writes it back with `If-Match` (the server refu
 device wrote in between; Shiori then reads again and merges again). It runs 5 s after a change and every
 15 min; while a release check is running, at most once a minute. What is on the server, in `/Shiori/`:
 
-- `library.json` — entries + tombstones + labels + merge metadata (`format: shiori-library`, `version`).
-  A device that meets a newer `version` stops syncing and asks to be updated instead of rewriting it.
+- `library.json` — entries + tombstones + the trash + labels + merge metadata (`format: shiori-library`,
+  `version`). A device that meets a newer `version` stops syncing and asks to be updated instead of
+  rewriting it.
 - `covers/<bytes>-<md5>.webp` — content-addressed covers, uploaded once, never deleted.
 - `backups/library-YYYY-MM-DD.json` — the server's `library.json` as it was before the first change of
   each day, plus `library-…-before-import.json` before the push that follows a *replace* import; the
-  newest 14 are kept. **This is the undo** (deletes are final and spread everywhere): download one from
-  your cloud and Import → *Replace* with it. Its covers come from the server.
+  newest 14 are kept. **This is the undo** for a series deleted for good by mistake (*Delete now*, *Empty
+  trash*): download one from **before you deleted it** and Import → *Replace* with it (that also deletes
+  what you added since: the dry run lists it). Its covers come from the server. A backup from while the
+  series sat in the trash can't bring it back: its trash item loses to the later *Delete now*, and the 30
+  days still count from the delete.
 
-Each device drops covers that no series uses any more (deleted series); the server keeps them all.
+Each device drops covers that no series uses any more (deleted series, once they leave the trash); the
+server keeps them all.
 
 When nothing changed here or on the server, a sync is one `HEAD` of `library.json`. The full file is read
 at least hourly anyway, and the `covers/` folder is listed only then, after a change, or after covers that
@@ -59,9 +64,19 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
-- `library.json` is format 4 since 0.5.0: it adds `sites`, the domain each built-in site is used on
-  (☰ → Sites). Format 3 files still read; a Shiori before 0.5.0 refuses format 4 and stops syncing
-  until it is updated.
+- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series deleted in the
+  series window, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
+  `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
+  delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
+  time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
+  an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
+  can't merge it back; it is refused when the series is in the library again. A chapter you read since the delete
+  (noted as read before pinning) is taken if it is the next one; one further on may have been a look, so it waits
+  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only the
+  series window's Delete and a notice's **Delete it again** feed it, not sync, imports or Move. **Empty trash**
+  deletes the series the page listed: one a sync brings in while you confirm stays.
+  Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
+  updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage
   without `v: 2`) is refused with a message, never misread. To move a device from 0.2: remove and
   reinstall Shiori there, then let it sync (or import a 0.3 backup).
@@ -116,8 +131,8 @@ Two deliberate deviations from "progress by newer progress.ts, rest by newer ts"
    folder/tag edit made on the offline laptop. Shiori keeps the time of the last *user edit* of the rest
    fields in a sidecar (`meta`), next to the entries in its own storage and `library.json`.
 
-Import: choose what the file is — **Shiori backup** (default; also a server snapshot) or **MangaPin
-export**; a file of the other kind is refused with a hint. Modes (both show a dry-run summary first; applying re-checks it and asks again if a sync changed
+Import: choose what the file is — **Shiori backup** (default; also a server snapshot), **MangaPin
+export** or **CSV**; a file of the other kind is refused with a hint. Modes (both show a dry-run summary first; applying re-checks it and asks again if a sync changed
 the library meanwhile):
 
 - **merge**: file entries merge in exactly like a sync. Series you deleted (on any device) are *not* re-added
@@ -126,6 +141,24 @@ the library meanwhile):
   before applying.
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).
+- **CSV** (merge only, `src/lib/csv.js`): comma, semicolon or tab, found from the header line; RFC 4180
+  quoting (a quote never closed refuses the file); at most 20,000 rows. A file that isn't UTF-8 (Excel's
+  plain *CSV* on Windows) gets a warning: its accents came through as �, so save it as *CSV UTF-8*. Columns by name, case and `_`/`-`
+  ignored; of two columns for one thing, the one first here wins: *Name / Series name / Title / Series*,
+  *Address / Series URL / URL / Link* (required), *Folder / Reading status / List / Status* (your folder
+  names, or words like *plan to read* or *on hold*; unknown → Reading, with a warning), *Last chapter read
+  / Chapters read / Progress / Chapter*, *Tags / Genres* (split on `,` `;` `|`; at most 80), *Score /
+  Rating*, *Started*, *Finished*, *Added*, *Last read* (dates as `YYYY-MM-DD`, or that with a time; a date
+  that is no real day is left empty, with a warning; no *Last read*: read at no known time, not now). Each
+  address goes through the same rules as Pin (built-in sites, or the page's host and path; `www.` or not is
+  one series). A series you have gets only a further chapter; everything else of it stays. A row without a
+  usable address, or with a tracker's page (MyAnimeList, AniList, MangaUpdates, Kitsu, Anime-Planet,
+  Kenmei, MangaBaka), is left out and named in Warnings. New series get ids from their address, so the dry
+  run and the import agree, and their fields are dated 0: the same series pinned on your other computer
+  meanwhile keeps its own name, folder and tags at the next sync. Export CSV writes Name, Address, Site,
+  Folder, Chapter, Latest, Tags, Score, Started, Finished, Added, Last read; with a BOM (Excel shows
+  accents), and a cell starting with `=` `+` `-` `@` gets a leading `'`, so a spreadsheet doesn't run a
+  site's series name as a formula (the import takes it off again).
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
   deleted series in the file come back, and the file's order becomes the library's. Shiori syncs first, so
   series that so far only exist on another device are included. Per entry it still merges like sync: it never
@@ -187,10 +220,29 @@ starts at the right chapter there.
 A chapter page of a pinned series counts as read once its tab has been in front for **5 seconds** (chapters
 opened in background tabs count when you switch to them; turning pages in a reader that puts the page
 in the address, as MangaDex does, is still that chapter; a site's script
-flicking the address through chapters counts nothing). Progress only moves forward. A chapter more than
-one past everything Shiori knows (your progress, the newest chapter) is **not saved** right away: a page
-script could have set that address. Shiori asks the site's chapter list at once and saves it if the
-chapter is there; otherwise the box on the page says *not saved* with a **Save ch N** button.
+flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
+more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
+Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
+22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
+across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
+numbers, or the next chapter the last release check found). A **skip** (22 → 66, or chapter 103
+of a series you haven't started) is **not saved** until you say so: it may be a peek, and a page script
+could have set that address. The site's chapter list can't tell a peek from a read, so it isn't asked.
+
+- **Sync first.** Your other computer may have read up to there: Shiori syncs once (with automatic sync
+  on), and if it then is the next chapter, it counts.
+- **The box asks** (it opens by itself, also when it is set to the small tab): *not saved*, *Chapter 66 ·
+  you were on 22* (or *not started yet*), with **Save ch 66** and **No**. **No** leaves your progress where
+  it was and makes the box small; reloading that page doesn't ask again, and **Save** stays in the box
+  in case you change your mind. Not answering is a No too.
+- **Then** reading on from where you were counts as before: 23 after a No to 66, or chapter 1 after a No
+  to 103. A skip in another visit asks again. A tab you opened ahead counts once you come back to it
+  having read the chapters before it (22, a look at 24 in its tab, 23 in another tab, back to 24: 24
+  counts after 5 s), also after a No.
+- **With the reading box off,** or on a site where Shiori can't draw it (Chrome's site access set to "on
+  click", Firefox without the permission), a skip that is still a skip after the sync waits in a notice in
+  the popup and the library: *Skip B: ch 66 not saved*, with **Save ch 66**; × leaves it unsaved. One per
+  series (the furthest); it goes for good once you read up to there. Of the 20 notices kept, skips go first.
 
 ## Notices
 
@@ -198,7 +250,8 @@ When a sync or import changes something you may not expect, or your library has 
 at the top right of the library page and the popup, in your accent colour, and stays until you press × (keep
 the change) or its fix:
 
-- **A deleted series came back** (a backup was imported on another device): **Delete it again**.
+- **A deleted series came back** (a backup was imported on another device): **Delete it again** (into the
+  trash, as any delete).
 - **Older progress came back**: **Replace my library with the file** gave a series you pinned again its
   old chapter from the file (an old export or backup): **Set back to ch N**.
 
@@ -231,12 +284,21 @@ name the series or the chapter (mangadot's `/chapter/3355938`) can't be followed
 no box. Start points at chapter 1 only when the page links it: these sites often list only the newest
 chapters first (manganato: 99 down to 50), so their lowest link is no first chapter.
 
+**Pin and Add series** there take the series from the address: its path up to the chapter part
+(`/manga/title/chapter-12` → `/manga/title`). A site's list of series (`/manga/`, `/series`, `/en/manga/`, …) is no
+series: as one it would take over every series under it. Add series on a series page reads the page too:
+when it links its chapters only elsewhere under the same name (`/title-chapter-12/`, as the MangaThemesia
+theme does), the series is that path, as pinning one of those chapters makes it, and the page stays its
+address (release checks ask it). A page that answers 404 is not added. An address the site sends on to
+another series address of its own (a renamed series, an old link) adds that series; an old chapter's address,
+at that chapter.
+
 Release checks work there too: Shiori fetches the series page and reads this series' chapter links from
 it. That gives the newest chapter; the next one only when the page links it (a page drawn by script, or
 one listing only some chapters, may not). A page that shows no chapter list at all says *check failed*.
 MangaPin's own reader (`my.mangapin.com`) is never checked: its pages have no chapter links. Nor is an address
-on this machine or your home network (a series' address comes from a file or a sync, like covers below;
-a redirect there is the exception covers below describe).
+on this machine or your home network (a series' address comes from a file or a sync; see
+[Your home network](#your-home-network)).
 
 The box is small and grows upwards: the series and chapter on top, the buttons underneath. Its text is
 12 px on phones (below 900 px wide) and grows with bigger screens: ~12.6 px on a laptop (1366 wide),
@@ -247,7 +309,7 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   the ribbon, the chapter number and **›**, the next chapter one click away. It opens when the mouse comes
   near it and closes when the mouse is well away (Settings: off = on click or tap only); a click or tap
   always opens it, and × keeps it closed until the mouse has been away. It opens by itself when it needs
-  you (a chapter not saved, see above). A dot on it means there is something
+  you (a skip not saved, see above; after **No** it stays small). A dot on it means there is something
   in the box for you. After **Pin** or **Save** the box shows the result, then gets small again after
   4 seconds (later while the mouse is on it or you use it with the keyboard). Settings → *Style: Always full* shows the full box instead; these settings are kept
   per device, so your phone and PC can differ.
@@ -259,20 +321,23 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   listed can't be linked. On comix the box then goes through the reader's own chapter list (which the
   site fills with every group's chapters around this one): **Next chapter (other group)** opens that list
   and picks the first chapter after yours. Elsewhere, if newer chapters exist, the button says **More on
-  the series page** and opens it. The page's own next chapter (its `rel=next` link, comix's `next_chapter_url`) counts also across a
-  skipped chapter number (ch 63 → 65 where there is no 64); plain links only when they are one chapter on. On a series page **Start reading ch 1** (not started),
+  the series page** and opens it. The page's own next chapter (its `rel=next` link, comix's `next_chapter_url`) counts also across one or two
+  skipped chapter numbers (ch 63 → 65 where there is no 64); one further on asks, as a skip does (a broken link,
+  or a page's script); plain links only when they are one chapter on. On a series page **Start reading ch 1** (not started),
   **Continue ch 23** (the chapter after the one you reached), **Continue from ch 22** (no next chapter
   known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the
   newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place.
 - **pinned:** the series name, folder and *Chapter 22 of 40* (*+18* new). On a chapter page: *reading*,
-  then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** for a jump far
-  ahead. Reading a new chapter of a series outside the release-check folder offers **Move to
+  then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** and **No** for a
+  skip ahead (see How reading is tracked). Reading a new chapter of a series outside the release-check folder offers **Move to
   Reading** (release checks only look there).
 - **caught up** (the newest chapter, read, and a release check has confirmed it is the newest): at the end
   of the page the box offers **Next: <series> ch N →**, the first of the popup's Unread list. Settings can
   turn this off.
-- **Undo:** after the 5-s save the open box offers **Undo** while you are on that page (a peek is not a
-  read): progress goes back, and the chapter waits with **Save ch N** in case you change your mind.
+- **Undo:** after the 5-s save the open box offers **Undo** while you are on that chapter, on any of its pages
+  (a peek is not a read): progress goes back, and the chapter waits with **Save ch N** in case you change your
+  mind. Undo is a correction, like *Set*: a read on your other computer from before it that hadn't synced yet
+  doesn't count.
 - The full box names the series Shiori matched; **Esc** closes it and gives the keys back to the page.
 - **Next-chapter shortcut** (optional): Settings → Reading indicator → *Choose keys…* opens Chrome's
   shortcut page (Firefox: about:addons → ⚙ → Manage Extension Shortcuts); it goes where Continue would.
@@ -311,11 +376,28 @@ servers refuse requests that don't come from their own pages — gets it looked 
 comix's embedded page data, the asura, ezmanga and vortex APIs, valir's page data (the cover next to the
 series' own address), and for every other site the page's link-preview image (`og:image`), else the image
 the page marks as the series' (MangaThemesia's `itemprop="image"`). A series whose address is on this
-machine or your home network is never looked up, and a cover is never fetched from there. A site that
-redirects there still gets the browser to send that one request (without your cookies), and Shiori drops
-the answer: extensions can't stop a redirect halfway without one more permission. That happens automatically after release checks (a few series
+machine or your home network is never looked up, and a cover is never fetched from there (see
+[Your home network](#your-home-network)). The lookup happens automatically after release checks (a few series
 per run, a failed site asked again after a week; off when release checks are off), or at once with
 *Find cover* in the series window. *Upload image…* there takes any image file. A new cover syncs like any edit.
+
+## Your home network
+
+Shiori never asks an address on this machine or your home network. A series, cover or site address there
+(from a file, a sync or a page) is refused before anything is sent. That covers this machine, private IP
+addresses, one-word names (`router`, `nas`) and endings no public site has (`.local`, `.lan`, `.internal`,
+`.home.arpa`, `fritz.box`…).
+
+A site can still redirect Shiori's request there. In Chromium, browser rules stop Shiori's own requests to
+these addresses at every redirect, so the device at home never gets the request. Your sync server is the one
+address let through, also when it is on your home network; if it sends Shiori on to another address there
+(another port or name), sync says so: enter that address in Sync settings. The rules need the
+`declarativeNetRequestWithHostAccess` permission, which the browser installs without a warning. Firefox
+doesn't use the rules yet: they are untested there. In Firefox the request goes out, without your cookies.
+In every browser, Shiori doesn't read what answers there, so it never becomes a series name or a cover.
+
+What still gets through: a public name that your own DNS points into your home network. Extensions can't
+see where a name leads.
 
 ## Moving a series to another site
 
@@ -325,6 +407,9 @@ the only way to change a series' site or address (there is no address field to t
 your progress (as a chapter number — sites sometimes number differently, correct it with *Set* if needed),
 folder, tags, score, dates, name and cover; the old id is deleted, so the dead site's chapter list can't
 sync back. Reading done on the old site on a device that hadn't synced the move yet is not carried over.
+A chapter you read on the new site before (noted as read before pinning) is taken if it is the next one; one
+further on may have been a look, so it waits in a notice with **Save ch N**. As Add series, Move refuses a
+tracker's page, a page that doesn't exist and addresses on your home network.
 
 ## Sites that move
 
@@ -333,13 +418,16 @@ Your series store the site and series, not the domain, so a move needs no change
 
 - **Noticing it.** A new-chapter check that fails says why: not answering, sent elsewhere (another site
   or a "we moved" page), a bot check, not found, a site error, or no chapter list (the page changed).
-  When every check of a built-in site fails as *not answering* or *sent elsewhere*, Shiori looks for its
-  other domains (at most twice a day per site).
+  When a built-in site fails as *not answering* or *sent elsewhere* twice running (every check of it in a
+  run of your series, a pin's or the series window's check, then the next one too), or three of its checks in
+  a row in one run do, Shiori looks for its other domains (at most twice a day per site). One failure is not
+  enough: a site down for a moment hasn't moved. A "moved?" notice goes once a check on that site works again.
 - **Where it looks.** The site's other known domains, its own page that lists its working domains
   (comix: mycomix.info), its "we moved" page, a redirect to another domain of its name, and `sites.json`
   in this repository (read at most daily: add a site's new domain of its name there, like comix.ws, and
   every Shiori finds it, no new version needed; a domain under another name needs a new version).
-- **Checking.** Shiori opens up to 3 of your series of that site on each domain. A domain counts only
+- **Checking.** Shiori opens up to 3 of your series of that site on each domain (the ones you read last:
+  the first ones you pinned may be gone from the site). A domain counts only
   when the pages show your series (by name, no bot check): a clone or parked domain doesn't.
 - **Switching.** Then a notice asks: **Switch to comix.st**. The choice syncs (`library.json` → `sites`),
   every address is built on the new domain, old links still count, and series addresses stored on

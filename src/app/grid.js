@@ -1,5 +1,5 @@
 // Library tab: filters and the grid of series.
-import { h, clear, send, fmtChap, coverUrl } from '../ui/dom.js';
+import { h, clear, send, fmtChap, coverUrl, ago } from '../ui/dom.js';
 import { tagKey } from '../lib/labels.js';
 import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
@@ -16,6 +16,17 @@ export function renderFilters() {
   $('fType').hidden = new Set(state.lib.entries.map((e) => e.type ?? 1)).size < 2;
   fillTagPicker($('fTag'), knownKeys('tag'), new Set(pickedTags($('fTag'))), 'Any tag');
   fillSelect($('fSite'), 'All sites', distinct(state.lib.entries.map((e) => e.siteId)).map((s) => [s, s]));
+}
+
+const art = (e) => (e.img && state.covers[e.img] ? h('img', { class: 'art', src: coverUrl(e.img, state.covers[e.img]), attrs: { alt: '', loading: 'lazy' } })
+  : h('span', { class: 'art tone', text: e.name, attrs: { 'aria-hidden': 'true' } }));
+/** Covers that came after the grid was drawn: swapped in, the tiles stay. */
+export function fillCovers() {
+  const byId = new Map(state.lib.entries.map((e) => [e.id, e]));
+  for (const el of $('grid').querySelectorAll('.tile .art.tone')) {
+    const e = byId.get(el.closest('.tile').dataset.id);
+    if (e?.img && state.covers[e.img]) el.replaceWith(art(e));
+  }
 }
 
 export function renderGrid() {
@@ -37,6 +48,7 @@ export function renderGrid() {
     unread: (a, b) => unreadBy(b) - unreadBy(a),
     created: (a, b) => (b.createTs || 0) - (a.createTs || 0),
     release: (a, b) => (b.latest?.ts || 0) - (a.latest?.ts || 0),
+    read: (a, b) => (b.progress?.ts || 0) - (a.progress?.ts || 0),
   }[sort];
   list = [...list].sort(by);
   $('count').textContent = `${list.length} / ${state.lib.entries.length}`;
@@ -44,13 +56,13 @@ export function renderGrid() {
   const focusId = document.activeElement?.closest?.('#grid .tile')?.dataset.id;
   if (focusId) document.activeElement.blur();
   const grid = clear($('grid'));
+  grid.classList.toggle('list', view === 'list');
   for (const e of list) {
-    const url = e.img && state.covers[e.img] ? coverUrl(e.img, state.covers[e.img]) : null;
     const n = unreadBy(e);
     const err = state.lib.relerr?.[e.id];
     grid.append(h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: () => openEditor(e.id) }, attrs: { title: e.name } },
       h('span', { class: 'spine' },
-        url ? h('img', { class: 'art', src: url, attrs: { alt: '', loading: 'lazy' } }) : h('span', { class: 'art tone', text: e.name, attrs: { 'aria-hidden': 'true' } }),
+        art(e),
         n > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(n)}` }) : null),
       h('span', { class: 'meta' },
         h('span', { class: 'name', text: e.name }),
@@ -58,6 +70,9 @@ export function renderGrid() {
         typeof e.progress?.chap === 'number' && typeof e.latest?.chap === 'number' ? h('progress', { attrs: { max: e.latest.chap, value: Math.min(e.progress.chap, e.latest.chap), 'aria-hidden': 'true' } }) : null,
         h('span', { class: 'small read', text: typeof e.progress?.chap === 'number' ? `Read ${fmtChap(e.progress.chap)} / ${fmtChap(e.latest?.chap)}` : `Not started${typeof e.latest?.chap === 'number' ? ` · ${fmtChap(e.latest.chap)} ch` : ''}` }),
         err ? h('span', { class: 'small err-text chip', text: 'check failed', attrs: { title: err.error } }) : null,
+        // the list view's own columns (hidden in the grid, where the badge sits on the cover)
+        n > 0 ? h('span', { class: 'badge new unread', text: `+${fmtChap(n)}` }) : null,
+        e.progress?.ts ? h('span', { class: 'small when', text: `Last read ${ago(e.progress.ts)}` }) : null,
       )));
   }
   if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
@@ -75,9 +90,57 @@ function welcome() {
       h('li', {}, h('strong', { text: 'New chapters. ' }), 'Shiori checks the series in your Reading folder every 6 hours. The number on its toolbar icon says how many of them have new chapters.')),
     h('div', { class: 'row tight' },
       h('button', { type: 'button', text: 'Import a backup or MangaPin export', on: { click: () => showTab('io') } }),
+      h('button', { type: 'button', class: 'ghost', text: 'Add a series by its address', on: { click: openAdd } }),
       h('button', { type: 'button', class: 'ghost', text: 'Set up sync (optional)', on: { click: () => showTab('settings') } })),
     h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }));
 }
+
+// Add series: a series by its address, on a site Shiori knows or not (like Pin)
+const addForm = $('addForm'), addBox = $('addSeries');
+// an add on its way can't be called back: until it is done, Esc and Cancel don't close the dialog as if it hadn't happened
+let adding = false, opened = 0;
+function openAdd() {
+  opened++;
+  addForm.reset();
+  const into = state.st?.cfg?.releaseFolder ?? 1; // as Pin: where release checks look
+  clear(addForm.folder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === into })));
+  $('addErr').hidden = true;
+  addBox.showModal();
+}
+$('addOpen').addEventListener('click', openAdd);
+addBox.addEventListener('cancel', (ev) => { if (adding) ev.preventDefault(); }); // Esc
+addForm.querySelector('button[value=cancel]').addEventListener('click', () => { if (!adding) addBox.close(); });
+addForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault(); // (the browser checked the address and the chapter first)
+  const btn = addForm.querySelector('button[type=submit]');
+  if (adding) return; // busy (not disabled: that would drop the keyboard focus)
+  adding = true; btn.setAttribute('aria-disabled', 'true'); btn.textContent = 'Adding…';
+  $('addErr').hidden = true;
+  const mine = opened;
+  try {
+    const chap = addForm.chap.value.trim();
+    const r = await send('addByUrl', { url: addForm.url.value, name: addForm.name.value, folder: Number(addForm.folder.value), chap: chap === '' ? undefined : Number(chap) || null /* 0: not started */ });
+    const here = mine === opened && addBox.open; // (a second Esc closes it in Chrome all the same: then only the library shows it)
+    if (here) addBox.close();
+    await load();
+    announce(r.already ? 'That series is already in your library.' : 'Added.');
+    if (here) openEditor(r.id);
+  } catch (e) {
+    if (mine === opened && addBox.open) { $('addErr').textContent = e.message; $('addErr').hidden = false; } else announce(e.message);
+  } finally { adding = false; btn.removeAttribute('aria-disabled'); btn.textContent = 'Add'; }
+});
+
+// grid or list: kept on this device, like the tab you left
+let view = 'grid';
+try { if (localStorage.getItem('shiori.view') === 'list') view = 'list'; } catch { /* ignore */ }
+const views = [['viewGrid', 'grid'], ['viewList', 'list']];
+const showView = () => { for (const [id, v] of views) $(id).setAttribute('aria-pressed', String(view === v)); };
+for (const [id, v] of views) $(id).addEventListener('click', () => {
+  view = v;
+  try { localStorage.setItem('shiori.view', v); } catch { /* ignore */ }
+  showView(); renderGrid();
+});
+showView();
 
 for (const id of ['fType', 'fTag', 'fSite', 'fUnread', 'sort']) $(id).addEventListener('input', renderGrid);
 // a big library takes a good part of a second to draw: search once typing pauses, not on every letter

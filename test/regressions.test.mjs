@@ -118,6 +118,13 @@ test('editor: an untouched Save is a no-op; tag order is the entry\'s own', () =
   assert.deepEqual(formPatch(e, shown, { ...shown, folder: 2 }), { folder: 2 });
 });
 
+test('editor: a cleared Score, Type or date is saved (a message drops a key whose value is undefined)', () => {
+  const e = { name: 'N', tags: [], folder: 1, type: 2, score: 8, startTs: 1, endTs: 2 };
+  const shown = { ...e };
+  const sent = JSON.parse(JSON.stringify(formPatch(e, shown, { ...shown, type: undefined, score: undefined, startTs: undefined, endTs: undefined })));
+  assert.deepEqual(sent, { type: null, score: null, startTs: null, endTs: null }); // the edit handler deletes a null field
+});
+
 test('generic sites: a longer series path is not swallowed by a shorter pinned one', () => {
   const lib = emptyLibrary();
   addEntry(lib, { siteId: 'www.webtoon.xyz', slug: '/read/solo-leveling', name: 'SL', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'SoloLevel1' });
@@ -656,6 +663,19 @@ test('site moves: the search itself, on comix\'s real move page, with a fake web
   assert.deepEqual([n.to, n.checked, n.of], ['comix.st', 2, 2]);
 });
 
+test('site moves: a parked domain that echoes the address asked ("/title/r0k1-berserk is not here") shows no series', async () => {
+  const { findDomains } = await import('../src/lib/sitehealth.js');
+  const entries = [['a', 'r0k1-berserk', 'Berserk'], ['b', 'x9a2-vagabond', 'Vagabond'], ['c', 'q7c3-monster', 'Monster']].map(([id, slug, name]) => ({ id, siteId: 'comix', slug, name }));
+  const fetchText = async ({ url }) => {
+    const u = new URL(url);
+    if (u.hostname === 'comix.li') return `<title>comix.li may be for sale</title><p>The page you asked for (${u.pathname}) is not here: ${decodeURIComponent(u.href)}</p>`;
+    if (u.hostname === 'comix.st') return `<title>${entries.find((e) => u.pathname.endsWith(e.slug)).name} - Comix</title><link rel="canonical" href="${u.href}">`; // a real one names it, and its own address
+    throw Object.assign(new Error('no'), { kind: 'down' });
+  };
+  const found = await findDomains('comix', { entries, listed: ['comix.li', 'comix.st'], fetchText, now: () => 5 });
+  assert.deepEqual(found.filter((f) => f.host === 'comix.li' || f.host === 'comix.st').map((f) => [f.host, f.checked]).sort(), [['comix.li', 0], ['comix.st', 3]]);
+});
+
 test('Thunderscans: a sequel\'s chapter ("…-2-15") is not chapter 2.15 of the pinned original', async () => {
   const { locate } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();
@@ -883,16 +903,34 @@ test('merging gives the same result in any order, also for progress without a ch
   }
 });
 
-test('tracking: a chapter far past what is known is held (a page script can set any address)', async () => {
+test('tracking: a chapter more than one past your progress waits for you (a skip, a peek, a page script), the next one counts', async () => {
   const { farRead } = await import('../src/lib/tracker.js');
   const lib = emptyLibrary();
-  addEntry(lib, { siteId: 'arena', slug: 'a-portrait-of-pride', name: 'P', progress: { chap: 22, ts: 1 }, latest: { chap: 40, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'AAAAAAAAAA' });
-  const at = (n) => farRead(lib, `https://arenascan.com/a-portrait-of-pride-chapter-${n}/`);
-  assert.equal(at(23), null);
-  assert.equal(at(41), null); // the next new chapter
-  assert.equal(at(41.5), null);
-  assert.deepEqual(at(42), { id: 'AAAAAAAAAA', chap: 42, known: 40 });
-  assert.deepEqual(at(9999), { id: 'AAAAAAAAAA', chap: 9999, known: 40 });
+  addEntry(lib, { siteId: 'arena', slug: 'a-portrait-of-pride', name: 'P', progress: { chap: 22, ts: 5 }, latest: { chap: 70, ts: 1 }, cLang: 'en', folder: 1, tags: [], ts: 5, createTs: 1, id: 'AAAAAAAAAA' });
+  addEntry(lib, { siteId: 'arena', slug: 'never-started', name: 'N', latest: { chap: 120, ts: 1 }, cLang: 'en', folder: 3, tags: [], ts: 1, createTs: 1, id: 'BBBBBBBBBB' });
+  const at = (n, gap) => farRead(lib, `https://arenascan.com/a-portrait-of-pride-chapter-${n}/`, gap);
+  const held = (chap) => ({ id: 'AAAAAAAAAA', chap, known: 22 });
+  assert.equal(at(23), null); // the next chapter
+  assert.equal(at(23.5), null);
+  assert.deepEqual(at(24), held(24));
+  assert.deepEqual(at(66), held(66), 'a skip, also within the chapters the site has (70)');
+  assert.deepEqual(at(9999), held(9999));
+  // the page of ch 22 linked 24 as its next chapter (the site has no 23)
+  assert.equal(at(24, { from: 22, chap: 24 }), null);
+  assert.deepEqual(at(25, { from: 22, chap: 24 }), held(25));
+  assert.deepEqual(at(24, { from: 21, chap: 24 }), held(24), 'a jump seen from another chapter');
+  // the next chapter the last release check found, while it is the one after your progress
+  lib.entries.set('AAAAAAAAAA', { ...lib.entries.get('AAAAAAAAAA'), next: { chap: 25, ts: 6 } });
+  assert.equal(at(25), null);
+  assert.deepEqual(at(26), held(26));
+  assert.deepEqual(at(24), held(24), 'only that chapter: one the list skips (another language, another group) is a skip');
+  lib.entries.set('AAAAAAAAAA', { ...lib.entries.get('AAAAAAAAAA'), next: { chap: 25, ts: 4 } }); // found before you read ch 22
+  assert.deepEqual(at(25), held(25));
+  // a series you haven't started: its first chapters count, a peek further in waits
+  const fresh = (n) => farRead(lib, `https://arenascan.com/never-started-chapter-${n}/`);
+  for (const n of [0, 1, 1.5]) assert.equal(fresh(n), null, `ch ${n}`);
+  assert.deepEqual(fresh(2), { id: 'BBBBBBBBBB', chap: 2, known: null });
+  assert.deepEqual(fresh(103), { id: 'BBBBBBBBBB', chap: 103, known: null });
   assert.equal(farRead(lib, 'https://arenascan.com/manga/a-portrait-of-pride/'), null); // not a chapter page
   assert.equal(farRead(lib, 'https://arenascan.com/other-series-chapter-500/'), null); // not pinned
 });
@@ -1313,4 +1351,65 @@ test('a moved site\'s page writes a name with an apostrophe or "&" as React does
   assert.equal(showsSeries(page, { name: 'Dungeons & Artifacts' }), true);
   assert.equal(showsSeries(page, { name: 'Other Series' }), false);
   assert.match(readFileSync(new URL('./fixtures/sites/comix-series.html', import.meta.url), 'utf8'), /\\u0026#039;/);
+});
+
+test('a site\'s list of series (/manga/, /series, /en/) is no series: it would take over every one under it (Pin, Add series, CSV)', () => {
+  for (const u of ['https://m.example/manga/', 'https://m.example/series', 'https://m.example/comics/', 'https://m.example/en/', 'https://m.example/pt-br/', 'https://m.example/read/', 'https://m.example/manga/chapter-5', 'https://m.example/en/manga/', 'https://m.example/pt-br/series']) assert.equal(seriesOf(u), null, u);
+  const slugs = ['https://m.example/manga/solo-leveling/', 'https://m.example/solo-leveling/', 'https://m.example/read/solo-leveling-chapter-3', 'https://m.example/manga/x/chapter-2', 'https://m.example/a-portrait-of-pride-chapter-22/', 'https://m.example/op/chapter-1000', 'https://m.example/en/manga/x/', 'https://m.example/english/'].map((u) => seriesOf(u)?.slug);
+  assert.deepEqual(slugs, ['/manga/solo-leveling', '/solo-leveling', '/read/solo-leveling', '/manga/x', '/a-portrait-of-pride', '/op', '/en/manga/x', '/english']);
+});
+
+test('Add series on a site Shiori doesn\'t know: a series page whose chapters live elsewhere under its name is that series (MangaThemesia: /x-chapter-3/)', async () => {
+  const { chapterSeries } = await import('../src/lib/tracker.js');
+  const at = (file, host) => { // a saved page of a built-in site, moved to a host Shiori doesn't know
+    const raw = readFileSync(join(FIXTURES, 'sites', file), 'utf8').split(host).join('mirror.example');
+    const url = (/Source: (\S+)/.exec(raw) || /<link rel="canonical" href="([^"]+)"/.exec(raw))[1];
+    return chapterSeries(seriesOf(url), raw, url);
+  };
+  assert.equal(at('arena-series.html', 'arenascan.com'), '/a-portrait-of-pride');
+  assert.equal(at('kingofshojo-series.html', 'kingofshojo.com'), '/anyone-can-see-its-a-beast');
+  assert.equal(at('rolia-series.html', 'roliascan.com'), '/read/goblin-corporation');
+  assert.equal(at('mangareadorg-series.html', 'www.mangaread.org'), '/manga/a-i-doctor', 'chapters under its path: as pasted');
+  assert.equal(at('vortex-series.html', 'vortexscans.org'), '/series/a-space-marine-got-a-status-window');
+  // and its release checks ask that page, where its chapters are listed (not /a-portrait-of-pride, which isn't one)
+  const { fetchChapters } = await import('../src/lib/releases.js');
+  const raw = readFileSync(join(FIXTURES, 'sites/arena-series.html'), 'utf8').split('arenascan.com').join('mirror.example');
+  const page = 'https://mirror.example/manga/a-portrait-of-pride/', asked = [];
+  const check = (e) => fetchChapters(e, async (req) => { asked.push(req.url); return req.url === page ? raw : '<title>Not found</title>'; });
+  const added = { id: 'a', siteId: 'mirror.example', slug: '/a-portrait-of-pride', url: page };
+  assert.equal(Math.max(...(await check(added)).chapters.map((c) => c.chap)), 22);
+  await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride' }); // pinned from a chapter: as before
+  await check({ ...added, url: 'https://mirror.example/a-portrait-of-pride-chapter-22/' }); // a chapter's address: as before
+  assert.deepEqual(asked, [page, 'https://mirror.example/a-portrait-of-pride', 'https://mirror.example/a-portrait-of-pride']);
+});
+
+test('site moves: a new domain is tried with the series you read most recently, not the first ones you pinned (gone from the site)', async () => {
+  const { findDomains, verified } = await import('../src/lib/sitehealth.js');
+  const at = (id, slug, name, ts) => ({ id, siteId: 'comix', slug, name, ...(ts ? { progress: { chap: 3, ts } } : {}) });
+  // pinned first, read long ago, since removed by the site (DMCA); then the ones you read
+  const entries = [at('a', 'r0k1-old-one', 'Old One', 10), at('b', 'x9a2-old-two', 'Old Two'), at('c', 'q7c3-live-one', 'Live One', 3e9), at('d', 'w1e4-live-two', 'Live Two', 4e9), at('e', 'k2m8-live-three', 'Live Three', 5e9)];
+  const fetchText = async ({ url }) => {
+    const e = entries.find((x) => new URL(url).pathname.endsWith(x.slug));
+    if (new URL(url).hostname === 'comix.new' && e && /^Live/.test(e.name)) return `<title>${e.name} - Comix</title>`;
+    throw Object.assign(new Error('not here'), { kind: 'missing' });
+  };
+  const f = (await findDomains('comix', { entries, listed: ['comix.new'], fetchText, now: () => 5 })).find((x) => x.host === 'comix.new');
+  assert.deepEqual([f.checked, f.of], [3, 3]);
+  assert.equal(verified(f.checked, f.of), true);
+});
+
+test('site icons: a page that lists hundreds of icons gets the 4 best asked, then /favicon.ico', async () => {
+  const { iconLinks } = await import('../src/lib/sitehealth.js');
+  const html = Array.from({ length: 300 }, (_, i) => `<link rel="icon" href="https://victim.example/expensive?n=${i}" sizes="${i}x${i}">`).join('');
+  assert.deepEqual(iconLinks(html, 'https://comix.ws/'), [299, 298, 297, 296].map((i) => `https://victim.example/expensive?n=${i}`).concat('https://comix.ws/favicon.ico'));
+});
+
+test('a cover with no length is read only up to the 15 MB limit, not downloaded whole first', async () => {
+  const { fetchImage } = await import('../src/lib/cover.js');
+  let pulled = 0;
+  const body = () => new ReadableStream({ pull(c) { if (++pulled > 40) c.close(); else c.enqueue(new Uint8Array(1024 * 1024)); } }); // 40 MB, no Content-Length
+  await assert.rejects(fetchImage('https://cdn.example/a.webp', { fetchImpl: async () => new Response(body(), { headers: { 'content-type': 'image/webp' } }) }), /too large/);
+  assert.ok(pulled <= 17, `stopped at the limit (${pulled} MB read)`);
+  const small = await fetchImage('https://cdn.example/b.webp', { fetchImpl: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/webp' } }) });
+  assert.deepEqual([small.size, small.type, [...new Uint8Array(await small.arrayBuffer())]], [3, 'image/webp', [1, 2, 3]]);
 });

@@ -9,6 +9,13 @@ function noticeText(n) {
     const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
     return { title: `${n.name} moved?`, body: `${n.from} ${why}. ${n.to} works: it showed ${n.checked} of ${n.of} of your series there.`, fix: `Switch to ${n.to}` };
   }
+  if (n.kind === 'skipped') { // a skip the box could not ask about (it asks on the page), or one from before a Move or Restore
+    const was = typeof n.from === 'number' ? `you are on ch ${fmtChap(n.from)}` : 'you have not started it';
+    const how = n.why === 'move' ? `You opened it on this site before you moved the series here (${was}): maybe only a look.`
+      : n.why === 'restore' ? `You opened it while the series was in the trash (${was}): maybe only a look.`
+      : `You read it ahead of where you are (${was}), and Shiori could not ask you on the page: the reading box is off, or this site doesn't let Shiori show it.`;
+    return { title: `${n.name}: ch ${fmtChap(n.chap)} not saved`, body: `${how} Save it if you read it; × leaves it unsaved.`, fix: `Save ch ${fmtChap(n.chap)}` };
+  }
   if (n.kind === 'restored') return { title: 'A deleted series came back', body: `${n.name}: restored by a backup imported on another device.`, fix: 'Delete it again' };
   const was = n.from === null || n.from === undefined ? 'not started' : `ch ${fmtChap(n.from)}`;
   return { title: 'Older progress came back', body: `${n.name}: now chapter ${fmtChap(n.to)}, from a copy older than its pin (was ${was}).`, fix: `Set back to ch ${fmtChap(n.from ?? 0)}` };

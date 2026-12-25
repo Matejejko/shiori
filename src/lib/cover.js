@@ -29,16 +29,33 @@ export async function makeCover(blob, width = COVER_WIDTH) {
 }
 
 // Cover URLs come from pages and synced data: never let one reach this machine or the home network.
-// shortcut: a public DNS name that resolves to a private address still passes (no DNS API in extensions), and a
-// redirect there is followed before res.url shows it (fetch can't stop at a hop; a declarativeNetRequest rule could)
-const PRIVATE_HOST = /^(localhost|0\.\d+\.\d+\.\d+|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|\[.*\]|[^.]+|(.*\.)?fritz\.box|myfritz\.box|.*\.(local|lan|internal|intranet|private|corp|home|ip|localdomain[46]?|home\.arpa|localhost))\.?$/i;
-// [^.]+: one-label names resolve on the LAN; fritz.box: AVM home routers (and every device behind one), .box itself
-// is public; the other endings are no public TLD (RFC 6762 appendix G; localhost.localdomain is in Fedora's hosts
-// file, speedport.ip is Telekom's router)
+// shortcut: a public DNS name that resolves to a private address still passes (no DNS API in extensions)
+const V4 = '(?:(?:0|127|10)\\.\\d+|192\\.168|169\\.254|172\\.(?:1[6-9]|2\\d|3[01])|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))\\.\\d+\\.\\d+';
+const ONE = '[^./?#@:\\[\\]]+|\\[[^\\]/]*\\]'; // a one-label name (resolves on the LAN), any IPv6 address
+// these and every name under them. fritz.box: AVM home routers (and every device behind one), .box itself is public;
+// the other endings are no public TLD (RFC 6762 appendix G; localhost.localdomain is in Fedora's hosts file,
+// speedport.ip is Telekom's router)
+const NAMES = ['localhost', 'fritz.box', 'myfritz.box', 'local', 'lan', 'internal', 'intranet', 'private', 'corp', 'home', 'ip', 'localdomain', 'localdomain4', 'localdomain6', 'home.arpa'];
+const PRIVATE_HOST = new RegExp(`^(?:${V4}|${ONE}|(?:.*\\.)?(?:${NAMES.join('|').replaceAll('.', '\\.')}))\\.?$`, 'i');
 
 /** A URL on this machine or the home network (unparsable counts as private). */
 export function privateUrl(url) {
   try { return PRIVATE_HOST.test(new URL(url).hostname); } catch { return true; }
+}
+
+/**
+ * Browser rules (declarativeNetRequest) that stop Shiori's own requests to the same addresses, a redirect's next hop
+ * included (fetch itself can't stop there), but those to the sync server: the saved one and one being tried.
+ */
+export const GUARD_IDS = [1, 2, 3, 4, 5];
+export function guardRules(ownId, syncUrls = []) {
+  // the address's host, wherever the URL puts it (no part can run past it); two regexes: Chrome refuses one over
+  // 2 KB compiled, which one for both is
+  const at = (host) => ({ regexFilter: `^https?://(?:[^/?#@]*@)?(?:${host})\\.?(?::\\d+)?(?:[/?#]|$)`, isUrlFilterCaseSensitive: false });
+  const block = (id, condition) => ({ id, priority: 1, action: { type: 'block' }, condition: { ...condition, initiatorDomains: [ownId] } });
+  const origins = [...new Set(syncUrls.map((u) => { try { return new URL(u).origin; } catch { return 'null'; } }))].filter((o) => o !== 'null');
+  return [block(1, at(V4)), block(2, at(ONE)), block(3, { requestDomains: NAMES }),
+    ...origins.slice(0, 2).map((o, i) => ({ id: 4 + i, priority: 2, action: { type: 'allow' }, condition: { urlFilter: `|${o}/` } }))];
 }
 
 /** Fetch an image URL (background worker: host permissions bypass CORS). */
@@ -52,10 +69,17 @@ export async function fetchImage(url, { fetchImpl = fetch, timeoutMs = 20000 } =
     const res = await fetchImpl(u.href, { credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
     if (!res.ok) throw new Error(`cover fetch failed: HTTP ${res.status}`);
     if (res.url && PRIVATE_HOST.test(new URL(res.url).hostname)) throw new Error('cover URL redirected to a local or private address');
-    if (Number(res.headers.get('content-length')) > 15 * 1024 * 1024) throw new Error('cover image too large'); // before downloading it
-    const blob = await res.blob();
-    if (blob.size > 15 * 1024 * 1024) throw new Error('cover image too large');
-    return blob;
+    const max = 15 * 1024 * 1024;
+    if (Number(res.headers.get('content-length')) > max) throw new Error('cover image too large'); // before downloading it
+    // as it comes: a body without a length (or with a wrong one) stops at the limit, not after all of it
+    const parts = [], reader = res.body?.getReader();
+    for (let size = 0; reader;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if ((size += value.length) > max) { reader.cancel().catch(() => {}); throw new Error('cover image too large'); }
+      parts.push(value);
+    }
+    return new Blob(parts, { type: res.headers.get('content-type') || '' });
   } finally {
     clearTimeout(t);
   }

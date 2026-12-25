@@ -1,5 +1,92 @@
 # Changelog
 
+## 0.7.0
+
+> [!IMPORTANT]
+> **Update every computer you sync.** 0.7.0 adds the trash to the synced library. Once one computer
+> syncs with 0.7.0, a computer still on 0.6 stops syncing and says "written by a newer Shiori" until you
+> update it too. Nothing is lost meanwhile: it syncs again, with everything, once it runs 0.7.0. A 0.7.0
+> backup can't be imported into 0.6 either.
+
+**How to update:** as for 0.6.2: the release's files into the **same folder**, then ↻ on Shiori's card in
+`chrome://extensions`.
+
+### New
+
+- **Trash.** A series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
+  **Restore** brings it back with its chapter, folder, tags, score, dates and cover, on either computer.
+  **Delete now** and **Empty trash** delete for good. Until now, Delete was final at once, and so was a
+  notice's **Delete it again** (a deleted series that a backup brought back): it now goes to the trash too.
+- **List view.** **Grid / List** above the library: a row per series with its chapter, new chapters and
+  when you last read it. Each computer keeps its own choice.
+- **Sort by Last read**, next to the other sorts.
+- **Add series** by its address. Paste a series or chapter page, on any manga site: Shiori reads the name
+  from the page, starts at the chapter in the address and finds the cover. You don't have to open the page
+  and pin it. A series you already have opens instead. A tracker's page (MyAnimeList…), a page that doesn't
+  exist and addresses on your home network are refused.
+- **CSV import and export** (☰ → Import / Export).
+  - **Export CSV**: a spreadsheet of your library, one row per series.
+  - **Import a CSV**: a list from another tracker or a spreadsheet. It only adds: new series come in with
+    their row, and a series you already have only moves to a further chapter, never back, keeping its own
+    folder, name and tags. Rows without a series address, or with a tracker's page (MyAnimeList…) as
+    their address, are left out and listed in Warnings.
+
+### Changes you'll notice
+
+- **A skip asks first.** Shiori saves the next chapter by itself, as before. A chapter further on
+  (22 → 66, or chapter 103 of a series you haven't started) waits in the box: *not saved · you were on
+  22*, with **Save ch 66** and **No**. No answer counts as No. Reading on from where you were counts
+  again (23 after a No to 66, chapter 1 after a No to 103), and so does the next chapter across a missing
+  number (63 → 65, as the box's Next button offers it). A tab you opened ahead counts once you come back to
+  it in order. Shiori syncs once first, in case your other computer read up to there. With the reading box
+  off, or on a site where Shiori can't draw it, a skip waits in a notice in the popup and the library
+  instead. Until now a peek
+  at chapter 100 of a series you never started was saved with no Undo, and so was any chapter the site
+  already had.
+- Delete asks "It stays in Trash for 30 days…" instead of saying it is gone everywhere.
+- **Move to another site** takes a chapter you read on the new site before (noted as read before pinning)
+  only if it is the next one. One further on may have been a look: it waits in a notice with **Save ch N**.
+  Until now Move saved it without asking. Restore does the same. Like Add series, Move now refuses a
+  tracker's page, a page that doesn't exist and addresses on your home network.
+- The library toolbar has an **Add series** button. Below 1360 px wide the toolbar takes two rows.
+
+### Security
+
+- **A site can't send Shiori into your home network.** A manga site that redirects Shiori's request to
+  your router or another device at home gets nothing through (Chromium; your sync server is let through),
+  and in every browser Shiori never reads what answers there. Until now, the request went out, and a
+  release check read the answer. This uses one new permission, which installs without a
+  warning. See [Your home network](docs/how-it-works.md#your-home-network).
+
+### Fixes
+
+- A chapter page whose title names another chapter than the site's list (a page that says chapter 999
+  while the list says 6) asked the site every 1.5 s while the tab stayed open. A skip no longer asks the
+  site at all: the box asks you.
+- **Pin** and **Move** on a site Shiori has no adapter for, with the series at `/manga/x/` and its
+  chapters at `/x-chapter-3/` (the MangaThemesia theme), now take the series its chapters belong to.
+  Until now its chapters never counted, and the box offered to pin it a second time.
+- The series window saves a cleared Score, Type, Started or Finished. It shows a tag that another series
+  spells otherwise ("Rival arc", "Rival Arc") ticked, and keeps it when you change the tags. It opens
+  for a series whose dates an import brought as text.
+- Settings: a pick changes only that setting. A second library tab, or Settings opened while a big library
+  was still loading, could send older settings back and switch the reading box off.
+- The library page is drawn at once, and covers come in as they load (at 5,000 series the page stayed
+  blank for about 8 seconds).
+- A site that fails once (one series' check, or one run of all your series where it was down for a
+  moment) no longer looks for its site on other domains: it takes two failures running, or three checks in
+  a row in one run. A "site moved?" notice goes once the site answers again. A parked domain that repeats
+  the address you asked no longer counts as showing your series, and a new domain is tried with the series
+  you read last, not the first ones you pinned (which the site may have removed).
+- Sites: a domain you picked stays picked when the page is drawn again.
+- Export: an emoji where a big backup is cut into parts is saved whole.
+- The reading box's **Undo** stays on every page of the chapter (a reader that puts its page number in the
+  address). Until now it went away for 5 seconds after each page turn.
+- **Pin** in the popup pins the page it showed. If the tab went on to another series meanwhile (a page's
+  script), it says so instead of pinning that series under the name you typed.
+- A cover image sent without its size is read only up to 15 MB, as one with its size. A site page that lists
+  hundreds of icons gets only its 4 best asked.
+
 ## 0.6.2
 
 **How to update:** download the release, put its files in the **same folder** as before, replacing the

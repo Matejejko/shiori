@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce, fromDoc } from '../src/lib/sync.js';
-import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry } from '../src/lib/library.js';
+import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
 import { libraryFingerprint } from '../src/lib/merge.js';
 import { fakeDav } from './fakedav.mjs';
 import { exportFixtures, davEnv, storeContent, mangapinContent } from './helpers.mjs';
@@ -185,6 +185,71 @@ function scenarios(label, makeDav) {
     assert.ok(!names.includes('library-2025-01-01.json') && !names.includes('library-2025-01-02.json'));
   });
 
+  test(`[${label}] trash: a series deleted on one computer waits in the other's trash, comes back there with its cover; Delete now empties both`, async (t) => {
+    const d4 = dir + '-trash';
+    const davA = makeDav(), davB = makeDav();
+    t.after(async () => { await davA.delete(d4).catch(() => {}); });
+    const A = new Store(new MemoryArea()), B = new Store(new MemoryArea());
+    const sync = (S, dav) => syncOnce({ store: S, dav, dir: d4 });
+    const plan = planImport(await A.loadLibrary(), new Set(), fixture.text, 'replace');
+    await A.saveLibrary(plan.lib); await A.putCovers(plan.covers);
+    await sync(A, davA); await sync(B, davB);
+
+    let a = await A.loadLibrary();
+    const x = [...a.entries.values()].find((e) => typeof e.img === 'string' && plan.covers.has(e.img) && typeof e.progress?.chap === 'number');
+    assert.ok(x, 'the fixture has a series with a cover and a chapter');
+    assert.equal(trashEntry(a, x.id), true); await A.saveLibrary(a);
+    assert.ok((await A.coverKeys()).includes(x.img), 'its cover stays while it is in the trash');
+    await sync(A, davA); await sync(B, davB);
+    let b = await B.loadLibrary();
+    assert.equal(b.entries.has(x.id), false);
+    assert.deepEqual(b.trash[x.id].e, x, 'in the other computer\'s trash, as it was');
+    assert.ok((await B.coverKeys()).includes(x.img));
+
+    const fresh = restoreEntry(b, x.id); await B.saveLibrary(b);
+    await sync(B, davB); await sync(A, davA);
+    a = await A.loadLibrary();
+    assert.deepEqual({ ...a.entries.get(fresh), id: x.id, ts: x.ts }, x, 'back with everything it had, under a new id');
+    assert.ok(a.tombs.has(x.id));
+    assert.deepEqual(Object.keys(a.trash[x.id]).sort(), ['at', 'gone'], 'and out of the trash here too');
+    assert.ok((await A.coverKeys()).includes(x.img));
+
+    const y = [...a.entries.values()].find((e) => e.id !== fresh);
+    trashEntry(a, y.id); await A.saveLibrary(a);
+    await sync(A, davA); await sync(B, davB);
+    b = await B.loadLibrary();
+    assert.ok(b.trash[y.id].e);
+    purgeTrash(b); await B.saveLibrary(b);
+    await sync(B, davB); await sync(A, davA);
+    a = await A.loadLibrary();
+    assert.deepEqual([a.trash[y.id].e, a.entries.has(y.id)], [undefined, false], 'Delete now: gone from every trash');
+    assert.equal(libraryFingerprint(a), libraryFingerprint(await B.loadLibrary()));
+  });
+
+  test(`[${label}] the update from 0.6.2: its format-4 library.json is read whole and written back as format 5`, async (t) => {
+    const d4 = dir + '-upgrade';
+    const dav = makeDav();
+    t.after(async () => { await dav.delete(d4).catch(() => {}); });
+    const at = Date.now() - 1e6;
+    const ent = (id, slug, chap, ts = at) => ({ siteId: 'arena', slug, name: `S ${slug}`, progress: { chap, ts }, folder: 1, ts, id });
+    const A = new Store(new MemoryArea());
+    { const l = await A.loadLibrary(); addEntry(l, ent('AAAAAAAAA1', 'one', 3), at); addEntry(l, ent('AAAAAAAAA2', 'two', 5), at); await A.saveLibrary(l); }
+    await syncOnce({ store: A, dav, dir: d4 });
+    // what 0.6.2 writes: the same shape, as format 4, without the trash
+    const r = await dav.getText(`${d4}/library.json`);
+    const d = JSON.parse(r.text); d.version = 4; delete d.trash;
+    await dav.put(`${d4}/library.json`, JSON.stringify(d), { contentType: 'application/json' }); // (no If-Match: Apache's weak ETag refuses it for 1 s)
+    // a computer updated to this version, with a series pinned before its first sync
+    const B = new Store(new MemoryArea());
+    { const l = await B.loadLibrary(); addEntry(l, ent('BBBBBBBBB1', 'three', 7, Date.now()), Date.now()); await B.saveLibrary(l); }
+    await syncOnce({ store: B, dav, dir: d4 });
+    const after = JSON.parse((await dav.getText(`${d4}/library.json`)).text);
+    assert.equal(after.version, 5);
+    assert.deepEqual(after.entries.map((e) => [e.id, e.progress?.chap]).sort(), [['AAAAAAAAA1', 3], ['AAAAAAAAA2', 5], ['BBBBBBBBB1', 7]]);
+    await syncOnce({ store: A, dav, dir: d4 }); // the other computer, updated too
+    assert.equal(libraryFingerprint(await A.loadLibrary()), libraryFingerprint(await B.loadLibrary()));
+  });
+
   test(`[${label}] refuses to overwrite a non-Shiori library.json`, async (t) => {
     const d3 = dir + '-foreign';
     const dav = makeDav();
@@ -212,6 +277,21 @@ test('a WebDAV address that sends Shiori on to another server says so, instead o
   t.after(() => { here.close(); there.close(); });
   const dav = new WebDav({ url: `http://127.0.0.1:${here.address().port}/port/`, user: 'u', token: 't' });
   await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'http' && /^The server sends Shiori on to http:\/\/localhost:\d+: enter that address/.test(e.message));
+});
+
+test('a sync server that sends Shiori on to an address it can\'t reach (Shiori\'s rules stop the home network) says so, not "can\'t be reached"', async () => {
+  const asked = [];
+  let redirects = true;
+  const fetch = async (url, o) => {
+    asked.push(`${o.method} ${o.redirect}`);
+    if (o.redirect === 'manual' && redirects) return { type: 'opaqueredirect', status: 0, headers: new Headers() };
+    throw new TypeError('Failed to fetch'); // the hop the browser stopped (or no connection at all)
+  };
+  const dav = new WebDav({ url: 'https://cloud.home.arpa/remote.php/webdav/', user: 'u', token: 't', fetch });
+  await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'http' && /^The server sends Shiori on to another address, which can’t be reached/.test(e.message));
+  assert.deepEqual(asked, ['GET follow', 'HEAD manual'], 'asked again with HEAD, which changes nothing there');
+  redirects = false; // offline: as before
+  await assert.rejects(dav.getText('Shiori/library.json'), (e) => e.kind === 'network' && /^The server can’t be reached/.test(e.message));
 });
 
 // --- in-process fake (always) ---

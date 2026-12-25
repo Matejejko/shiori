@@ -8,6 +8,10 @@ import { $, knownKeys, labelFor, state } from './shared.js';
 // ---------------------------------------------------------------------------------------
 // settings
 
+/** The folder release checks count (its list needs the library: empty while that loads). */
+export function renderReleaseFolder() {
+  if (state.lib && state.st) clear($('settings').releaseFolder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === state.st.cfg.releaseFolder })));
+}
 export async function renderSettings() {
   const st = await send('state');
   state.st = st;
@@ -18,9 +22,7 @@ export async function renderSettings() {
   form.token.placeholder = st.hasToken ? '(saved — leave empty to keep)' : 'paste the app password';
   form.autoSync.checked = !!st.cfg.autoSync;
   form.releaseChecks.checked = !!st.cfg.releaseChecks;
-  if (state.lib) {
-    clear(form.releaseFolder).append(...knownKeys('folder').map((v) => h('option', { value: v, text: labelFor('folder', v), selected: v === st.cfg.releaseFolder })));
-  }
+  renderReleaseFolder();
   try {
     const all = await api.permissions.contains({ origins: ['<all_urls>'] });
     $('hostAccess').hidden = all;
@@ -45,7 +47,7 @@ export function renderStatus(st) {
 function formCfg() {
   const form = $('settings');
   return {
-    cfg: { davUrl: form.davUrl.value.trim(), user: form.user.value.trim(), autoSync: form.autoSync.checked, releaseChecks: form.releaseChecks.checked, releaseFolder: Number(form.releaseFolder.value) || 1 },
+    cfg: { davUrl: form.davUrl.value.trim(), user: form.user.value.trim(), autoSync: form.autoSync.checked, releaseChecks: form.releaseChecks.checked, releaseFolder: Number(form.releaseFolder.value) || state.st?.cfg?.releaseFolder || 1 }, // (no list yet: the library is still loading)
     token: form.token.value,
   };
 }
@@ -135,11 +137,12 @@ $('setShortcut').addEventListener('click', () => api.tabs.create({ url: 'chrome:
 window.addEventListener('focus', () => { if (!$('tab-prefs').hidden) showShortcut(); }); // back from the shortcut page
 
 prefsForm().addEventListener('submit', (ev) => ev.preventDefault());
-prefsForm().addEventListener('change', async () => {
-  const f = prefsForm(), msg = $('prefsMsg');
-  const pick = (n) => f.querySelector(`input[name=${n}]:checked`)?.value;
-  const prefs = { pageIndicator: f.pageIndicator.checked, boxNextUp: f.boxNextUp.checked, boxHover: f.boxHover.checked, theme: pick('theme'), accent: pick('accent'), boxMode: pick('boxMode'), boxSide: pick('boxSide') };
-  $('boxHoverRow').hidden = prefs.boxMode !== 'compact';
+prefsForm().addEventListener('change', async (ev) => {
+  const msg = $('prefsMsg'), x = ev.target;
+  if (!state.st) return; // your settings are still loading: the form is drawn again with them (app.js load)
+  // only the one you picked: the rest of the form may be older (another library tab saved since) or not drawn yet
+  const prefs = { [x.name]: x.type === 'checkbox' ? x.checked : x.value };
+  if (x.name === 'boxMode') $('boxHoverRow').hidden = x.value !== 'compact';
   // at once, saved just below; a load already on its way read the settings from before this pick (app.js load)
   const was = state.st.cfg;
   state.st.cfg = { ...was, ...prefs }; state.prefsSeq = (state.prefsSeq || 0) + 1;

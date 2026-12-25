@@ -34,9 +34,14 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 }
 .filters { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .filters select { max-width: 170px; }
-.viewctl { display: flex; gap: var(--s2); align-items: center; justify-content: flex-end; }
+.viewctl { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-content: flex-end; }
+.viewswitch { display: inline-flex; }
+.viewswitch button { padding: 0 10px; border-radius: 0; }
+.viewswitch button:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.viewswitch button:last-child { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; margin-left: -1px; }
+.viewswitch button[aria-pressed="true"] { background: var(--ai-soft); font-weight: 600; }
 #count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-2); padding: 0 var(--s1); white-space: nowrap; }
-@media (max-width: 1100px) {
+@media (max-width: 1360px) { /* one row needs about that much: search, filters, view, sort, Check releases, Add series */
   .toolbar { grid-template-columns: 1fr auto; }
   .toolbar .search { grid-column: 1 / -1; }
 }
@@ -93,6 +98,36 @@ label.check { flex-direction: row; align-items: center; gap: var(--s2); color: v
 .tile progress { margin-top: 3px; }
 .tile .read { font-size: 12px; color: var(--ink-2); }
 .tile .chip { align-self: flex-start; }
+
+/* the list view: one row per series, its columns lined up (the same fixed widths in every row) */
+.grid:not(.list) .tile :is(.unread, .when) { display: none; }
+.grid.list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.grid.list .tile {
+  flex-direction: row; align-items: center; gap: var(--s3); padding: var(--s2) var(--s1);
+  border-bottom: 1px solid var(--line); border-radius: 0; contain-intrinsic-size: auto 600px auto 56px; /* a drawn row's content: else the page jumps as rows draw */
+}
+.grid.list .tile:hover { background: var(--ai-soft); }
+.grid.list .spine { width: 40px; flex: none; }
+.grid.list .tile:hover .spine, .grid.list .tile:focus-visible .spine { transform: none; }
+.grid.list .art.tone { padding: 0; color: transparent; }
+.grid.list .spine .badge.new { display: none; }
+.grid.list .tile .meta {
+  flex: 1; min-width: 0; display: grid; align-items: center; column-gap: var(--s4); row-gap: 2px;
+  grid-template-columns: minmax(0, 1fr) 10em 4.5em 9.5em;
+  grid-template-areas: "name read unread when" "line bar unread chip";
+}
+.grid.list .tile .name { grid-area: name; min-height: 0; -webkit-line-clamp: 1; }
+.grid.list .tile .line { grid-area: line; }
+.grid.list .tile .read { grid-area: read; }
+.grid.list .tile progress { grid-area: bar; margin: 0; }
+.grid.list .tile .unread { grid-area: unread; justify-self: start; }
+.grid.list .tile .when { grid-area: when; color: var(--ink-2); white-space: nowrap; }
+.grid.list .tile .chip { grid-area: chip; }
+@media (max-width: 700px) {
+  .grid.list .tile .meta { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name unread" "line unread" "read when" "chip chip"; }
+  .grid.list .tile .unread { justify-self: end; }
+  .grid.list .tile progress { display: none; }
+}
 
 /* states */
 #grid:empty::before { content: "Loading library…"; grid-column: 1 / -1; padding: var(--s6) 0; text-align: center; color: var(--ink-2); }
@@ -214,6 +249,13 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .icon { width: var(--ctl-h); padding: 0; flex: none; }
 
 /* confirmation (delete / replace) */
+dialog#addSeries { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
+@media (prefers-reduced-motion: no-preference) { dialog#addSeries[open] { animation: rise .14s ease-out; } }
+.add-box { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s5) 0; }
+.add-box label { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink-2); }
+.add-box input, .add-box select { color: var(--ink); font-size: 14px; }
+.add-box .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: end; }
+.add-box #addErr { margin: 0; }
 dialog#confirm {
   width: min(420px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float);
   background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); overflow: hidden;
@@ -296,7 +338,7 @@ body:not(.in-settings) #settingsNav { display: none; }
   #folderTabs { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; }
   #folderTabs .tab { min-height: 44px; white-space: nowrap; }
   .toolbar { grid-template-columns: 1fr; }
-  .viewctl { justify-content: space-between; flex-wrap: wrap; }
+  .viewctl { justify-content: space-between; }
   main { padding-left: var(--s4); padding-right: var(--s4); }
   .top { padding: var(--s2) var(--s4) 0; }
   #menu { right: var(--s4); }
@@ -373,3 +415,13 @@ dialog#syncHelp[open] { display: flex; flex-direction: column; }
 .help-dl dt { font-weight: 600; margin-top: var(--s2); }
 .help-dl dd { margin: 0; color: var(--ink-2); }
 .diag { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+
+/* Settings → Trash */
+#tab-trash > .row { justify-content: space-between; align-items: flex-start; margin-bottom: var(--s4); }
+#tab-trash > .row p { margin: 0; max-width: 60ch; }
+#tab-trash > .row button { flex-shrink: 0; white-space: nowrap; }
+.trash { display: grid; gap: var(--s3); }
+.trash-item { display: flex; gap: var(--s4); align-items: center; justify-content: space-between; flex-wrap: wrap; padding: var(--s4); }
+.trash-meta { display: grid; gap: 2px; min-width: 0; }
+.trash-meta strong { overflow-wrap: anywhere; }
+.trash-meta p { margin: 0; }

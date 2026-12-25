@@ -5,13 +5,14 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTags, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, deleteEntry, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, trashEntry, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
-import { makeCover, fetchImage, privateUrl } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
+import { planCsv, libraryCsv } from './lib/csv.js';
+import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
+import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
@@ -23,11 +24,22 @@ const api = globalThis.browser ?? globalThis.chrome;
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
 const store = new Store(api.storage.local);
+// Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
+// server: browser rules (cover.js guardRules), set before anything is asked.
+// shortcut: Chromium only; Firefox keeps the checks in fetchText and fetchImage until the rules are tested there
+const guarding = !!api.declarativeNetRequest?.updateSessionRules && api.runtime.getURL('/').startsWith('chrome-extension:');
+let guard = Promise.resolve();
+const setGuard = (...syncUrls) => (guarding ? (guard = guard
+  .then(() => api.declarativeNetRequest.updateSessionRules({ removeRuleIds: GUARD_IDS, addRules: guardRules(api.runtime.id, syncUrls) }))
+  .catch((e) => console.warn('[shiori guard]', e))) : guard);
+// another sync server, by Save or anything else that writes the settings: it is the one let through
+api.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.cfg && ch.cfg.newValue?.davUrl !== ch.cfg.oldValue?.davUrl) setGuard(ch.cfg.newValue?.davUrl); });
 // the domain each built-in site is used on (synced, Settings → Sites): every address Shiori builds or
 // recognises follows it, so page and tracking work waits for it after the worker wakes
 const sitesReady = Promise.all([
   store.loadLibrary().then((l) => setSiteHosts(l.sites), () => {}),
   api.storage.local.get('chapterIds').then((o) => setLearntChapters(o.chapterIds), () => {}), // see learnFromPage
+  store.getConfig().then((c) => setGuard(c.davUrl), () => setGuard()), // and all work waits for the rules above
 ]);
 // series pinned on a site before it was built in (stored by host name) move to the built-in site:
 // on start, and after a sync or import brings such series in
@@ -111,7 +123,13 @@ function broadcast(msg) {
 async function addNotices(list) {
   if (!list.length) return;
   const now = Date.now();
-  await editNotices((notices) => [...notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id)), ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))].slice(-20));
+  await editNotices((notices) => newest20([...notices.filter((n) => !list.some((x) => x.kind === n.kind && x.id === n.id)), ...list.map((n, i) => ({ ...n, nid: `${now}-${i}`, at: now }))]));
+}
+// the newest 20, skips going first: there is one per series, and new chapters looked at with the box off make many
+function newest20(list) {
+  const out = [...list];
+  while (out.length > 20) { const i = out.findIndex((n) => n.kind === 'skipped'); out.splice(i < 0 ? 0 : i, 1); }
+  return out;
 }
 // one change at a time: two at once (a sync's and the daily checks') each wrote back the list it read, losing the other's
 let noticesChain = Promise.resolve();
@@ -235,7 +253,7 @@ function pageLinks() {
     const m = /"next_chapter_url"\s*:\s*"([^"]+)"/.exec(s.textContent);
     if (m) { try { next = new URL(m[1].replace(/\\\//g, '/'), location.href).href; } catch { /* not a URL */ } }
   }
-  return { links: [...out].slice(0, 5000), text, next };
+  return { links: [...out].slice(0, 5000), text, next, href: location.href };
 }
 const scanPage = async (tabId) => ((await api.scripting.executeScript({ target: { tabId }, func: pageLinks }))[0] || {}).result || { links: [], text: '', next: '' };
 
@@ -290,9 +308,11 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
     info.pinFolder = got.cfg.releaseFolder;
     if (info.state === 'pinned') info.folder = locate(got.lib, url).entry?.folder;
     const h = await getHeld(tabId);
-    if (h && h.url === url) {
-      if (farRead(got.lib, url)) info.held = { chap: h.chap, known: h.known };
-      else return trackTab(tabId, url); // a later release check found it (or it was saved meanwhile): save it, like the first check would have
+    const he = h && sameRead(h.url, url) && info.state === 'pinned' ? locate(got.lib, url).entry : null; // (not after a delete)
+    if (he && he.id === h.id && !(he.progress?.chap >= h.chap)) {
+      // waits for your answer, also when it became the next chapter meanwhile (you read the ones before it in
+      // another tab): no answer is a No. The sync right after the read, or 5 s back on its tab, count it (trackTab)
+      info.held = { chap: h.chap, known: typeof he.progress?.chap === 'number' ? he.progress.chap : null, declined: !!h.declined };
     }
     info.key = pageSeries(got.lib, url); // the box keeps an open form while you stay on this series
     info.boxMode = got.cfg.boxMode;
@@ -307,8 +327,8 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
       info.name = String(e.name || e.slug).slice(0, 300); // which series Shiori matched (mirrors, renamed slugs)
       // Undo of the automatic save on this page; after Undo, the chapter waits for Save ch N
       const u = (await undoAll())[tabId];
-      if (u && u.url === url && u.id === e.id) {
-        if (u.undone && !(info.read >= u.chap)) info.held = { chap: u.chap, known: info.latest ?? u.prev };
+      if (u && sameRead(u.url, url) && u.id === e.id) {
+        if (u.undone && !(info.read >= u.chap)) info.held = { chap: u.chap, known: typeof info.read === 'number' ? info.read : null, undone: true };
         else if (!u.undone && info.read === u.chap) info.undo = { chap: u.prev };
       }
       const num = (v) => typeof v === 'number';
@@ -329,7 +349,8 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
     const m = matchUrl(url);
     if (m) noteVisit(m.siteId); // the site works in your browser (Settings → Sites)
     if ((!info.go || info.go.kind === 'list') && again) setTimeout(() => api.tabs.get(tabId).then((t) => { if (t.url === url) showIndicator(tabId, url, false); }, () => {}), 2000);
-  } catch { /* pages the extension may not touch (store, other extensions, not loaded yet) */ }
+    return true; // drawn
+  } catch { /* pages the extension may not touch (store, other extensions, not loaded yet; a site you didn't let Shiori run on) */ }
 }
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
@@ -384,6 +405,8 @@ async function findNext(tabId, url, lib, info, page = null) {
       if (!info.nextUrl) use(nextOf(listed, info.here));
       // the page's own next chapter, also across a skipped number (63 -> 65: there is no 64)
       if (!info.nextUrl && page.next) use(readTarget(lib, url, [page.next], info.here, { anyGap: true }));
+      // at this chapter: going on to that one is no skip, also before this visit's 5 s are up (after a restart)
+      if (info.read === info.here && info.nextChap >= Math.floor(info.here) + 2) await rememberGap(url, info.here, info.nextChap);
       // no address for it, but newer chapters exist (another group's): the box points to the series page
       if (!info.nextUrl && (info.latest > info.here || [...(await mine()), ...listed].some((c) => c.chap > info.here))) info.listUrl = seriesPageOf(lib, url);
       if (info.listUrl) info.readerList = getAdapter(matchUrl(url)?.siteId)?.readerList; // its reader can go there itself (comix)
@@ -433,11 +456,31 @@ const lastSeen = new Map(); // tabId -> url (skip duplicate onUpdated events)
 const DWELL_MS = 5000;
 const dwell = new Map(); // tabId -> {timer, key}
 const stopDwell = (tabId) => { clearTimeout(dwell.get(tabId)?.timer); dwell.delete(tabId); };
-// a read far past what is known, not saved: {url, id, chap, known}, in session storage (the worker sleeps after
-// ~30 s idle: a box redrawn after that lost its Save button)
+// a skip not saved (tracker farRead): {url, id, chap, known, declined?} (declined: you said No), in session
+// storage (the worker sleeps after ~30 s idle: a box redrawn after that lost its Save button)
 const heldKey = (tabId) => `held:${tabId}`;
 const getHeld = async (tabId) => (await api.storage.session.get(heldKey(tabId)).catch(() => ({})))[heldKey(tabId)] || null;
 const setHeld = (tabId, v) => (v ? api.storage.session.set({ [heldKey(tabId)]: v }) : api.storage.session.remove(heldKey(tabId))).catch(() => {});
+const sameRead = (a, b) => typeof a === 'string' && typeof b === 'string' && readingKey(a) === readingKey(b); // another page of the chapter is it
+// A series' next chapter across a skipped number (63 -> 65: the site has no 64), as the box offers it or the page
+// links it, in session storage: reading on to it is no skip (tracker farRead). [[series, {from, chap}]], the newest
+// 300 last (storage keeps a list's order; an object comes back with its keys sorted).
+const gapsAll = async () => { const l = (await api.storage.session.get('gaps').catch(() => ({}))).gaps; return new Map(Array.isArray(l) ? l : []); };
+const gapFor = async (url) => { const k = listedKey(url); return k ? (await gapsAll()).get(k) || null : null; };
+async function rememberGap(url, from, chap) {
+  if (!(chap <= Math.floor(from) + 3)) return; // a missing number or two (63 -> 65): a next link further on (broken, or a page's script) still asks
+  const k = listedKey(url), all = await gapsAll(), had = k && all.get(k);
+  if (!k || (had && had.from === from && had.chap === chap)) return; // (the box is drawn again and again)
+  all.delete(k); all.set(k, { from, chap });
+  await api.storage.session.set({ gaps: [...all].slice(-300) }).catch(() => {});
+}
+/** The page's own next chapter, read once you are at its chapter (the box may offer another: the release check's next). */
+async function noteGap(tabId, url, lib, chap) {
+  const p = listedKey(url) && (await scanPage(tabId).catch(() => null));
+  if (!p || !p.next || !sameRead(p.href, url)) return; // (the tab went on to another page meanwhile: not this chapter's link)
+  const t = readTarget(lib, url, [p.next], chap, { anyGap: true });
+  if (t && t.chap >= Math.floor(chap) + 2) await rememberGap(url, chap, t.chap);
+}
 // The page a tab shows that has not been read in front yet, in session storage: a background tab can
 // wait far longer than the worker stays awake (~30 s idle). One key per tab: no read-modify-write races.
 const waitKey = (tabId) => `waiting:${tabId}`;
@@ -476,11 +519,11 @@ api.tabs.onActivated.addListener(({ tabId }) => {
 const undoAll = async () => (await api.storage.session.get('undo').catch(() => ({}))).undo || {};
 async function setUndo(tabId, v) { const all = await undoAll(); if (v) all[tabId] = v; else delete all[tabId]; await api.storage.session.set({ undo: all }).catch(() => {}); }
 
-async function trackTab(tabId, url, { confirmed = false } = {}) {
+async function trackTab(tabId, url, { confirmed = false, synced = false } = {}) {
   await sitesReady;
   await learnFromPage(tabId, url);
-  let saved = null, keep = null;
-  const u = (await undoAll())[tabId];
+  let saved = null, keep = null, atRead = null;
+  const u = (await undoAll())[tabId], h = await getHeld(tabId), gap = await gapFor(url);
   const far = await store.withLock(async () => {
     const lib = await store.loadLibrary();
     const { entry, match } = locate(lib, url);
@@ -490,7 +533,12 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
     if (same) keep = { ...u, url };
     const undone = same && u.undone;
     if (undone && !confirmed) return null;
-    const far = confirmed ? null : farRead(lib, url);
+    // you said No to this chapter in this tab: not saved while it is a skip, nor by the sync right after (your other
+    // computer's reading doesn't overrule a No). 5 s back on its tab once you read the ones before it, it counts:
+    // that is reading on in order. Read past it meanwhile, it is a chapter you read again
+    const read = typeof entry?.progress?.chap === 'number' ? entry.progress.chap : null;
+    if (!confirmed && h?.declined && entry?.id === h.id && match?.chap === h.chap && !(read >= h.chap) && (synced || farRead(lib, url, gap))) return { id: h.id, chap: h.chap, known: read, declined: true };
+    const far = confirmed ? null : farRead(lib, url, gap);
     if (far) return far;
     const prevP = entry?.progress, prev = prevP?.chap;
     const id = trackVisit(lib, url, Date.now(), { bumpLatest: !confirmed }); // a chapter only you vouch for is not the site's newest (latest never goes back: an Undo could not take it back)
@@ -508,17 +556,48 @@ async function trackTab(tabId, url, { confirmed = false } = {}) {
         await store.saveLibrary(lib);
       }
     }
+    const e = entry && lib.entries.get(entry.id);
+    if (e && match?.kind === 'chapter' && e.progress?.chap === match.chap) atRead = { lib, chap: match.chap }; // the chapter you are at
     return null;
   });
-  if (far) await setHeld(tabId, { url, ...far }); else if ((await getHeld(tabId))?.url === url) await setHeld(tabId, null);
+  // a skip waits; coming back to its tab later counts it if it is the next chapter by then (tabs opened ahead, read in
+  // order). On another chapter now: a No was for that one visit
+  if (far) {
+    await setHeld(tabId, { url, ...far });
+    const t = await api.tabs.get(tabId).catch(() => null);
+    if (sameRead(t?.url, url)) await setWaiting(tabId, t.url); // (not over the page the tab went on to meanwhile)
+  } else if (h) await setHeld(tabId, null);
   if (saved || keep || u) await setUndo(tabId, saved || keep); // a new save replaces (or a page clears) the old undo
-  await showIndicator(tabId, url);
-  if (!far) return;
-  // ask the site: if its chapter list has this chapter, the read is real and is saved without a click
-  if (!(await store.getConfig()).releaseChecks) return; // you turned site checks off: Save ch N in the box decides
-  await runReleaseChecks({ ids: [far.id], force: true }).catch(() => {});
-  const still = farRead(await store.loadLibrary(), url);
-  if (!still && (await getHeld(tabId))?.url === url && (await api.tabs.get(tabId).catch(() => null))?.url === url) await trackTab(tabId, url);
+  const drawn = await showIndicator(tabId, url);
+  if (atRead) await noteGap(tabId, url, atRead.lib, atRead.chap);
+  // a skip: only you say whether you read it (the site's chapter list can't tell a peek from a read). Your other
+  // computer may have read up to here: one sync first, and then it is the next chapter and counts (once: not again
+  // when you come back to its tab)
+  if (!far || far.declined || synced || (h && !h.declined && sameRead(h.url, url))) return;
+  await runSync('skip').catch(() => {});
+  const still = farRead(await store.loadLibrary(), url, await gapFor(url));
+  if (!still) {
+    // still on it, and not saved or answered meanwhile: it counts now
+    if (sameRead((await api.tabs.get(tabId).catch(() => null))?.url, url) && sameRead((await getHeld(tabId))?.url, url)) return trackTab(tabId, url, { synced: true });
+    return;
+  }
+  // no box asked you (it is off, or this site doesn't let Shiori run on its pages): the question waits in Shiori's
+  // popup and library
+  if (!drawn) await noteSkip(still, url);
+}
+/**
+ * A skip the reading box could not ask about (it is off, or not allowed on that site), or a chapter further on that Shiori
+ * remembers from before a Move or Restore (`why`): a notice (popup, library) with Save ch N; the furthest per series.
+ */
+async function noteSkip(far, url, why) {
+  const e = await store.getEntry(far.id);
+  if (!e) return;
+  const now = Date.now();
+  await editNotices((list) => {
+    const had = list.find((n) => n.kind === 'skipped' && n.id === far.id);
+    if (had && had.chap >= far.chap) return list;
+    return newest20([...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: url.split('#')[0], nid: `${now}-s-${far.id}`, at: now, ...(why ? { why } : {}) }]);
+  });
 }
 api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
@@ -564,7 +643,7 @@ async function readPage(res, host) {
  * (and that domain is noted for it); one that sends it anywhere else, or to a "we moved" page, failed.
  */
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
-async function fetchText(req, siteId = null) {
+async function fetchText(req, siteId = null, got = {}) { // got.url: the address that answered
   const host = new URL(req.url).host;
   // whatever built the address (a synced site domain, an imported series): never this machine or the home network
   if (privateUrl(req.url)) throw Object.assign(new Error(`${host} is on this machine or the home network: Shiori doesn't ask it`), { kind: 'error' });
@@ -582,6 +661,11 @@ async function fetchText(req, siteId = null) {
     // browser's disk cache, where a virus scanner may flag a page it never showed you
     try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
+    // sent on to this machine or the home network: what answered there is not read (a page there is no series)
+    if (res.url && privateUrl(res.url)) {
+      res.body?.cancel().catch(() => {});
+      throw fail(`${host} sends Shiori to this machine or the home network (${new URL(res.url).host}): Shiori doesn't read it`, 'error');
+    }
     const text = await readPage(res, host);
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
     // another domain of the site itself is no move by itself, only noted; what it answered there is read like
@@ -593,6 +677,7 @@ async function fetchText(req, siteId = null) {
     if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
+    got.url = res.url || req.url;
     return text;
   } finally { clearTimeout(t); }
 }
@@ -624,7 +709,7 @@ function noteChecks(change) {
 }
 
 function runReleaseChecks({ ids = null, force = false }) {
-  // series asked for by name (a pin's first check, the series window, a far read waiting to be saved): at once,
+  // series asked for by name (a pin's first check, Add series, the series window, Sites → Check): at once,
   // beside a run, which can take an hour after a big import (1.5 s between two requests to a site)
   if (ids) return releaseRun({ ids, force });
   if (!releasesRunning) releasesRunning = releaseRun({ force }).finally(() => { releasesRunning = null; });
@@ -664,13 +749,18 @@ function releaseRun({ ids = null, force = false }) {
       if (!ids) broadcast({ type: 'releases', done: results.length, total: due.length }); // (the library page's Check all)
     }
     // how each site did (this device), and where a site that seems gone went
+    const goneBefore = new Set(); // sites whose last check before this run had failed that way too
     await updateHealth((all) => {
       for (const [siteId, st] of sites) {
         const h = all[siteId] || (all[siteId] = {});
+        if (SITE_GONE.has(h.fail?.kind)) goneBefore.add(siteId);
         if (st.ok) { h.ok = Date.now(); delete h.fail; } else if (st.fail) h.fail = st.fail;
       }
     });
-    for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
+    // a site that answers again has not moved; one failure is no move (a single series' check, or the only one due, timed
+    // out): looked for elsewhere after 3 in a row, or when it failed the run before too
+    await editNotices((list) => list.filter((n) => !(n.kind === 'moved' && sites.get(n.id)?.ok)));
+    for (const [siteId, st] of sites) if (getAdapter(siteId) && !st.ok && st.gone && (st.stop || goneBefore.has(siteId))) await lookAround(siteId).catch((e) => console.warn('[shiori sites]', e));
     // forget check times and errors of series that are gone
     const live = (await store.loadLibrary()).entries;
     await noteChecks((chk, errs) => { for (const m of [chk, errs]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id]; });
@@ -922,7 +1012,7 @@ function scrapePage() {
 
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
 export function cleanName(s, hostname = '', chapterPage = false) {
-  let n = String(s || '').replace(/\s+/g, ' ').trim();
+  let n = String(s || '').replace(CONTROLS, '').replace(/\s+/g, ' ').trim();
   n = n.replace(/^read\s+/i, '').replace(/\s*[|–—-]\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
   n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
   const label = hostname.toLowerCase().replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/g, '');
@@ -942,10 +1032,6 @@ function pageName(scraped, siteId, url, chapterPage) {
   const own = [getAdapter(siteId)?.name, host.replace(/^www\./, '').split('.')[0]].filter(Boolean).map((x) => x.toLowerCase().replace(/[^a-z0-9]/g, ''));
   return [scraped.h1, scraped.ogTitle, scraped.title].map((t) => cleanName(t, host, chapterPage)).find((n) => n && !own.includes(n.toLowerCase().replace(/[^a-z0-9]/g, ''))) || '';
 }
-
-/** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
-const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
-  : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
 /** Which series a page is: the pinned entry it belongs to, else its site + slug (one key per series). */
 function pageSeries(lib, url) {
@@ -976,13 +1062,16 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   if (url && pageSeries(lib0, url) !== pageSeries(lib0, tab.url)) throw new Error('The page changed: open Pin again.');
   const { entry, match } = locate(lib0, tab.url);
   if (entry) return { already: true, id: entry.id };
-  let siteId, slug;
+  let siteId, slug, elsewhere = false;
   if (match && match.siteId && !match.slug) throw new Error('This page is not a series or chapter page.');
   if (match && match.siteId) { siteId = match.siteId; slug = match.slug; }
   else {
     const s = seriesOf(tab.url); // generic site: the series path on that host
     if (!s || s.slug === '/') throw new Error('Open a series or chapter page of a manga site to pin it.');
     ({ siteId, slug } = s);
+    // a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series, as in Add series
+    if (typeof s.chap !== 'number') slug = chapterSeries(s, ((await scanPage(tabId).catch(() => null))?.links || []).join('\n'), tab.url);
+    elsewhere = slug !== s.slug;
   }
   let scraped = { h1: '', ogTitle: '', title: tab.title || '', imgs: [] };
   try {
@@ -995,31 +1084,40 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     // shortcut: CDNs that require the page as Referer give no cover (the background cannot send one); pin then has no cover
     try { cover = await makeCover(await fetchImage(src)); break; } catch { /* try next */ }
   }
-  const now = Date.now();
-  // furthest of: the chapter on this page, the chapters you read before pinning
-  const here = seriesOf(tab.url);
-  const before = seenFor(lib0.seen, siteId, slug);
+  const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
+  // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
+  const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || slug;
+  return addSeries({ siteId, slug, url: elsewhere ? tab.url.split('#')[0] : keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
+}
+
+const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+
+/** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
+function startAt(lib, url, siteId, slug, chap) {
+  const here = seriesOf(url);
   const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.generic ? undefined : here.chapSlug } : null;
-  let readSoFar = [page, before].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
-  if (chap === null) readSoFar = null;
-  else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap !== readSoFar?.chap) readSoFar = { chap };
+  let read = [page, seenFor(lib.seen, siteId, slug)].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
+  if (chap === null) read = null;
+  else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap < 1e6 && chap !== read?.chap) read = { chap };
+  return { read, chapterPage: !!page };
+}
+
+/** A new series in the library (Pin, Add series), unless it is in it already: then that one's id. */
+function addSeries({ siteId, slug, url, name, cover, read, folder, tags }) {
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const dup = findBySeries(lib, siteId, slug);
     if (dup) return { already: true, id: dup.id };
-    const e = {};
-    const into = Number(folder) || 1;
+    const now = Date.now(), into = Number(folder) || 1;
     const fields = {
-      siteId, slug,
-      url: keepUrl(siteId, slug, match, tab.url),
-      // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
-      name: (nameOverride ? String(nameOverride).replace(/\s+/g, ' ').trim().slice(0, 300) : pageName(scraped, siteId, tab.url, !!page)) || slug,
+      siteId, slug, url, name,
       img: cover ? cover.key : undefined,
-      progress: readSoFar ? (readSoFar.slug ? { chap: readSoFar.chap, slug: readSoFar.slug, ts: now } : { chap: readSoFar.chap, ts: now }) : undefined,
-      cLang: 'en', folder: into, tags: normalizeTags(scraped.genres || []), /* every genre the site lists */
+      progress: read ? (read.slug ? { chap: read.chap, slug: read.slug, ts: now } : { chap: read.chap, ts: now }) : undefined,
+      cLang: 'en', folder: into, tags: normalizeTags(tags || []),
       // Started: the day you pin (not in Planned: not started yet); Finished too when pinned straight into Completed
       startTs: into !== PLANNED ? now : undefined, endTs: into === COMPLETED ? now : undefined, ts: now, createTs: now, id: newId(new Set([...lib.entries.keys(), ...lib.tombs.keys()])) /* a deleted id stays deleted */,
     };
+    const e = {};
     for (const k of ENTRY_FIELD_ORDER) if (fields[k] !== undefined) e[k] = fields[k];
     if (cover) await store.putCovers([[cover.key, cover.b64]]);
     addEntry(lib, e, now);
@@ -1028,6 +1126,41 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     if (canCheck(e) && (await store.getConfig()).releaseChecks) setTimeout(() => runReleaseChecks({ ids: [e.id], force: true }).catch(() => {}), 0);
     return { pinned: true, id: e.id, cover: !!cover };
   });
+}
+
+/** Add series (library page): a series by its address, like Pin without its page open. Its name comes from the page's HTML. */
+async function addByUrl({ url, name: typed, folder, chap, again = false }) {
+  let u;
+  try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series page (https://…).'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http:// or https://');
+  if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
+  if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: paste the series' address on the site you read it on.`);
+  const lib0 = await store.loadLibrary();
+  const { entry, match } = locate(lib0, u.href);
+  if (entry) return { already: true, id: entry.id };
+  const s = seriesOf(u.href);
+  if (!s || s.slug === '/') throw new Error(match?.kind === 'chapter' ? 'Shiori can\'t tell the series from this chapter\'s address: paste the address of its series page.' : 'That address is not a series or chapter page.');
+  const { siteId } = s;
+  let name = typed ? typedName(typed) : '';
+  // read also with a name typed: a page that doesn't exist is no series, and on a site Shiori doesn't know a series page says where its chapters are
+  let html = null, why = '';
+  const got = {};
+  try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null, got); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
+  // the site sends it on to another series address of its own (a renamed series, an old link): that one is the series
+  const to = got.url ? seriesOf(got.url) : null;
+  if (!again && to && to.siteId === siteId && to.slug !== '/' && to.slug !== s.slug) {
+    // a chapter's address sent on to the series page: that chapter still, or one you read further on there (as startAt)
+    const at = typeof s.chap === 'number' ? Math.max(s.chap, seenFor(lib0.seen, siteId, to.slug)?.chap ?? 0) : undefined;
+    return addByUrl({ url: got.url, name: typed, folder, chap: chap !== undefined ? chap : at, again: true });
+  }
+  const slug = html && !getAdapter(siteId) && typeof s.chap !== 'number' ? chapterSeries(s, html, u.href) : s.slug;
+  const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
+  if (!name) {
+    try { if (html) name = pageName(htmlTitles(html), siteId, u.href, chapterPage); } catch (e) { why = e.message; }
+    if (!name) throw new Error(`Shiori couldn't read the series name from that page${why ? ` (${why})` : ''}. Type its name and add it again.`);
+  }
+  // its chapters elsewhere: the page you pasted stays its address (and is known as it)
+  return addSeries({ siteId, slug, url: slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0], name, cover: null, read, folder });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1049,10 +1182,16 @@ const handlers = {
     }
     return { url: tab.url, title: tab.title, entry, match, seen, site: match ? siteName(match.siteId) : null };
   },
-  async pin({ tabId, name, folder }) {
+  async pin({ tabId, name, folder, url }) {
     // its cover can take two minutes (20 s per image that hangs), and the popup that asked is gone at your first click
-    const r = await keepingAlive(() => pinTab(tabId, { name, folder }));
+    const r = await keepingAlive(() => pinTab(tabId, { name, folder, url: typeof url === 'string' ? url : undefined })); // (the page it showed: still the series?)
     api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url), () => {});
+    return r;
+  },
+  async addByUrl(req) {
+    const r = await keepingAlive(() => addByUrl(req || {}));
+    // its cover after it is in your library: a slow image doesn't hold the dialog up
+    if (r.pinned) keepingAlive(() => findCover(r.id, { ifMissing: true })).catch((e) => console.info('[shiori covers]', e.message));
     return r;
   },
   async setProgress({ id, chap, manual = true }) {
@@ -1090,20 +1229,29 @@ const handlers = {
     let u;
     try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the full address of the series on the new site.'); }
     if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http(s)://');
+    if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
+    if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: paste the series' address on the site you read it on.`);
     // same rules as pinning: a known site's series or chapter page, else the path on that host
     const s = seriesOf(u.href);
     if (!s || s.slug === '/') throw new Error('That page is not a series or chapter page.');
-    const { siteId, slug } = s;
+    const { siteId } = s;
+    let { slug } = s;
+    // as Add series: a page that doesn't exist is no new home (a site that is down or checks for bots: moved all the same);
+    // on a site Shiori doesn't know, where the page links its chapters says the series
+    let html = '';
+    try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null); } catch (e) { if (e.kind === 'missing') throw new Error(`That page doesn't exist (${e.message}): check the address.`); }
+    if (!getAdapter(siteId) && typeof s.chap !== 'number') slug = chapterSeries(s, html, u.href);
     const match = matchUrl(u.href);
-    const pageUrl = keepUrl(siteId, slug, match, u.href);
+    const pageUrl = slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0];
+    let left = null;
     const newId = await store.withLock(async () => {
       const lib = await store.loadLibrary();
       const nid = moveEntry(lib, id, { siteId, slug, url: pageUrl });
-      const r = seenFor(lib.seen, siteId, slug); // read there before moving: like pinning, start there (forward only)
-      if (r) setProgress(lib, nid, r.chap, { slug: r.slug });
+      left = takeSeen(lib, nid); // read there before moving: the next chapter is taken; one further on may be a look, asked
       await store.saveLibrary(lib);
       return nid;
     });
+    if (left?.url) await noteSkip(left, left.url, 'move');
     if (canCheck({ siteId, slug, url: pageUrl }) && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [newId], force: true }).catch(() => {});
     return { id: newId, siteId };
   },
@@ -1133,9 +1281,36 @@ const handlers = {
   async remove({ id }) {
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      const ok = deleteEntry(lib, id);
+      const ok = trashEntry(lib, id);
       if (ok) await store.saveLibrary(lib);
       return { ok };
+    });
+  },
+  async trash() {
+    const lib = await store.loadLibrary();
+    return Object.entries(lib.trash).filter(([, t]) => t.e).map(([id, { at, e }]) => ({ id, at, name: e.name, siteId: e.siteId, chap: e.progress?.chap, folder: e.folder }))
+      .sort((a, b) => b.at - a.at);
+  },
+  async restore({ id }) {
+    let left = null;
+    const r = await store.withLock(async () => {
+      const lib = await store.loadLibrary();
+      const since = lib.trash?.[id]?.at;
+      const fresh = restoreEntry(lib, id);
+      left = takeSeen(lib, fresh, since); // a chapter further on, opened while it was in the trash: maybe a look, asked
+      await store.saveLibrary(lib);
+      return { id: fresh };
+    });
+    if (left?.url) await noteSkip(left, left.url, 'restore');
+    return r;
+  },
+  async purgeTrash({ id, ids } = {}) {
+    return store.withLock(async () => {
+      const lib = await store.loadLibrary();
+      // Empty trash: the series the page showed (a sync may have brought one since); no ids: all of it (an id can be "", from an import)
+      purgeTrash(lib, Array.isArray(ids) ? ids.map(String) : id == null ? undefined : [String(id)]);
+      await store.saveLibrary(lib);
+      return {};
     });
   },
   async library() {
@@ -1159,8 +1334,14 @@ const handlers = {
     const { notices = [] } = await api.storage.local.get('notices');
     const mine = api.runtime.getManifest().version;
     const synced = notices.some((n) => n.kind === 'backup') && !!(await davFromSettings());
-    // not an update you have, nor a backup reminder once the library is on your server too
-    return notices.filter((n) => (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced));
+    const lib = notices.some((n) => n.kind === 'skipped') ? await store.loadLibrary() : null;
+    const open = (n) => { const e = lib.entries.get(n.id); return !!e && !(e.progress?.chap >= n.chap); };
+    // one you read up to since goes for good (set back later, it must not come back; it counts in the 20 kept)
+    const done = notices.filter((n) => n.kind === 'skipped' && !open(n)).map((n) => n.nid);
+    if (done.length) await editNotices((list) => list.filter((x) => !done.includes(x.nid)));
+    // not an update you have, nor a backup reminder once the library is on your server too, nor a skip you read up to since
+    return notices.filter((n) => (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced) && (n.kind !== 'skipped' || open(n)))
+      .map((n) => (n.kind === 'skipped' ? { ...n, from: lib.entries.get(n.id).progress?.chap ?? null } : n)); // where you are now
   },
   /** Sync settings → Status → Copy diagnostics: for a bug report, nothing from the library (lib/diagnostics.js). */
   async diagnostics() {
@@ -1217,8 +1398,14 @@ const handlers = {
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
         if (n.kind === 'progress' && lib.entries.get(n.id)?.progress?.chap !== n.to) throw new Error('Progress changed since this notice: set it in the series window.');
-        const ok = n.kind === 'restored' ? deleteEntry(lib, n.id) : setProgress(lib, n.id, typeof n.from === 'number' ? n.from : 0, { manual: true });
+        const ok = n.kind === 'restored' ? trashEntry(lib, n.id) : setProgress(lib, n.id, typeof n.from === 'number' ? n.from : 0, { manual: true });
         if (ok) await store.saveLibrary(lib);
+      });
+    } else if (n && act === 'fix' && n.kind === 'skipped') { // a skip read with the reading box off: Save ch N
+      await store.withLock(async () => {
+        const lib = await store.loadLibrary();
+        if (locate(lib, n.url).entry?.id !== n.id) throw new Error('This series is not at that address in your library any more: set it in the series window.');
+        if (trackVisit(lib, n.url, Date.now(), { bumpLatest: false })) { countRead(lib, await store.deviceId()); await store.saveLibrary(lib); }
       });
     }
     await editNotices((list) => list.filter((x) => x.nid !== nid)); // the list as it is now: a sync may have added one meanwhile
@@ -1241,8 +1428,8 @@ const handlers = {
       text = upload.parts.join('');
       upload = { id: null, parts: [] };
     }
-    mode = mode === 'replace' ? 'replace' : 'merge';
-    source = source === 'mangapin' ? 'mangapin' : 'shiori';
+    source = ['mangapin', 'csv'].includes(source) ? source : 'shiori';
+    mode = mode === 'replace' && source !== 'csv' ? 'replace' : 'merge'; // a CSV only adds series and moves chapters forward
     // Replace decides which series exist on every device: pull the server first so series
     // that so far only exist elsewhere are in the plan (and get deleted, not resurrected).
     let syncWarning = '';
@@ -1252,7 +1439,7 @@ const handlers = {
     }
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
-      const plan = planImport(lib, new Set(await store.coverKeys()), text, mode, Date.now(), source);
+      const plan = source === 'csv' ? planCsv(lib, text, Date.now(), await store.deviceId()) : planImport(lib, new Set(await store.coverKeys()), text, mode, Date.now(), source);
       plan.summary.syncWarning = syncWarning;
       if (apply) {
         if (planId && planId !== plan.summary.planId) throw new Error('PLAN_CHANGED: your library changed since the dry run (a sync ran). Review the new summary.');
@@ -1279,6 +1466,9 @@ const handlers = {
     await editNotices((list) => list.filter((n) => n.kind !== 'backup')); // and done, however you got to Export
     return { id, name: exportFileName(), size: exported.text.length }; // the page reads it with exportPart
   },
+  async exportCsv() { // a few MB at most: one message
+    return { name: exportFileName().replace(/\.json$/, '.csv'), text: libraryCsv(await store.loadLibrary()) };
+  },
   exportPart({ id, from, to }) {
     if (id !== exported.id) throw new Error('Export was interrupted: try again.');
     const part = exported.text.slice(from, to);
@@ -1296,6 +1486,7 @@ const handlers = {
     if (cfg.davUrl) new WebDav({ url: cfg.davUrl, user: cfg.user || 'x', token: 'x' }); // throws for http:// etc.
     // a bare server address: store the WebDAV folder it actually serves (when the server says so)
     const tok = token || (await store.getToken());
+    await setGuard(saved.davUrl, cfg.davUrl); // the server typed is asked before it is saved
     if (cfg.davUrl && tok && /^https?:\/\/[^/]+\/?$/i.test(cfg.davUrl)) {
       try { cfg.davUrl = await findDavRoot({ url: cfg.davUrl, user: cfg.user, token: tok }); } catch { /* saved as typed; Test connection explains */ }
     }
@@ -1321,6 +1512,7 @@ const handlers = {
     const tok = token || savedToken;
     try {
       const user = (cfg && cfg.user) || saved.user;
+      await setGuard(saved.davUrl, url); // the server typed: let through while it is tried (until the next Save)
       const found = await findDavRoot({ url, user, token: tok });
       const dav = new WebDav({ url: found, user, token: tok });
       const lib = await dav.head('Shiori/library.json');
@@ -1375,7 +1567,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'undoRead') {
       (async () => {
         const u = (await undoAll())[tabId];
-        if (!u || u.undone || u.url !== sender.tab.url || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to undo here.');
+        if (!u || u.undone || !sameRead(u.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to undo here.');
         await store.withLock(async () => {
           const lib = await store.loadLibrary();
           if (lib.entries.get(u.id)?.progress?.chap !== u.chap) throw new Error('Progress changed meanwhile.');
@@ -1392,14 +1584,25 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'confirmRead') {
       (async () => {
+        const url = sender.tab.url;
         let h = await getHeld(tabId);
-        if (h && h.url !== sender.tab.url) h = null; // held on a page this tab has left
+        if (h && !sameRead(h.url, url)) h = null; // held on a page this tab has left
         const u = (await undoAll())[tabId];
-        if (!h && u && u.undone && u.url === sender.tab.url) h = { url: u.url }; // Save after Undo
-        // nothing held for it (not yet, or the browser restarted since): the box's page, if it is still this tab's and still far
-        if (!h && typeof msg.url === 'string' && msg.url === sender.tab.url.split('#')[0] && farRead(await store.loadLibrary(), msg.url)) h = { url: sender.tab.url };
-        if (!h || h.url !== sender.tab.url) throw new Error('Nothing to save here.');
-        await trackTab(tabId, h.url, { confirmed: true });
+        if (!h && u && u.undone && sameRead(u.url, url)) h = { url }; // Save after Undo (on any page of that chapter)
+        // nothing held for it (not yet, or the browser restarted since): the box's page, if it is still this tab's and still a skip
+        if (!h && typeof msg.url === 'string' && msg.url === url.split('#')[0] && farRead(await store.loadLibrary(), msg.url, await gapFor(msg.url))) h = { url };
+        if (!h) throw new Error('Nothing to save here.');
+        await trackTab(tabId, url, { confirmed: true });
+      })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      return true;
+    }
+    // …or say No to the skip held on that tab's page: it stays unsaved, and the box gets small
+    if (msg.type === 'declineRead') {
+      (async () => {
+        const h = await getHeld(tabId);
+        if (!h || h.declined || !sameRead(h.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to answer here.');
+        await setHeld(tabId, { ...h, declined: true });
+        await showIndicator(tabId, sender.tab.url, false);
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
       return true;
     }
@@ -1451,4 +1654,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed };
+globalThis.shiori = { store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed, trackTab, noteSkip, rememberGap };

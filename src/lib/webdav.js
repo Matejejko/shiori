@@ -69,6 +69,12 @@ export class WebDav {
           signal,
         });
       } catch (err) {
+        // a redirect the browser stopped (Shiori's rules: another address on this machine or the home network) fails as
+        // no connection does: a HEAD that doesn't follow it tells them apart (it changes nothing on the server)
+        if (!(err && (err.name === 'TimeoutError' || err.name === 'AbortError'))) {
+          const probe = await this.fetch(this.url(path), { method: 'HEAD', headers: { Authorization: this.auth }, credentials: 'omit', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(this.timeoutMs) }).catch(() => null);
+          if (probe?.type === 'opaqueredirect') throw new DavError(`The server sends Shiori on to another address, which can’t be reached (Shiori asks nothing else on this machine or the home network): enter the address your server uses in Sync settings (${method} ${path || '/'})`, 0, 'http');
+        }
         throw netError(method, path, err);
       }
       // 425 Too Early: the server (OpenCloud) is still processing another device's upload of this file (seconds at most)

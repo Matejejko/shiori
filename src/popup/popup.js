@@ -85,7 +85,7 @@ async function renderCurrent(lib, cfg) {
         ev.preventDefault();
         btn.disabled = true; status.textContent = 'Pinning… (fetching cover)';
         try {
-          const r = await send('pin', { tabId, name: name.value, folder: Number(folder.value) });
+          const r = await send('pin', { tabId, name: name.value, folder: Number(folder.value), url: cur.url }); // (a page's script may have moved it on since)
           status.textContent = said = r.already ? 'Already pinned.' : r.cover ? 'Pinned.' : 'Pinned (no cover found).';
           refresh();
         } catch (err) { status.textContent = err.message; btn.disabled = false; }

@@ -304,3 +304,23 @@ test('a page of unclosed tags does not stall the worker: Weeb Central\'s chapter
   const data = JSON.stringify({ queries: { '["detail"]': { poster: { large: 'https://static.comix.ws/p.webp' } } } });
   assert.equal(coverFromResponse({ siteId: 'comix', slug: 'x' }, `<script type="application/json" id="initial-data">${data}</script>`, 'https://comix.ws/'), 'https://static.comix.ws/p.webp');
 });
+
+test('Add series reads the name from the page\'s HTML: heading, link preview and title, entities decoded; linear on unclosed tags', async () => {
+  const { htmlTitles } = await import('../src/lib/adapters.js');
+  assert.deepEqual(htmlTitles(`<html><head><TITLE>Read Hell&rsquo;s Paradise &amp; Co - Arenascans</TITLE>
+    <meta content='Hell&#39;s Paradise &#x26; Co' name="twitter:title"><meta property="og:title" content="ignored: the first one counts"></head>
+    <body><h1 class="t"><span>Hell&#x27;s</span>
+      Paradise</h1><h1>Second</h1>`), { h1: 'Hell\'s Paradise', ogTitle: 'Hell\'s Paradise & Co', title: 'Read Hell’s Paradise & Co - Arenascans' });
+  assert.deepEqual(htmlTitles('<h1>never closed'), { h1: '', ogTitle: '', title: '' });
+  assert.equal(htmlTitles('<title>&#0;&#9999999;&bogus;</title>').title, '&bogus;', 'no control characters or out-of-range numbers');
+  // what the page doesn't show is not its name: comments, scripts' strings, templates
+  assert.deepEqual(htmlTitles(`<!-- <h1>Old Theme</h1><meta property="og:title" content="Old"> --><script>var t = "<h1>" + x + "</h1>";</script>
+    <template><h1>{{ title }}</h1></template><title>T</title><h1>Real<script>alert(1)</script> Name</h1>`), { h1: 'Real Name', ogTitle: '', title: 'T' });
+  assert.ok(htmlTitles(`<meta property="og:title" content="${'a - '.repeat(2e6)}">`).ogTitle.length <= 2000, 'a title is short');
+  const evil = (tag) => `<${tag} `.repeat(50000); // ~300 KB, no tag ever closed
+  const t = performance.now();
+  htmlTitles(evil('meta') + evil('h1') + evil('title') + '<title>'.repeat(30000) + '<!--'.repeat(30000));
+  htmlTitles(evil('style') + '<script>' + '</script '.repeat(50000) + evil('template'));
+  const ms = performance.now() - t;
+  assert.ok(ms < 500, `${Math.round(ms)} ms`);
+});

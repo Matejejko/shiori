@@ -1,7 +1,7 @@
 // The series window: details, editing, covers, moving to another site.
 import { h, clear, send, fmtChap, ago, coverUrl, safeHttpUrl } from '../ui/dom.js';
 import { formPatch } from '../lib/library.js';
-import { COMPLETED } from '../lib/labels.js';
+import { COMPLETED, tagKey } from '../lib/labels.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { load } from './app.js';
 import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
@@ -10,7 +10,10 @@ import { $, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, u
 // editor
 
 function numOrEmpty(v) { return v === undefined || v === null ? '' : String(v); }
-const toDateInput = (ts) => (ts ? new Date(ts - new Date(ts).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '');
+const toDateInput = (ts) => {
+  const d = new Date(ts && typeof ts === 'number' ? ts - new Date(ts).getTimezoneOffset() * 60000 : NaN);
+  return isNaN(d) ? '' : d.toISOString().slice(0, 10); // none, or an imported one that is no time (text, out of range)
+};
 const fromDateInput = (s) => (s ? new Date(s + 'T12:00:00').getTime() : undefined);
 
 // close the series window, but ask first when edits would be lost (set per window in openEditor)
@@ -47,7 +50,9 @@ export function openEditor(id) {
     coverFile: h('input', { type: 'file', accept: 'image/*', attrs: { hidden: true, 'aria-label': 'Cover image file' } }),
     moveUrl: h('input', { type: 'url', class: 'grow', placeholder: 'https://new-site/series/…', attrs: { 'aria-label': 'Address of the series on the new site' } }),
   };
-  fillTagPicker(f.tags, knownKeys('tag', true), new Set(Array.isArray(e.tags) ? e.tags : []), '(no tags)');
+  // its own spelling of a tag another series spells otherwise ("action", "Action"): shown ticked, and kept
+  const own = new Map((Array.isArray(e.tags) ? e.tags : []).map((t) => [tagKey(t), t]));
+  fillTagPicker(f.tags, knownKeys('tag', true).map((t) => own.get(tagKey(t)) ?? t), new Set(own.values()), '(no tags)');
   // values as shown; Save sends only what differs from this snapshot (see formPatch)
   const readForm = () => ({
     name: f.name.value.trim(), folder: Number(f.folder.value),
@@ -157,7 +162,7 @@ export function openEditor(id) {
     h('div', { class: 'ed-foot' },
       h('div', { class: 'row tight' },
         h('button', { type: 'button', class: 'danger quiet edit-only', text: 'Delete', on: { click: async () => {
-        if (!(await confirmBox(`Delete “${e.name}”?`, 'It is removed from this library and from your other synced devices.', 'Delete'))) return;
+        if (!(await confirmBox(`Delete “${e.name}”?`, 'It stays in Trash for 30 days (on all your synced computers): Settings → Trash brings it back.', 'Delete'))) return;
         try { await send('remove', { id }); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; return; }
         dlg.close();
         await load();

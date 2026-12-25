@@ -72,10 +72,13 @@ export function onHost(url, host) {
   try { const u = new URL(url); u.hostname = host; return u.href; } catch { return null; }
 }
 
-/** Does this page show that series? It answered, is no bot check, and names it. */
-export function showsSeries(text, entry) {
+/** Does this page show that series? It answered, is no bot check, and names it (not only in the address asked, `url`). */
+export function showsSeries(text, entry, url) {
   if (typeof text !== 'string' || isBlockedPage(text)) return false;
-  const t = plain(text);
+  let t = plain(text);
+  // a parked domain may echo the address asked ("/title/r0k1-berserk is not here"): that names no series
+  const path = (() => { try { return new URL(url).pathname.replace(/\/+$/, '').toLowerCase(); } catch { return ''; } })();
+  for (const p of new Set([path, (() => { try { return decodeURIComponent(path); } catch { return path; } })()])) if (p.length > 1) t = t.split(p).join(' ');
   const name = plain(String(entry.name || '')).replace(/\s+/g, ' ').trim().slice(0, 24);
   return name.length >= 3 && t.includes(name);
 }
@@ -120,14 +123,16 @@ export async function findDomains(siteId, { entries, pages = [], listed = [], fe
   for (const url of pages) {
     try { texts.push(await fetchText({ url })); } catch (err) { if (typeof err.text === 'string') texts.push(err.text); }
   }
-  const mine = entries.filter((e) => e.siteId === siteId && typeof e.name === 'string').slice(0, 3);
+  // the ones you read most recently: alive there, and named as the site names them (an old one may be gone from it)
+  const mine = entries.filter((e) => e.siteId === siteId && typeof e.name === 'string')
+    .sort((a, b) => (Number(b.progress?.ts) || 0) - (Number(a.progress?.ts) || 0)).slice(0, 3);
   const found = [];
   for (const host of candidates(siteId, { pages: texts, listed }).slice(0, 6)) {
     let checked = 0;
     for (const e of mine) {
       const url = onHost(seriesUrl(e, { link: true }), host);
       if (!url) continue;
-      try { if (showsSeries(await fetchText({ url }, siteId), e)) checked++; } catch { /* not there */ }
+      try { if (showsSeries(await fetchText({ url }, siteId), e, url)) checked++; } catch { /* not there */ }
     }
     found.push({ host, at: now(), checked, of: mine.length });
   }
@@ -151,5 +156,5 @@ export function iconLinks(html, base) {
     found.push({ href: url.href, size: size || (rel.includes('apple-touch-icon') ? 180 : 16) });
   }
   const fallback = new URL('/favicon.ico', base).href;
-  return [...new Set([...found.sort((a, b) => b.size - a.size).map((f) => f.href), fallback])];
+  return [...new Set([...found.sort((a, b) => b.size - a.size).slice(0, 4).map((f) => f.href), fallback])]; // (the 4 best: a page can't make Shiori ask hundreds)
 }

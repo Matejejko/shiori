@@ -45,6 +45,9 @@ export async function renderSites() {
   let list;
   try { list = await send('sites'); } catch (e) { clear(box).append(h('p', { class: 'err-text', text: e.message })); return; }
   if (!list.length) { clear(box).append(h('p', { class: 'muted', text: 'No series yet.' })); return; }
+  // drawn again on every library change: a domain you picked and haven't switched to yet stays picked, and focused
+  const picked = new Map([...box.querySelectorAll('select[data-key]')].map((x) => [x.dataset.key, x.value]));
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
   clear(box).append(...list.map((s) => {
     const st = status(s);
     const msg = h('p', { class: 'small', attrs: { role: 'status' } });
@@ -66,6 +69,7 @@ export async function renderSites() {
       const sel = h('select', { attrs: { 'aria-label': `Domain ${s.name} is used on` }, dataset: { key: `domain\n${s.siteId}` } }, s.hosts.map((x) => h('option', { value: x, text: x, selected: x === s.host })));
       const sw = h('button', { type: 'button', text: 'Switch', attrs: { hidden: true }, dataset: { key: `switch\n${s.siteId}` }, on: { click: run(() => send('switchSite', { siteId: s.siteId, host: sel.value })) } });
       sel.addEventListener('change', () => { sw.hidden = sel.value === s.host; });
+      if (s.hosts.includes(picked.get(sel.dataset.key))) { sel.value = picked.get(sel.dataset.key); sw.hidden = sel.value === s.host; }
       pick = h('div', { class: 'row tight' }, h('label', { class: 'small' }, 'Domain ', sel), sw);
     }
     return h('div', { class: `card site tone-${st.tone}` },
@@ -85,4 +89,5 @@ export async function renderSites() {
       h('div', { class: 'row tight site-foot' }, check, pick),
       msg);
   }));
+  if (focused) [...box.querySelectorAll('[data-key]')].find((x) => x.dataset.key === focused && !x.hidden)?.focus();
 }

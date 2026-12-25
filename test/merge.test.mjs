@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prng } from './helpers.mjs';
 import { mergeEntry, mergeLibraries, libraryFingerprint, metaOf, canonical } from '../src/lib/merge.js';
-import { emptyLibrary, editEntry, setProgress, deleteEntry, addEntry } from '../src/lib/library.js';
+import { emptyLibrary, editEntry, setProgress, deleteEntry, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
 import { withField } from '../src/lib/mangapin.js';
 import { applyChapters } from '../src/lib/releases.js';
 
@@ -172,11 +172,12 @@ test('deletes are final everywhere; only an explicit restore beats them', () => 
   assert.equal(mergeLibraries(f, e).entries.has(ID), false);
 });
 
-test('library merge: commutative, idempotent and multi-device convergent', () => {
+test('library merge: commutative, idempotent and multi-device convergent (the trash too)', () => {
+  let trashed = 0, restored = 0, purged = 0;
   for (let round = 0; round < 200; round++) {
     const devices = [emptyLibrary(), emptyLibrary(), emptyLibrary()];
     let server = emptyLibrary();
-    let now = 10_000;
+    let now = Date.now() - 1e6; // recent: the trash keeps 30 days
     const ids = ['Aaaaaaaaa1', 'Bbbbbbbbb2', 'Ccccccccc3', 'Ddddddddd4'];
     for (const id of ids) {
       const e = { ...baseEntry(now), id, slug: `s${id}` };
@@ -192,8 +193,12 @@ test('library merge: commutative, idempotent and multi-device convergent', () =>
         devices[devices.indexOf(d)] = structuredClone(merged);
         continue;
       }
-      if (!d.entries.has(id)) { if (!d.tombs.has(id) && R.bool(0.2)) addEntry(d, { ...baseEntry(now), id, slug: `s${id}` }); continue; }
-      if (R.bool(0.1)) { deleteEntry(d, id, now); continue; }
+      if (!d.entries.has(id)) {
+        if (d.trash[id]?.e && R.bool(0.5)) { if (R.bool(0.5)) purgeTrash(d, R.bool(0.5) ? [id] : undefined, now); else try { restoreEntry(d, id, now); } catch { /* in the library again */ } }
+        else if (!d.tombs.has(id) && R.bool(0.2)) addEntry(d, { ...baseEntry(now), id, slug: `s${id}` });
+        continue;
+      }
+      if (R.bool(0.1)) { (R.bool(0.5) ? trashEntry : deleteEntry)(d, id, now); continue; }
       const v = mutate(d.entries.get(id), d.meta.get(id), now);
       d.entries.set(id, v.entry); d.meta.set(id, v.meta);
     }
@@ -208,7 +213,11 @@ test('library merge: commutative, idempotent and multi-device convergent', () =>
       assert.deepEqual(d.order, server.order);
     }
     for (const [id] of server.entries) assert.ok(!(server.tombs.get(id) > (server.meta.get(id)?.rs ?? -Infinity)));
+    for (const [id, t] of Object.entries(server.trash)) assert.ok(!(t.e && server.entries.has(id)), 'never in the library and the trash at once');
+    const items = Object.values(server.trash);
+    trashed += items.some((t) => t.e); purged += items.some((t) => t.gone); restored += server.entries.size > ids.filter((id) => server.entries.has(id)).length;
   }
+  assert.ok(trashed > 20 && purged > 20 && restored > 20, `the trash was used: ${trashed} ${purged} ${restored}`);
 });
 
 test('same series under different ids (pinned on two devices, or imported) converges to one entry', () => {

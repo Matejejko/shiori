@@ -27,6 +27,7 @@
       <button type="button" data-tab="io">Import / Export</button>
       <button type="button" data-tab="prefs">Settings</button>
       <button type="button" data-tab="sites">Sites</button>
+      <button type="button" data-tab="trash">Trash</button>
     </div>
   </header>
 
@@ -37,6 +38,7 @@
       <button type="button" data-tab="io" class="tab">Import / Export</button>
       <button type="button" data-tab="prefs" class="tab">Settings</button>
       <button type="button" data-tab="sites" class="tab">Sites</button>
+      <button type="button" data-tab="trash" class="tab">Trash</button>
     </nav>
     <section id="tab-library" class="pane">
       <div class="toolbar">
@@ -48,15 +50,21 @@
           <label class="check"><input id="fUnread" type="checkbox"> Unread only</label>
         </div>
         <div class="viewctl">
+        <div class="viewswitch" role="group" aria-label="View">
+          <button id="viewGrid" type="button" class="ghost" aria-pressed="true">Grid</button>
+          <button id="viewList" type="button" class="ghost" aria-pressed="false">List</button>
+        </div>
         <select id="sort" aria-label="Sort">
           <option value="updated">Recently updated</option>
           <option value="name">Name</option>
           <option value="unread">Most unread</option>
           <option value="created">Recently added</option>
           <option value="release">Latest release</option>
+          <option value="read">Last read</option>
         </select>
         <span id="count" class="muted small"></span>
         <button id="checkAll" type="button" class="ghost" title="Check releases for the release folder now">Check releases</button>
+        <button id="addOpen" type="button" class="ghost">Add series</button>
         </div>
       </div>
       <div id="grid" class="grid"></div>
@@ -65,6 +73,14 @@
     <section id="tab-sites" class="pane" hidden>
       <p class="muted small">The sites you have series on, as this device sees them. When a built-in site stops working, Shiori looks for its new domain (its own domain list, its "we moved" page, Shiori's sites.json) and opens a few of your series there; if they show, you get a notice to switch. The domain you pick is synced.</p>
       <div id="sites" class="sites"></div>
+    </section>
+
+    <section id="tab-trash" class="pane" hidden>
+      <div class="row spread">
+        <p class="muted small">Series you delete wait here for 30 days, on all your synced computers. Restore brings one back with its chapter, folder, tags, score and cover.</p>
+        <button id="emptyTrash" type="button" class="danger quiet" hidden>Empty trash</button>
+      </div>
+      <div id="trash" class="trash"></div>
     </section>
 
     <section id="tab-stats" class="pane" hidden>
@@ -77,9 +93,11 @@
         <div class="row tight">
           <label class="check"><input type="radio" name="source" value="shiori" checked> Shiori backup <span class="muted small">(<code>Shiori-*.json</code>, or a server snapshot)</span></label>
           <label class="check"><input type="radio" name="source" value="mangapin"> MangaPin export <span class="muted small">(<code>MangaPin*.json</code>)</span></label>
+          <label class="check"><input type="radio" name="source" value="csv"> CSV <span class="muted small">(a spreadsheet, or another tracker's list)</span></label>
         </div>
+        <p id="csvNote" class="muted small" hidden>A CSV needs a column with each series' address on the site you read it on (Address, URL or Link; a tracker's page, such as MyAnimeList's, is left out); Name, Chapter, Folder (or Status), Tags, Score, Started and Finished are read too. It only adds: a series you already have moves on only to a further chapter, and nothing else of it changes.</p>
         <p class="muted small">You get a dry-run summary first; nothing changes until you confirm.</p>
-        <input id="file" type="file" accept=".json,application/json">
+        <input id="file" type="file" accept=".json,application/json,.csv,text/csv">
         <div class="row tight">
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
@@ -90,6 +108,8 @@
         <h2>Export</h2>
         <p class="muted small">Writes <code>Shiori-DDMMYYYY.json</code>: a Shiori backup of your whole library with covers. Import it here on any device. Going back to MangaPin? Open <code>tools/shiori-to-mangapin.html</code> from the Shiori repository and drop the backup on it.</p>
         <div><button id="export" type="button">Export backup</button> <span id="exportMsg" class="muted small" aria-live="polite"></span></div>
+        <p class="muted small">For a spreadsheet: <code>Shiori-DDMMYYYY.csv</code> lists every series with its address, folder, chapters, tags, score and dates (no covers).</p>
+        <div><button id="exportCsv" type="button" class="ghost">Export CSV</button> <span id="exportCsvMsg" class="muted small" aria-live="polite"></span></div>
       </div>
     </section>
 
@@ -188,6 +208,23 @@
       <div class="c-actions">
         <button value="cancel" class="ghost" autofocus>Cancel</button>
         <button value="ok" class="danger c-ok">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="addSeries" aria-labelledby="addTitle">
+    <form id="addForm" class="add-box">
+      <h2 id="addTitle">Add a series</h2>
+      <label>Address of its page, or of one of its chapters, on any manga site
+        <input name="url" type="url" required autocomplete="off" spellcheck="false"></label>
+      <div class="two">
+        <label>Folder <select name="folder"></select></label>
+        <label>Start at chapter (empty: the one in the address; 0: not started) <input name="chap" type="number" min="0" max="999999" step="any"></label>
+      </div>
+      <label>Name (empty: read from the page) <input name="name" type="text" maxlength="300"></label>
+      <p id="addErr" class="err-text small" role="alert" hidden></p>
+      <div class="c-actions">
+        <button type="button" class="ghost" value="cancel">Cancel</button>
+        <button type="submit">Add</button>
       </div>
     </form>
   </dialog>

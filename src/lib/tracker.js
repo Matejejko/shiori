@@ -1,6 +1,6 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter } from './adapters.js';
+import { matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
@@ -137,16 +137,25 @@ export function trackVisit(lib, url, now = Date.now(), { bumpLatest = true } = {
 }
 
 /**
- * A chapter page of a pinned series more than one chapter past everything known about it (your
- * progress, the newest chapter): automatic tracking holds it instead of saving, because a page's
- * own script can change the address to any chapter. null if the read is plausible (or not a read).
+ * A chapter page of a pinned series more than one chapter past your progress (a series you haven't
+ * started: past its first chapters): a skip, a peek, or a page's own script setting the address.
+ * Automatic tracking holds it until you say (the box's Save ch N / No). null if it is the next
+ * chapter, or not a read. `gap`: the page of chapter `from` linked chapter `chap` as its next (the
+ * site has no number in between), remembered per series by the background.
+ * @returns {{id:string, chap:number, known:number|null} | null} known: your progress, null if not started
  */
-export function farRead(lib, url) {
+/** Read in order: any part of the next chapter (6.2 -> 7.1), or ch 0, 1 of a series you haven't started. Further is a skip. */
+export const inOrder = (chap, read) => chap < Math.floor(read ?? 0) + 2;
+
+export function farRead(lib, url, gap = null) {
   const { entry, match } = locate(lib, url);
   if (!entry || !match || match.kind !== 'chapter' || !isNum(match.chap)) return null;
-  const known = [entry.progress?.chap, entry.latest?.chap].filter(isNum);
-  if (!known.length || match.chap < Math.floor(Math.max(...known)) + 2) return null; // any part of the next chapter (6.2 -> 7.1)
-  return { id: entry.id, chap: match.chap, known: Math.max(...known) };
+  const read = isNum(entry.progress?.chap) ? entry.progress.chap : null;
+  if (inOrder(match.chap, read)) return null;
+  if (gap && gap.from === read && gap.chap === match.chap) return null;
+  // the next chapter the site lists after your progress (63 -> 65), as the last release check found it
+  if (entry.next && isNum(entry.next.chap) && entry.next.chap > (read ?? -1) && freshNext(entry) && match.chap === entry.next.chap) return null;
+  return { id: entry.id, chap: match.chap, known: read };
 }
 
 /**
@@ -169,9 +178,15 @@ export function nextUp(lib, folder, exceptId) {
 
 // ---- reading before pinning -------------------------------------------------------------
 
+// a site's list of its series (/manga/, /series, /en/, /en/manga/…) is none of them: as a series it would take over every one under it
+const LANG = '(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?';
+const LIST_PATH = new RegExp(`^/(?:${LANG}|(?:${LANG}/)?(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?))$`, 'i');
 const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/\d{1,4})?\/?$/i;
 export const SEEN_MAX = 100;
 export const SEEN_TTL = 30 * 86400e3; // forget reads you never pinned after 30 days
+
+/** A tracker's site (lists of series, not chapters to read): its series pages are no series to pin, check or import. */
+export const trackerHost = (host) => /^(?:www\.)?(?:myanimelist\.net|mangaupdates\.com|anilist\.co|kitsu\.(?:app|io)|anime-planet\.com|kenmei\.co|mangabaka\.(?:dev|org))$/i.test(String(host));
 
 /** Series identity (+ chapter if it is a chapter page) for any URL, pinned or not. */
 export function seriesOf(url) {
@@ -184,8 +199,27 @@ export function seriesOf(url) {
   // generic site: like MangaPin's local sites, the slug is the series path on that host
   const tail = GENERIC_CHAPTER_TAIL.exec(u.pathname);
   const slug = (tail ? u.pathname.slice(0, tail.index) : u.pathname).replace(/\/+$/, '') || '/';
+  if (LIST_PATH.test(slug)) return null;
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
   return { siteId: u.hostname, slug, chap: genericChapter(tail ? tail[0] : u.pathname), generic: true };
+}
+
+/**
+ * The series of a series page `s` on a site Shiori doesn't know, by where the page links its chapters: under
+ * its own path (/manga/x/chapter-3), it is `s`; only elsewhere under the same name (/x-chapter-3/, as the
+ * MangaThemesia theme does; /read/x/ch3-…), it is that path, as pinning one of those chapters makes it:
+ * else reading them would never count, and Pin would add the series a second time.
+ */
+export function chapterSeries(s, html, url) {
+  const tail = s.slug.slice(s.slug.lastIndexOf('/'));
+  let other = null;
+  for (const u of urlsIn(html, url)) {
+    const o = seriesOf(u.href);
+    if (!o || o.siteId !== s.siteId || typeof o.chap !== 'number') continue;
+    if (o.slug === s.slug) return s.slug;
+    if (!other && o.slug.slice(o.slug.lastIndexOf('/')) === tail) other = o.slug;
+  }
+  return other ?? s.slug;
 }
 
 /**

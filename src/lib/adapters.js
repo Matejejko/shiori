@@ -331,6 +331,10 @@ export function extractChapters(entry, text, req, ctx = {}) {
   return { chapters: r.chapters || [], complete: r.complete ?? a.list.complete !== false, ctx: r.ctx };
 }
 
+/** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
+export const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
+  : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
+
 // ---- covers for series that have none ----------------------------------------------------
 
 /** The page or API that shows this series' cover (site-specific, else the series page). */
@@ -355,6 +359,37 @@ function itemImage(html) {
     if (c) return c[1].replace(/&amp;/g, '&');
   }
   return null;
+}
+
+// in a name, from a page, a file or typed: control characters show as boxes, and U+202E turns the text after it around
+export const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g; // (\t…\r: spaces)
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
+const decodeHtml = (t) => t.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (m, k) => {
+  if (k[0] !== '#') return ENTITIES[k.toLowerCase()] ?? m;
+  const n = k[1] === 'x' || k[1] === 'X' ? parseInt(k.slice(2), 16) : Number(k.slice(1));
+  return n >= 32 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ';
+});
+/** The text of the first <tag>…</tag>, its inner tags dropped; looked for within 2,000 characters (a title is short). */
+function firstText(html, tag) {
+  const open = new RegExp(`<${tag}\\b[^<>]*>`, 'i').exec(html);
+  if (!open) return '';
+  const rest = html.slice(open.index + open[0].length, open.index + open[0].length + 2000);
+  const end = new RegExp(`</${tag}\\s*>`, 'i').exec(rest);
+  return end ? decodeHtml(rest.slice(0, end.index).replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+}
+// what a browser doesn't show: an <h1> in a comment, a script's string or a template is not the page's
+const HIDDEN = /<!--[\s\S]*?(?:-->|$)|<(script|style|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+/** A page's candidates for the series name, read from its HTML as text (no DOM in the background): its first <h1>, link-preview title and <title>. */
+export function htmlTitles(html) {
+  const s = String(html).replace(HIDDEN, ' ');
+  let ogTitle = '';
+  for (const [tag] of s.matchAll(/<meta\b[^<>]*>/gi)) {
+    if (!/(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["']/i.test(tag)) continue;
+    const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    if (c) { ogTitle = decodeHtml((c[1] ?? c[2]).slice(0, 2000)).replace(/\s+/g, ' ').trim(); break; } // (a title is short, as in firstText)
+  }
+  return { h1: firstText(s, 'h1'), ogTitle, title: firstText(s, 'title') };
 }
 
 /** The link-preview image a page declares (og:image / twitter:image), in either attribute order. */

@@ -3,16 +3,17 @@
 import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
-import { renderFilters, renderGrid } from './grid.js';
-import { renderLabels, renderPrefs, renderSettings, renderStatus } from './settings-view.js';
+import { fillCovers, renderFilters, renderGrid } from './grid.js';
+import { renderLabels, renderPrefs, renderReleaseFolder, renderSettings, renderStatus } from './settings-view.js';
 import { $, announce, knownKeys, labelFor, state } from './shared.js';
 import { renderStats } from './stats-view.js';
 import { renderSites } from './sites-view.js';
+import { renderTrash } from './trash-view.js';
 
 // ---------------------------------------------------------------------------------------
 // tabs
 
-const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites'];
+const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites', 'trash'];
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
 export function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
@@ -32,6 +33,7 @@ export function showTab(name, folder) {
   if (name === 'prefs') { renderPrefs(); renderLabels(); }
   if (name === 'stats') renderStats();
   if (name === 'sites') renderSites();
+  if (name === 'trash') renderTrash();
 }
 $('folderTabs').addEventListener('click', (ev) => { const b = ev.target.closest('.tab'); if (b) showTab('library', b.dataset.folder); });
 for (const b of $('settingsNav').querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -52,20 +54,31 @@ function renderFolderTabs() {
 // data
 
 export async function load() {
-  const seq = state.prefsSeq;
+  const seq = state.prefsSeq, first = !state.lib;
   const [st, lib] = await Promise.all([send('state'), send('library')]);
   if (seq !== state.prefsSeq) st.cfg = state.st.cfg; // a setting picked meanwhile: what this load read is older
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);
-  const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];
-  if (keys.length) Object.assign(state.covers, await getCovers(keys));
   renderSyncPill();
   renderFilters();
   renderFolderTabs(); // draws the grid too (showTab), when the library is in front
   renderNotices();
   if (!$('tab-stats').hidden) renderStats();
   if (!$('tab-settings').hidden) renderStatus(st);
+  // opened before the first load: drawn without your settings and folders
+  if (first && !$('tab-prefs').hidden) { renderPrefs(); renderLabels(); }
+  if (first && !$('tab-settings').hidden) renderReleaseFolder();
   if (!$('tab-sites').hidden) renderSites();
+  if (!$('tab-trash').hidden) renderTrash();
+  // the covers after the page is drawn, 200 at a time: at 5,000 series, waiting for them all kept it blank for seconds
+  const keys = [...new Set(lib.entries.map((e) => e.img).filter((k) => k && !(k in state.covers)))];
+  for (const k of keys) state.covers[k] = null; // asked: a load meanwhile doesn't ask again
+  for (let i = 0; i < keys.length; i += 200) {
+    const part = keys.slice(i, i + 200);
+    Object.assign(state.covers, await getCovers(part));
+    for (const k of part) if (state.covers[k] === null) delete state.covers[k]; // not here (yet): asked again next time
+    fillCovers();
+  }
 }
 
 let pillWas = null;
