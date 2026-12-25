@@ -2601,7 +2601,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#edit .edit-toggle');
     await app.click('#edit button.danger');
     await app.waitForSelector('dialog#confirm[open]');
-    assert.match(await app.textContent('#confirm .c-body'), /^It stays in Trash for 30 days/);
+    assert.match(await app.textContent('#confirm .c-body'), /^It waits 30 days in the trash \(☰ → Trash\)/);
     await app.click('#confirm .c-ok');
     await app.waitForFunction((id) => !document.querySelector(`#grid .tile[data-id="${id}"]`), x.id);
     await sw.evaluate(() => self.shiori.handlers.purgeTrash({ id: '' })); // Delete now on a series whose id is "" (an import can bring one): that one only

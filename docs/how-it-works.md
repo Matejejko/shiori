@@ -64,17 +64,17 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
-- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series deleted in the
-  series window, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
+- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series you
+  deleted, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
   `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
   delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
   an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
   can't merge it back; it is refused when the series is in the library again. A chapter you read since the delete
   (noted as read before pinning) is taken if it is the next one; one further on may have been a look, so it waits
-  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only the
-  series window's Delete and a notice's **Delete it again** feed it, not sync, imports or Move. **Empty trash**
-  deletes the series the page listed: one a sync brings in while you confirm stays.
+  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only a
+  delete of yours feeds it (the series window, **Select** → Delete, Duplicates → **Keep this one**, a notice's
+  **Delete it again**), not sync, imports or Move. **Empty trash** deletes the series the page listed: one a sync brings in while you confirm stays.
   Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
   updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage

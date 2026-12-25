@@ -169,7 +169,7 @@ export function openEditor(id) {
     h('div', { class: 'ed-foot' },
       h('div', { class: 'row tight' },
         h('button', { type: 'button', class: 'danger quiet edit-only', text: 'Delete', on: { click: async () => {
-        if (!(await confirmBox(`Delete “${e.name}”?`, 'It stays in Trash for 30 days (on all your synced computers): Settings → Trash brings it back.', 'Delete'))) return;
+        if (!(await confirmBox(`Delete “${e.name}”?`, 'It waits 30 days in the trash (☰ → Trash), on all your synced computers.', 'Delete'))) return;
         try { await send('remove', { id }); } catch (err) { msg.textContent = err.message; msg.className = 'small err-text'; return; }
         dlg.close();
         await load();
