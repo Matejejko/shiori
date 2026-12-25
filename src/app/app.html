@@ -237,6 +237,17 @@
       </div>
     </form>
   </dialog>
+  <dialog id="moveAll" aria-labelledby="moveAllTitle">
+    <form id="moveAllForm" class="add-box">
+      <h2 id="moveAllTitle"></h2>
+      <p class="muted small" id="moveAllHelp">Find any one of these series on the new site, and paste the address of its page there. Shiori builds the others' addresses the same way and opens each page to check its title, one every 1.5 seconds or so. You see the list before anything moves. It can't work on sites whose addresses hold an id: Comix, Kagane, MangaDex, MangaFire, Weeb Central.</p>
+      <label>Address of one of them on the new site <input name="url" type="url" required placeholder="https://new-site.com/manga/its-title/"></label>
+      <p id="moveAllNow" class="small muted" hidden></p>
+      <p id="moveAllMsg" class="small" role="status"></p>
+      <div id="moveAllList" class="move-list"></div>
+      <div class="c-actions"><button type="button" class="ghost">Cancel</button><button type="submit">Find the others</button></div>
+    </form>
+  </dialog>
   <dialog id="addSeries" aria-labelledby="addTitle">
     <form id="addForm" class="add-box">
       <h2 id="addTitle">Add a series</h2>

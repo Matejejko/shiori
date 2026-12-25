@@ -278,13 +278,27 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 .dup-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 
 /* confirmation (delete / replace) */
-dialog#addSeries { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
-@media (prefers-reduced-motion: no-preference) { dialog#addSeries[open] { animation: rise .14s ease-out; } }
+dialog:is(#addSeries, #moveAll) { width: min(520px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
+@media (prefers-reduced-motion: no-preference) { dialog:is(#addSeries, #moveAll)[open] { animation: rise .14s ease-out; } }
 .add-box { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s5) 0; }
 .add-box label { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink-2); }
 .add-box input, .add-box select { color: var(--ink); font-size: 14px; }
 .add-box .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: end; }
 .add-box #addErr { margin: 0; }
+/* Move all: the ones found, ticked, then the ones that stay; the list scrolls, the buttons stay in view */
+dialog#moveAll { width: min(680px, 92vw); max-height: 92vh; }
+dialog#moveAll[open] { display: flex; }
+#moveAllForm { flex: 1; min-width: 0; min-height: 0; }
+#moveAllForm > p { margin: 0; line-height: 1.5; }
+#moveAllMsg:empty { display: none; }
+.move-list { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.move-list ul { list-style: none; margin: 0; padding: 0; }
+.move-list li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.move-list h3 { margin: 0; font-size: 14px; }
+.move-list label { flex-direction: row; align-items: flex-start; gap: var(--s2); font-size: 14px; color: var(--ink); cursor: pointer; } /* the tick beside its series */
+.move-list label input { flex: none; margin-top: 2px; }
+.move-list .grow { display: block; min-width: 0; }
+.move-list .small { display: block; }
 dialog#confirm {
   width: min(420px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-float);
   background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); overflow: hidden;

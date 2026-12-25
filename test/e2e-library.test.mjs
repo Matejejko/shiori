@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPlaywright, launchShiori } from './helpers.mjs';
@@ -22,6 +23,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent('serviceworker');
   const base = `chrome-extension://${new URL(sw.url()).host}`;
+  ctx.setDefaultTimeout(12_000); // everything here is on this machine
   const app = await ctx.newPage();
   app.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   app.on('pageerror', (e) => consoleErrors.push(e.message));
@@ -253,6 +255,112 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#duplicates [data-key="keep DupSecond2"]');
     await app.click('#confirm .c-ok');
     await app.waitForFunction(() => /No two series have the same title/.test(document.querySelector('#duplicates').textContent));
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('Sites → Move all: the others are found from one address, checked by title, listed, and only the ticked ones move', async () => {
+    const asked = [];
+    const page = (title) => `<!doctype html><title>${title} | New Scans</title><h1>${title}</h1>`;
+    const pages = { berserk: 'Berserk', 'hells-paradise': 'Hell&#039;s Paradise', 'other-story': 'Another <i>Story</i>', 'stay-here': 'Stay Here', 'sent-on-remake': 'Sent On', numbered: 'Numbered' };
+    const site = createServer((req, res) => {
+      asked.push(req.url);
+      const slug = /^\/manga\/(.+?)-manhwa\/$/.exec(req.url)?.[1];
+      if (slug === 'sent-on') { res.writeHead(301, { Location: '/manga/sent-on-remake-manhwa/' }); return res.end(); } // renamed there
+      res.writeHead(pages[slug] || req.url === '/manga/berserk-77' ? 200 : 404, { 'Content-Type': 'text/html' });
+      res.end(page(pages[slug] || (req.url === '/manga/berserk-77' ? 'Berserk' : 'Page not found')));
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    t.after(() => site.close());
+    const host = 'e2e-redirect.example', at = `http://${host}:${site.address().port}`, ts = Date.now() - 5000;
+    await library([
+      { id: 'MvHells001', name: 'Hell’s Paradise', slug: '/manga/hell-s-paradise' }, // written otherwise there: found by its name
+      { id: 'MvBerserk1', name: 'Berserk', slug: '/manga/berserk', folder: 2, score: 9, tags: ['Drama'], progress: { chap: 10, slug: '/manga/berserk/ch-10', ts }, latest: { chap: 12, ts } },
+      { id: 'MvOther001', name: 'Other Story' },
+      { id: 'MvGone0001', name: 'Gone' },
+      { id: 'MvHave0001', name: 'Have It' }, { id: 'HaveThere1', name: 'have it!', siteId: host, slug: '/manga/have-it-manhwa' },
+      { id: 'MvSentOn01', name: 'Sent On', slug: '/manga/sent-on' },
+      { id: 'MvStay0001', name: 'Stay Here', slug: '/manga/stay-here' },
+      { id: 'NotOfIt001', name: 'Elsewhere', siteId: 'another.example' },
+    ]);
+    const pc = await twoComputers();
+    await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
+    await app.click('#sites [aria-label="Move all series from old.example"]');
+    assert.equal(await app.textContent('#moveAllTitle'), 'Move all 7 series from old.example');
+    const find = async (url) => { await app.fill('#moveAllForm [name=url]', url); await app.click('#moveAllForm [type=submit]'); };
+    const said = (re) => app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#moveAllMsg').textContent), re.source);
+    // an example it can't use says why, and nothing is asked for the others
+    await find('https://old.example/manga/berserk/'); await said(/on old\.example itself/);
+    await find('http://192.168.1.5/manga/berserk/'); await said(/home network/);
+    await find('https://mangadex.org/title/801513ba-a712-498c-8f57-cae55b38cc92/berserk'); await said(/On MangaDex, every series has its own id/);
+    await find(`${at}/manga/numbered-manhwa/`); await said(/“Numbered”: you have no series of that title on old\.example/);
+    await find(`${at}/manga/berserk-77`); await said(/a number or an id next to the title/);
+    await find(`${at}/manga/nothing-manhwa/`); await said(/page doesn't exist/);
+    asked.length = 0;
+    await find(`${at}/manga/berserk-manhwa/?from=search#top`);
+    await said(/Untick the ones that should stay/);
+    const rows = (n) => app.$$eval(`#moveAllList > div:nth-child(${n}) li`, (l) => l.map((x) => (x.querySelector('.grow') ?? x).textContent));
+    assert.deepEqual(await rows(1), [`Berserk${at}/manga/berserk-manhwa`, `Hell’s Paradise${at}/manga/hells-paradise-manhwa`, `Sent On${at}/manga/sent-on-remake-manhwa`, `Stay Here${at}/manga/stay-here-manhwa`]);
+    assert.deepEqual((await rows(2)).sort(), [`Goneno page for it there`, `Have Ityou already have it on ${host}`, 'Other Storythe page there is “Another Story”']);
+    assert.equal(asked.some((u) => u.includes('have-it')), false, 'one you have there is not asked for');
+    assert.equal((await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order.length)), 9, 'nothing moved yet');
+    // only the ticked ones, with what is yours; what the other computer has read of them before comes along
+    await app.uncheck('#moveAllList input[value=MvStay0001]');
+    assert.equal(await app.textContent('#moveAllForm [type=submit]'), 'Move 3 series');
+    await app.click('#moveAllForm [type=submit]');
+    await said(/^3 series moved\.$/);
+    assert.equal(await app.evaluate(() => document.activeElement?.textContent), 'Close');
+    await app.click('#moveAllForm .ghost');
+    const all = () => sw.evaluate(async () => [...(await self.shiori.store.loadLibrary()).entries.values()]);
+    const by = (list, name) => list.find((e) => e.name === name);
+    let list = await all();
+    const b = by(list, 'Berserk');
+    assert.deepEqual([b.siteId, b.slug, b.url, b.folder, b.score, b.tags, b.progress.chap, b.progress.slug, b.latest], [host, '/manga/berserk-manhwa', `${at}/manga/berserk-manhwa`, 2, 9, ['Drama'], 10, undefined, undefined]);
+    assert.deepEqual(['Hell’s Paradise', 'Sent On', 'Stay Here', 'Gone', 'Have It'].map((n) => by(list, n).siteId), [host, host, 'old.example', 'old.example', 'old.example']);
+    assert.equal(by(list, 'Sent On').slug, '/manga/sent-on-remake-manhwa', 'its current address there');
+    await pc.both();
+    const over = [...(await pc.there.loadLibrary()).entries.values()];
+    assert.deepEqual(over.map((e) => [e.name, e.siteId]).sort(), (await all()).map((e) => [e.name, e.siteId]).sort());
+    assert.equal(over.length, 9);
+    // the card is redrawn with what stayed
+    await app.waitForFunction(() => [...document.querySelectorAll('#sites .site')].some((c) => /old\.example/.test(c.textContent) && /4 series/.test(c.textContent)));
+  });
+
+  await t.test('Sites → Move all: a site that has none of them is not asked for all; Stop and closing the window end the search', async () => {
+    let asked = 0;
+    const site = createServer((req, res) => { asked++; const own = req.url === '/s/number-0'; res.writeHead(own ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(own ? '<h1>Number Zero</h1>' : ''); });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    t.after(() => site.close());
+    const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+    await library(words.map((w, i) => ({ id: `MvNone${String(i).padStart(4, '0')}`, name: `Number ${w}`, slug: `/manga/number-${w}` })));
+    // the title is not in "number-0": said so, one request
+    await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
+    await app.click('#sites [aria-label="Move all series from old.example"]');
+    const start = async () => { await app.fill('#moveAllForm [name=url]', `http://e2e-drop.example:${site.address().port}/s/number-0`); await app.click('#moveAllForm [type=submit]'); };
+    const said = (re) => app.waitForFunction((s) => new RegExp(s).test(document.querySelector('#moveAllMsg').textContent), re.source, { timeout: 30_000 }); // (1.5 s per request)
+    await start();
+    await said(/doesn't have the title in it/);
+    assert.equal(asked, 1);
+    site.removeAllListeners('request');
+    site.on('request', (req, res) => { asked++; const own = req.url === '/s/number-zero'; res.writeHead(own ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(own ? '<h1>Number Zero</h1>' : ''); });
+    const go = async () => { asked = 0; await app.fill('#moveAllForm [name=url]', `http://e2e-drop.example:${site.address().port}/s/number-zero`); await app.click('#moveAllForm [type=submit]'); };
+    await go();
+    await said(/has none of the first 8 others under such an address/);
+    assert.equal(asked, 10, 'the example (looked at, then as one of them) and 8 others');
+    assert.equal(await app.textContent('#moveAllForm [type=submit]'), 'Move 1 series', 'the one that is there can still move');
+    // Stop: shows what it has; asks nothing more
+    await go();
+    await app.waitForFunction(() => /^Looking on .*: 2 of 11/.test(document.querySelector('#moveAllNow').textContent));
+    await app.click('#moveAllForm .ghost');
+    await said(/^Stopped\. 1 looked for\./);
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.ok(asked <= 3, `asked ${asked} times`);
+    // closing the window too
+    await go();
+    await app.waitForFunction(() => /^Looking on .*: 2 of 11/.test(document.querySelector('#moveAllNow').textContent));
+    await app.keyboard.press('Escape');
+    assert.equal(await app.isVisible('#moveAll'), false);
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.ok(asked <= 3, `asked ${asked} times`);
     await app.click('#folderTabs button[data-folder=""]');
   });
 
