@@ -156,7 +156,7 @@ export function openEditor(id) {
         h('div', { class: 'full' }, h('div', { class: 'lbl', text: 'Cover' }),
           h('div', { class: 'row tight' },
             h('button', { type: 'button', class: 'ghost', text: 'Find cover', attrs: { title: 'Look the cover up on the site' }, on: { click: () => coverAction(() => send('findCover', { id })) } }),
-            h('button', { type: 'button', class: 'ghost', text: 'Upload image…', on: { click: () => f.coverFile.click() } }),
+            h('button', { type: 'button', class: 'ghost', text: 'Upload image…', on: { click: () => { f.coverFile.value = ''; f.coverFile.click(); } } }),
             f.coverFile))),
       ),
     h('div', { class: 'ed-foot' },

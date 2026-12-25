@@ -10,8 +10,8 @@ let fileText = null, runs = 0;
 const PART = 8 * 1024 * 1024; // characters per message: one message holds at most 64 MiB
 // the file goes to the background in parts first (a big MangaPin export is more than one message holds)
 async function importFile(opts) {
-  const id = crypto.randomUUID(), n = Math.max(1, Math.ceil(fileText.length / PART));
-  for (let i = 0; i < n; i++) await send('importPart', { id, i, part: fileText.slice(i * PART, (i + 1) * PART) });
+  const text = fileText, id = crypto.randomUUID(), n = Math.max(1, Math.ceil(text.length / PART)); // (its own copy: another file may be picked meanwhile)
+  for (let i = 0; i < n; i++) await send('importPart', { id, i, part: text.slice(i * PART, (i + 1) * PART) });
   return send('importFile', { ...opts, upload: id, parts: n });
 }
 async function dryRun() {
@@ -75,10 +75,16 @@ async function dryRun() {
     ),
   ));
 }
+// the browser says nothing when the same file is picked again (a CSV fixed after its dry run): forget it first
+$('file').addEventListener('click', () => { $('file').value = ''; fileText = null; dryRun(); });
 $('file').addEventListener('change', async () => {
   const file = $('file').files[0];
-  fileText = file ? await file.text() : null;
+  let text = null, err = null;
+  try { text = file ? await file.text() : null; } catch (e) { err = e; } // moved, deleted or changed since it was picked
+  if (file !== $('file').files[0]) return; // another one was picked while this one was read
+  fileText = text;
   dryRun();
+  if (err) $('summary').append(h('p', { class: 'err-text', text: `Cannot read the file: ${err.message}` }));
 });
 // a CSV only merges: Replace is off while it is chosen
 function sourceChanged() {

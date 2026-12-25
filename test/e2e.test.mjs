@@ -2,7 +2,7 @@
 // Skips when Playwright is not installed. The sync part needs an OpenCloud (see sync.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -814,6 +814,8 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.equal(await app.evaluate(() => document.querySelector('#edit').classList.contains('editing')), true);
     assert.equal(await app.inputValue('#edit .ed-body input[type=number][step=any]:not([min])'), '7');
     assert.equal(await app.textContent('#edit .ed-title'), id);
+    await Promise.all([app.waitForEvent('filechooser'), app.click('#edit button:has-text("Upload image")')]);
+    assert.equal(await app.$eval('#edit input[type=file]', (el) => el.files.length), 0, 'the same file can be picked again');
     await app.keyboard.press('Escape'); // unsaved edits: the first Escape warns
     await app.keyboard.press('Escape');
     await app.waitForFunction(() => !document.querySelector('dialog#edit').open);
@@ -2345,6 +2347,36 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     assert.ok(text.includes('CSV Moon,https://e2e-csv.example/manga/csv-moon,e2e-csv.example,Planned,4,'), 'the new series is in it');
     await sw.evaluate(async (id) => { await self.shiori.handlers.remove({ id }); }, moon.id);
     await app.click('#folderTabs button[data-folder=""]');
+  });
+
+  await t.test('Import: the same file picked again is read again (a CSV fixed after its dry run); one that can\'t be read says so', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shiori-csv-')), file = join(dir, 'list.csv');
+    const row = (n) => `Series ${n},https://e2e-csv.example/manga/again-${n}/\n`;
+    const cdp = await ctx.newCDPSession(app);
+    // through the browser, as you pick one: Playwright's own setInputFiles sends "change" for the same file too
+    const pick = async (path) => {
+      await Promise.all([app.waitForEvent('filechooser'), app.click('#file')]);
+      const { root: doc } = await cdp.send('DOM.getDocument');
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.nodeId, selector: '#file' });
+      await cdp.send('DOM.setFileInputFiles', { nodeId, files: [path] });
+    };
+    const inFile = (n) => app.waitForFunction((t) => document.querySelector('#summary dl dd')?.textContent === t, `${n} series`, { timeout: 5000 });
+    try {
+      await app.click('#openSettings'); await app.click('#menu button[data-tab=io]');
+      await app.check('input[name=source][value=csv]');
+      writeFileSync(file, `Name,URL\n${row(1)}`);
+      await pick(file);
+      await inFile(1);
+      writeFileSync(file, `Name,URL\n${row(1)}${row(2)}`);
+      await pick(file);
+      await inFile(2);
+      await pick(join(dir, 'gone.csv'));
+      await app.waitForFunction(() => /Cannot read the file/.test(document.querySelector('#summary .err-text')?.textContent || ''), null, { timeout: 5000 });
+    } finally {
+      await cdp.detach();
+      rmSync(dir, { recursive: true, force: true });
+      await app.click('#folderTabs button[data-folder=""]');
+    }
   });
 
   await t.test('Add series: by its address on any manga site, named from the page, at the chapter in the address; one you have opens; the home network is refused', async () => {
