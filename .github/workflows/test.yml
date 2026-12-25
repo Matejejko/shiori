@@ -11,8 +11,6 @@ concurrency: # a newer push to the same branch replaces a run still going
   cancel-in-progress: true
 jobs:
   test:
-    # a pull request from this repository's own branch was tested by its push
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
