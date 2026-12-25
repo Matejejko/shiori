@@ -66,3 +66,27 @@ test('several tabs loading at the same moment: the chapters and the skipped numb
   assert.deepEqual(listed.map(([, l]) => l.length), [1, 1, 1], 'a chapter seen in two tabs is kept once');
   assert.deepEqual([listed.map(([k]) => k).sort(), gaps.map(([k]) => k).sort()], [names.map((n) => `arena|${n}`), names.map((n) => `arena|${n}`)]);
 });
+
+test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
+  const { runReleaseChecks, handlers } = globalThis.shiori, real = globalThis.fetch;
+  const check = () => runReleaseChecks({ ids: ['ArenaSolo1'], force: true });
+  const state = async () => (await handlers.sites()).find((s) => s.siteId === 'arena');
+  try {
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await check();
+    const first = (await state()).since;
+    await wait(20);
+    await check();
+    const s = await state();
+    assert.equal(s.state, 'gone');
+    assert.equal(s.since, first);
+    assert.ok(s.fail.at > first, 'the last failure keeps its own time');
+    globalThis.fetch = async (url) => Object.defineProperty(new Response('<h1>Solo Max</h1><a href="https://arenascan.com/solo-max-chapter-9/">Chapter 9</a>', { headers: { 'content-type': 'text/html' } }), 'url', { value: String(url) });
+    assert.deepEqual((await check()).errors, []);
+    assert.equal((await state()).state, 'ok');
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await wait(20);
+    await check();
+    assert.ok((await state()).since > first, 'a new failure starts anew');
+  } finally { globalThis.fetch = real; }
+});

@@ -766,7 +766,7 @@ function releaseRun({ ids = null, force = false }) {
       for (const [siteId, st] of sites) {
         const h = all[siteId] || (all[siteId] = {});
         if (SITE_GONE.has(h.fail?.kind)) goneBefore.add(siteId);
-        if (st.ok) { h.ok = Date.now(); delete h.fail; } else if (st.fail) h.fail = st.fail;
+        if (st.ok) { h.ok = Date.now(); delete h.fail; } else if (st.fail) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at };
       }
     });
     // a site that answers again has not moved; one failure is no move (a single series' check, or the only one due, timed
