@@ -78,14 +78,16 @@ async function dryRun() {
 // a copy from your own server goes the way of a file: dry run first
 const clearCloud = () => { $('cloudList').value = ''; $('cloudMsg').textContent = ''; };
 $('cloudOpen').addEventListener('click', async () => {
-  $('cloudOpen').disabled = true; $('cloudMsg').textContent = 'Looking…';
+  if ($('cloudOpen').getAttribute('aria-disabled')) return; // busy (not disabled: that would drop the keyboard focus)
+  clearCloud(); $('file').value = ''; fileText = null; dryRun(); // a new list: what was picked before is not
+  $('cloudOpen').setAttribute('aria-disabled', 'true'); $('cloudMsg').textContent = 'Looking…';
   try {
     const list = await send('cloudBackups'), day = { dateStyle: 'medium' };
     const label = (b) => (b.at ? `${new Date(b.at).toLocaleString([], { ...day, timeStyle: 'short' })}, before an import` : new Date(`${b.day}T12:00`).toLocaleDateString([], day));
     clear($('cloudList')).append(h('option', { value: '', text: 'Choose one…' }), ...list.map((b) => h('option', { value: b.name, text: `${label(b)} (${Math.ceil((b.size || 0) / 1024)} KB)`, dataset: { size: String(b.size || 0) } })));
     $('cloudPick').hidden = $('cloudNote').hidden = !list.length;
     $('cloudMsg').textContent = list.length ? '' : 'None yet: the first is made when a sync changes your library there.';
-  } catch (e) { $('cloudMsg').textContent = e.message; } finally { $('cloudOpen').disabled = false; }
+  } catch (e) { $('cloudMsg').textContent = e.message; } finally { $('cloudOpen').removeAttribute('aria-disabled'); }
 });
 $('cloudList').addEventListener('change', async () => {
   const { value: name, selectedOptions: [o] } = $('cloudList');
@@ -96,7 +98,7 @@ $('cloudList').addEventListener('change', async () => {
   try { text = await send('cloudBackup', { name, size: o.dataset.size }); } catch (e) { err = e; }
   if ($('cloudList').value !== name) return; // another one, or a file, was picked meanwhile
   $('cloudMsg').textContent = err ? err.message : '';
-  if (err) return;
+  if (err) { $('cloudList').value = ''; return; } // (the same one can be picked again)
   document.querySelector('input[name=source][value=shiori]').checked = true; sourceChanged();
   fileText = text;
   dryRun();
@@ -104,6 +106,7 @@ $('cloudList').addEventListener('change', async () => {
 // the browser says nothing when the same file is picked again (a CSV fixed after its dry run): forget it first
 $('file').addEventListener('click', () => { clearCloud(); $('file').value = ''; fileText = null; dryRun(); });
 $('file').addEventListener('change', async () => {
+  clearCloud(); // a file dropped on the box comes without a click
   const file = $('file').files[0];
   let text = null, err = null;
   try { text = file ? await file.text() : null; } catch (e) { err = e; } // moved, deleted or changed since it was picked

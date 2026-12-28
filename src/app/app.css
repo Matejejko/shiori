@@ -242,7 +242,7 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 #tab-io, #tab-settings { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--s4); }
 #tab-settings { grid-template-rows: auto 1fr; }
 #tab-settings > #settings { grid-row: span 2; }
-@media (max-width: 1100px) { #tab-io, #tab-settings { grid-template-columns: 1fr; } #tab-settings > #settings { grid-row: auto; } }
+@media (max-width: 1100px) { #tab-io, #tab-settings { grid-template-columns: minmax(0, 1fr); } #tab-settings > #settings { grid-row: auto; } }
 .card { padding: var(--s5); }
 .card.stack { gap: var(--s3); }
 .card > p { margin: 0; line-height: 1.5; }
@@ -289,7 +289,7 @@ dialog:is(#addSeries, #moveAll) { width: min(520px, 92vw); padding: 0; border: 1
 .add-box { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s5) 0; }
 .add-box label { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink-2); }
 .add-box input, .add-box select { color: var(--ink); font-size: 14px; }
-.add-box .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: end; }
+.add-box .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); align-items: end; }
 .add-box #addErr { margin: 0; }
 /* Move all: the ones found, ticked, then the ones that stay; the list scrolls, the buttons stay in view */
 dialog#moveAll { width: min(680px, 92vw); max-height: 92vh; }

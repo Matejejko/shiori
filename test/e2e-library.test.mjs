@@ -739,6 +739,23 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     const options = await app.$$eval('#cloudList option', (l) => l.map((o) => [o.value, o.textContent]));
     assert.equal(options.length, 3, JSON.stringify(options));
     assert.match(options[2][1], /2020.*, before an import \(\d+ KB\)/);
+    // one that can't be downloaded is not left picked; a new list, or a file dropped on the box, lets go of the one picked
+    const real = dav.fetch, pickedOne = () => app.waitForFunction(() => /Server snapshot/.test(document.querySelector('#summary').textContent));
+    dav.fetch = async (url, init) => (init.method === 'GET' ? new Response('', { status: 503 }) : real(url, init));
+    await app.selectOption('#cloudList', options[1][0]);
+    await app.waitForFunction(() => /503/.test(document.querySelector('#cloudMsg').textContent) && !document.querySelector('#cloudList').value);
+    dav.fetch = real;
+    await app.selectOption('#cloudList', options[1][0]); await pickedOne();
+    await app.focus('#cloudOpen'); await app.keyboard.press('Enter');
+    await app.waitForFunction(() => !document.querySelector('#summary').textContent && !document.querySelector('#cloudMsg').textContent);
+    assert.equal(await app.evaluate(() => document.activeElement.id), 'cloudOpen');
+    await app.selectOption('#cloudList', options[1][0]); await pickedOne();
+    await app.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['{}'], 'x.json')); const f = document.querySelector('#file'); f.files = d.files; f.dispatchEvent(new Event('change')); });
+    await app.waitForFunction(() => /Cannot import/.test(document.querySelector('#summary').textContent));
+    assert.equal(await app.inputValue('#cloudList'), '');
+    await app.setViewportSize({ width: 360, height: 700 });
+    assert.ok(await app.evaluate(() => document.documentElement.scrollWidth) <= 360, 'nothing is wider than a narrow window');
+    await app.setViewportSize({ width: 1280, height: 720 });
     await app.check('input[name=mode][value=replace]');
     await app.selectOption('#cloudList', options[1][0]);
     await app.waitForFunction(() => /Server snapshot/.test(document.querySelector('#summary').textContent));

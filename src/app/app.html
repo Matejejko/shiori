@@ -346,7 +346,7 @@
           <dt>401 / 403, "The server refused this username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
           <dt>404, "WebDAV folder not found"</dt><dd>The address points nowhere. Try just <code>https://your-server</code>, or copy the WebDAV address from your cloud.</dd>
           <dt>405, "not a WebDAV folder"</dt><dd>That address is a web page, not WebDAV. Use the WebDAV address (see Set it up).</dd>
-          <dt>429, "too many requests"</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>
+          <dt>429 (too many requests)</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>
           <dt>No connection / certificate error</dt><dd>The server is unreachable from this computer, or its certificate isn't trusted (see Safety).</dd>
           <dt>"This computer's clock is … ahead / behind"</dt><dd>Sync waits until the clock is right, because merges compare times. Turn on automatic time in your system settings.</dd>
           <dt>"written by a newer Shiori"</dt><dd>Another device has a newer Shiori. Update this one; until then it doesn't sync, so it can't damage anything.</dd>
