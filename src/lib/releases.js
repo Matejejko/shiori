@@ -20,9 +20,13 @@ const linkOf = (e, ch) => { try { return chapterUrl(e, ch); } catch { return nul
  * Apply a fetched chapter list to an entry. Returns the new entry, or null if nothing changed.
  * Only `latest`, `next` and `ts` are touched (never the "rest" fields — see merge.js).
  * @param {Array<{chap:number, slug?:string, id?:string}>} chapters
+ * `wrong`: the latest chapter you corrected (library.setLatest). A site may go on listing it: it, and any chapter nearer to
+ * it than to the latest you know, are skipped until the site lists a newer one.
  */
-export function applyChapters(entry, chapters, now = Date.now(), { complete = true } = {}) {
-  const valid = chapters.filter((c) => typeof c.chap === 'number' && Number.isFinite(c.chap) && c.chap >= 0);
+export function applyChapters(entry, chapters, now = Date.now(), { complete = true, wrong } = {}) {
+  let valid = chapters.filter((c) => typeof c.chap === 'number' && Number.isFinite(c.chap) && c.chap >= 0);
+  const known = entry.latest?.chap;
+  if (wrong > known && !valid.some((c) => c.chap > wrong)) valid = valid.filter((c) => c.chap - known <= wrong - c.chap);
   if (!valid.length) return null;
   let out = entry;
   let changed = false;

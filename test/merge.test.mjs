@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prng } from './helpers.mjs';
 import { mergeEntry, mergeLibraries, libraryFingerprint, metaOf, canonical } from '../src/lib/merge.js';
-import { emptyLibrary, editEntry, setProgress, deleteEntry, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
+import { emptyLibrary, editEntry, setProgress, setLatest, deleteEntry, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
 import { withField } from '../src/lib/mangapin.js';
 import { applyChapters } from '../src/lib/releases.js';
 
@@ -21,16 +21,17 @@ function baseEntry(ts = 1000) {
 function mutate(entry, meta, now) {
   const lib = emptyLibrary();
   lib.entries.set(ID, entry); lib.meta.set(ID, meta); lib.order = [ID];
-  const op = R.int(0, 5);
+  const op = R.int(0, 6);
   if (op === 0) editEntry(lib, ID, { folder: R.pick([1, 2, 4]), tags: [R.pick(['Action', 'Murim', 'Isekai', 'Romance'])] }, now);
   else if (op === 1) setProgress(lib, ID, (entry.progress?.chap ?? 0) + R.pick([0.5, 1, 2]), { now });
   else if (op === 2) setProgress(lib, ID, R.int(1, 30), { manual: true, now });
   else if (op === 3) { // release check (the real one): latest/next + ts bump, rest untouched
     const top = (entry.latest?.chap ?? 0) + R.int(0, 3);
     const chapters = Array.from({ length: 6 }, (_, k) => ({ chap: top - k, slug: `c-${top - k}` }));
-    const e = applyChapters(entry, chapters, now, { complete: R.bool(0.7) });
+    const e = applyChapters(entry, chapters, now, { complete: R.bool(0.7), wrong: meta.lw });
     if (e) lib.entries.set(ID, e);
   } else if (op === 4) editEntry(lib, ID, { name: 'Renamed ' + R.int(1, 99), score: R.int(1, 10) }, now);
+  else if (op === 5) setLatest(lib, ID, R.int(1, 30), now);
   else setProgress(lib, ID, (entry.progress?.chap ?? 0) + 1, { slug: 'chapter-x', now });
   return { entry: lib.entries.get(ID), meta: lib.meta.get(ID) };
 }
@@ -91,7 +92,9 @@ test('progress = furthest chapter read since the last manual correction; ts >= n
     assert.equal(r.entry.progress.chap, best, JSON.stringify(vs));
     assert.equal(metaOf(r.entry, r.meta).pm ?? -Infinity, pm);
     for (const k of ['progress', 'latest', 'next']) if (r.entry[k]?.ts !== undefined) assert.ok(r.entry.ts >= r.entry[k].ts);
-    assert.ok((r.entry.latest?.chap ?? -1) >= Math.max(...vs.map((v) => v.entry.latest?.chap ?? -1)));
+    // the latest chapter: the highest one among the copies that know its last correction
+    const lm = vs.map((v) => metaOf(v.entry, v.meta).lm ?? -1), last = Math.max(...lm);
+    assert.equal(r.entry.latest.chap, Math.max(...vs.filter((_, i) => lm[i] === last).map((v) => v.entry.latest.chap)));
   }
 });
 
@@ -139,6 +142,33 @@ test('a release check on one machine does not clobber a tag edit made on another
     assert.equal(r.entries.get(ID).latest.chap, 12);
     assert.equal(r.entries.get(ID).ts, 5000);
   }
+});
+
+test('a corrected latest chapter stays corrected: on the other computer, after checks that still list the wrong one, and new chapters count', () => {
+  const list = (...n) => n.map((chap) => ({ chap, slug: `c-${chap}` }));
+  const lib = emptyLibrary();
+  const { slug, id, ...e } = baseEntry();
+  const wrongOne = { ...e, slug, id, progress: { chap: 123, ts: 990 }, latest: { chap: 1223, ts: 995 }, next: { chap: 1223, slug: 'c-1223', ts: 995 } };
+  lib.entries.set(ID, wrongOne); lib.meta.set(ID, { r: 1000 }); lib.order = [ID];
+  assert.equal(setLatest(lib, ID, 123, 2000), true);
+  let at = { entry: lib.entries.get(ID), meta: lib.meta.get(ID) };
+  assert.deepEqual([at.entry.latest, at.entry.next, at.entry.ts], [{ chap: 123, ts: 995 }, { chap: 123, ts: 2000 }, 2000], 'and no Continue to the wrong one');
+  // the other computer has not heard of it, and checked the site since
+  const other = { entry: applyChapters(wrongOne, list(122, 123, 1223, 1224), 3000), meta: { r: 1000 } };
+  assert.equal(other.entry.latest.chap, 1224);
+  for (const x of [m(at, other), m(other, at)]) assert.deepEqual([x.entry.latest.chap, x.meta.lw], [123, 1223]);
+  const check = (...n) => { const r = applyChapters(at.entry, list(...n), 4000, { wrong: at.meta.lw }); if (r) at = { ...at, entry: r }; return at.entry.latest.chap; };
+  assert.equal(check(121, 122, 123, 1223), 123, 'the site still lists it');
+  assert.equal(check(121, 122, 123, 1222, 1223), 123, 'and one beside it');
+  assert.equal(check(122, 123, 124, 1223), 124);
+  assert.equal(at.entry.next.chap, 124);
+  assert.equal(m(at, other).entry.latest.chap, 124, 'found after the correction');
+  assert.equal(check(1222, 1223, 1224), 1224, 'the site goes on past it: it was real');
+  // put right once more, upwards: the wrong one is still skipped
+  lib.entries.set(ID, { ...wrongOne, latest: { chap: 123, ts: 995 } });
+  setLatest(lib, ID, 124, 5000);
+  assert.deepEqual([lib.meta.get(ID).lw, applyChapters(lib.entries.get(ID), list(123, 124, 1223), 6000, { wrong: lib.meta.get(ID).lw })?.latest.chap ?? 124], [1223, 124]);
+  for (const bad of [-1, NaN, '5', 124]) assert.equal(setLatest(lib, ID, bad, 7000), false);
 });
 
 test('deletes are final everywhere; only an explicit restore beats them', () => {
@@ -330,13 +360,14 @@ test('offline edits of different fields on two devices both survive (folder here
   assert.equal('score' in mergeLibraries(cd, c).entries.get(ID), false);
 });
 
-test('bookkeeping per series is {r, f?, pm?, pf?, rs?}; older records (u, b, bumped r) read losslessly', () => {
+test('bookkeeping per series is {r, f?, pm?, pf?, rs?, lm?, lw?}; older records (u, b, bumped r) read losslessly', () => {
   const lib = emptyLibrary(); addEntry(lib, baseEntry(1000));
   editEntry(lib, ID, { folder: 2 }, 2000);
   setProgress(lib, ID, 9, { now: 2100 });
+  setLatest(lib, ID, 9, 2150);
   deleteEntry(structuredClone(lib), ID, 2200);
   const m = metaOf(lib.entries.get(ID), lib.meta.get(ID));
-  for (const k of Object.keys(m)) assert.ok(['r', 'f', 'pm', 'pf', 'rs'].includes(k), `unexpected bookkeeping field ${k}`);
+  for (const k of Object.keys(m)) assert.ok(['r', 'f', 'pm', 'pf', 'rs', 'lm', 'lw'].includes(k), `unexpected bookkeeping field ${k}`);
   assert.equal(m.r, 1000); // an edit does not move the base time; the field gets its own
   assert.deepEqual(m.f, { folder: 2000 });
   // an older record: r was bumped by the edit, b held the base, u the last activity

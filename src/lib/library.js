@@ -105,7 +105,7 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   for (const [id, m] of file.meta) { // edit, correction and restore times, older names (b, pe) too
     if (!m || typeof m !== 'object') continue;
     const c = { ...m };
-    for (const k of ['r', 'b', 'pm', 'pe', 'rs']) if (k in c) c[k] = capT(c[k]);
+    for (const k of ['r', 'b', 'pm', 'pe', 'rs', 'lm']) if (k in c) c[k] = capT(c[k]);
     if (c.f && typeof c.f === 'object') c.f = Object.fromEntries(Object.entries(c.f).map(([k, t]) => [k, capT(t)]));
     if (Array.isArray(c.pf)) c.pf = c.pf.map(cap);
     file.meta.set(id, c);
@@ -322,6 +322,24 @@ export function setProgress(lib, id, chap, { manual = false, slug, now = Date.no
   if (manual) meta.pm = ts;
   else if (m.pm !== undefined) meta.pm = m.pm;
   lib.meta.set(id, meta);
+  return true;
+}
+
+/**
+ * Correct the latest chapter (a site listed a wrong one): it may go down, and the wrong one stays gone, here (release
+ * checks skip it) and on every device (merge.js). `next` is put right too when it pointed past it. Returns true if it changed.
+ */
+export function setLatest(lib, id, chap, now = Date.now()) {
+  const e = lib.entries.get(id), was = e?.latest?.chap;
+  if (!e || typeof chap !== 'number' || !Number.isFinite(chap) || chap < 0 || chap === was) return false;
+  const ts = now > (e.ts || 0) ? now : (e.ts || 0) + 1;
+  let out = withField(e, 'latest', { chap, ts: e.latest?.ts ?? ts }); // found when it was: a correction is no new chapter
+  if (e.next?.chap > chap) out = withField(out, 'next', { chap, ts }); // the next check finds the real one
+  out = withField(out, 'ts', ts);
+  lib.entries.set(id, out);
+  const { lw, ...m } = metaOf(e, lib.meta.get(id));
+  const wrong = was > chap ? was : lw; // (put up by one later: the site may still list the wrong one)
+  lib.meta.set(id, { ...m, lm: ts, ...(wrong > chap ? { lw: wrong } : {}) });
   return true;
 }
 

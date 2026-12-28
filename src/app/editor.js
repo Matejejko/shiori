@@ -62,6 +62,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     startTs: h('input', { type: 'date', value: toDateInput(e.startTs) }),
     endTs: h('input', { type: 'date', value: toDateInput(e.endTs) }),
     progress: h('input', { type: 'number', step: 'any', min: 0, value: numOrEmpty(e.progress?.chap) }),
+    latest: h('input', { type: 'number', step: 'any', min: 0, value: numOrEmpty(e.latest?.chap), attrs: { title: 'Correct it when the site listed a wrong one. New chapters still raise it.' } }),
     coverFile: h('input', { type: 'file', accept: 'image/*', attrs: { hidden: true, 'aria-label': 'Cover image file' } }),
     moveUrl: h('input', { type: 'url', class: 'grow', placeholder: 'https://new-site/series/…', attrs: { 'aria-label': 'Address of the series on the new site' } }),
   };
@@ -77,7 +78,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     startTs: f.startTs.value === toDateInput(e.startTs) ? e.startTs : fromDateInput(f.startTs.value),
     endTs: f.endTs.value === toDateInput(e.endTs) ? e.endTs : fromDateInput(f.endTs.value),
   });
-  const init = { ...readForm(), progress: f.progress.value };
+  const init = { ...readForm(), progress: f.progress.value, latest: f.latest.value };
   const seriesLink = safeHttpUrl(urls.series || e.url); // urls.series: on the domain the site is used on now
   // the form's edits, sent as Save does (also before a Move, so they are not lost)
   const saveForm = async () => {
@@ -87,6 +88,8 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
     if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
     if (pc === null && init.progress !== '') throw new Error('Enter a chapter number (0 to start over)');
+    const lc = f.latest.value.trim() === '' ? null : Number(f.latest.value);
+    if (lc === null ? init.latest !== '' : !Number.isFinite(lc) || lc < 0) throw new Error('Latest chapter must be a chapter number');
     // finished before and moved to Completed again: keep that date or use today (the reading box asks the same)
     if (cur.folder === COMPLETED && e.folder !== COMPLETED && e.endTs && cur.endTs === e.endTs) {
       const was = new Date(e.endTs).toLocaleDateString();
@@ -95,6 +98,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     const patch = formPatch(e, init, cur);
     if (Object.keys(patch).length) await send('edit', { id, patch });
     if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
+    if (lc !== null && f.latest.value !== init.latest) await send('setLatest', { id, chap: lc });
   };
   let moving = false; // (a flag: a disabled button would drop the keyboard focus)
   const moveBtn = h('button', { type: 'button', text: 'Move', on: { click: async () => {
@@ -165,6 +169,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
       movePanel,
       h('fieldset', { class: 'form-grid' }, h('legend', { text: 'Reading' }),
         h('label', {}, 'Progress (chapter)', f.progress),
+        h('label', {}, 'Latest chapter', f.latest),
         h('label', {}, 'Score', f.score),
         h('label', {}, 'Started', f.startTs),
         h('label', {}, 'Finished', f.endTs)),
@@ -224,7 +229,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
   dlg.escArmed = false;
   dlg.warn = (t) => { msg.textContent = t; msg.className = 'small err-text'; };
   dlg.isDirty = () => dlg.classList.contains('editing')
-    && (JSON.stringify({ ...readForm(), progress: f.progress.value }) !== JSON.stringify(init) || !!f.newTag.value.trim() || !!f.moveUrl.value.trim());
+    && (JSON.stringify({ ...readForm(), progress: f.progress.value, latest: f.latest.value }) !== JSON.stringify(init) || !!f.newTag.value.trim() || !!f.moveUrl.value.trim());
   dlg.classList.remove('editing'); // always open on the details view
   if (!dlg.open) dlg.showModal();
 }

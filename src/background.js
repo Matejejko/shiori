@@ -5,7 +5,7 @@ import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTag, normalizeTags, tagKey, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates, GONE } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, setLatest, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates, GONE } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
@@ -724,7 +724,7 @@ async function checkOne(entry) {
     const lib = await store.loadLibrary();
     const cur = lib.entries.get(entry.id);
     if (!cur) return { id: entry.id, changed: false, locked };
-    const next = applyChapters(cur, chapters, Date.now(), { complete });
+    const next = applyChapters(cur, chapters, Date.now(), { complete, wrong: lib.meta.get(entry.id)?.lw });
     if (next) { lib.entries.set(entry.id, next); await store.saveLibrary(lib); }
     return { id: entry.id, changed: !!next, chapters: chapters.length, locked };
   });
@@ -1285,6 +1285,19 @@ const handlers = {
       if (ok) await store.saveLibrary(lib);
       return { ok };
     });
+  },
+  /** The latest chapter was wrong (a site's mistake): yours counts, on every device. */
+  async setLatest({ id, chap }) {
+    const ok = await store.withLock(async () => {
+      const lib = await store.loadLibrary();
+      if (!lib.entries.has(id)) throw new Error(GONE);
+      const ok = setLatest(lib, id, chap);
+      if (ok) await store.saveLibrary(lib);
+      return ok && canCheck(lib.entries.get(id));
+    });
+    // its next chapter may be another one now
+    if (ok && (await store.getConfig()).releaseChecks) runReleaseChecks({ ids: [id], force: true }).catch(() => {});
+    return {};
   },
   async edit({ id, patch }) {
     return store.withLock(async () => {

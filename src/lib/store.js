@@ -3,7 +3,7 @@
 // Layout (all values JSON-safe; entries are stored as *strings* because
 // chrome.storage.local returns objects with alphabetically sorted keys):
 //   e:<id>      raw JSON string of the entry, verbatim
-//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?}}, tombs:{id:ts}, labels, days, seen, folds, sites, trash, layoutTs }
+//   lib         { v, order, meta:{id:{r,f?,pm?,pf?,rs?,lm?,lw?}}, tombs:{id:ts}, labels, days, seen, folds, sites, trash, layoutTs }
 //   c:<key>     base64 WebP for cover key "local:<bytes>:<md5>.webp"
 //   cidx        array of cover keys present locally
 //   cfg         settings (never contains the token)

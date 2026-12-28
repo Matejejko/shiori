@@ -663,6 +663,28 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
   });
 
+  await t.test('the series window: a wrong latest chapter is put right in Edit details; the +N goes, on the other computer too', async () => {
+    const ts = Date.now() - 5000;
+    await library([{ id: 'WrongTop01', siteId: 'arena', slug: 'wrong-top', progress: { chap: 123, ts }, next: { chap: 1223, ts }, latest: { chap: 1223, ts } }]);
+    const pc = await twoComputers();
+    await app.click(tile('WrongTop01'));
+    assert.match(await app.textContent('#edit .ed-head'), /\+1100/);
+    await app.click('#edit .edit-toggle');
+    const latest = app.getByLabel('Latest chapter');
+    await latest.fill('');
+    await app.click('#edit button[type=submit]');
+    await app.waitForFunction(() => /Latest chapter must be a chapter number/.test(document.querySelector('#edit .ed-foot').textContent));
+    await latest.fill('123');
+    await app.click('#edit button[type=submit]');
+    await app.waitForSelector('dialog#edit', { state: 'hidden' });
+    await app.waitForFunction((s) => !document.querySelector(s).querySelector('.badge'), tile('WrongTop01'));
+    await pc.both();
+    assert.equal((await pc.there.getEntry('WrongTop01')).latest.chap, 123);
+    await app.click(tile('WrongTop01'));
+    assert.deepEqual(await app.$$eval('#edit .ed-links a', (l) => l.map((a) => a.textContent)), ['Back to ch 123', 'Open series']);
+    await app.keyboard.press('Escape');
+  });
+
   await t.test('a folder whose last series left it shows the whole library; an empty import file is refused in words; no server, no "Sync error"', async () => {
     await library([{ id: 'LastOne001', name: 'Last One', folder: 78 }, { id: 'StaysHere1', name: 'Stays' }]);
     await app.click('#folderTabs button[data-folder="78"]');
