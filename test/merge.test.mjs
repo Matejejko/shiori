@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prng } from './helpers.mjs';
 import { mergeEntry, mergeLibraries, libraryFingerprint, metaOf, canonical } from '../src/lib/merge.js';
-import { emptyLibrary, editEntry, setProgress, setLatest, deleteEntry, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
+import { emptyLibrary, editEntry, setProgress, setLatest, cameBack, deleteEntry, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
 import { withField } from '../src/lib/mangapin.js';
 import { applyChapters } from '../src/lib/releases.js';
 
@@ -169,6 +169,15 @@ test('a corrected latest chapter stays corrected: on the other computer, after c
   setLatest(lib, ID, 124, 5000);
   assert.deepEqual([lib.meta.get(ID).lw, applyChapters(lib.entries.get(ID), list(123, 124, 1223), 6000, { wrong: lib.meta.get(ID).lw })?.latest.chap ?? 124], [1223, 124]);
   for (const bad of [-1, NaN, '5', 124]) assert.equal(setLatest(lib, ID, bad, 7000), false);
+});
+
+test('a series in Hiatus came back only when a new chapter came out, not when you set it back yourself', () => {
+  const at = (read, latest) => ({ folder: 2, progress: { chap: read }, latest: { chap: latest } });
+  assert.equal(cameBack(at(50, 50), at(50, 51)), true);
+  assert.equal(cameBack(at(50, 50), at(5, 50)), false, 'set back on the other computer');
+  assert.equal(cameBack(at(10, 50), at(10, 51)), false, 'paused half-way');
+  assert.equal(cameBack({ folder: 2, progress: { chap: 5 } }, at(5, 30)), false, 'its first check');
+  assert.equal(cameBack(at(50, 50), undefined), false);
 });
 
 test('deletes are final everywhere; only an explicit restore beats them', () => {

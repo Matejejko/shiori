@@ -75,8 +75,8 @@ api.alarms.onAlarm.addListener((a) => {
   else if (a.name === 'releases') {
     remindBackup().catch((e) => console.warn('[shiori backup]', e));
     checkUpdate().catch((e) => console.warn('[shiori update]', e));
-    remindSync().catch((e) => console.warn('[shiori sync]', e));
     if (navigator.onLine === false) return; // woken up before its Wi-Fi: every series would "fail", the next tick is soon enough
+    remindSync().catch((e) => console.warn('[shiori sync]', e));
     Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
   }
   else if (a.name === 'sync-debounce') runSync('debounce');
@@ -215,7 +215,13 @@ function keepingAlive(work) {
   return work().finally(() => clearInterval(t));
 }
 
-async function syncFailed(err) {
+async function syncFailed(err, dav) {
+  // another password or server was saved while this one was being asked: its answer says nothing about the new one
+  const now = dav && await davFromSettings().catch(() => null);
+  if (now && (now.root !== dav.root || now.auth !== dav.auth)) {
+    await store.setSyncState({ running: false });
+    return { ok: false, error: 'The sync settings changed meanwhile: sync again.' };
+  }
   const error = String(err && err.message || err), st = await store.getSyncState();
   await store.setSyncState({ lastError: error, running: false, failSince: st.failSince || Date.now(), fails: (st.fails || 0) + (navigator.onLine === false ? 0 : 1), ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
   console.warn('[shiori sync] failed:', error);
@@ -230,7 +236,11 @@ function runSync(reason) {
     if (reason !== 'manual' && !cfg.autoSync) return { skipped: 'auto sync off' };
     // the server refused the password: no more automatic tries until you Save or press Sync now, because
     // servers lock out the whole address after repeated failed logins (Nextcloud: your phone app too)
-    if (reason !== 'manual' && (await store.getSyncState()).authPaused) return { skipped: 'password refused' };
+    const was = await store.getSyncState();
+    if (reason !== 'manual' && was.authPaused) {
+      if (!was.failSince) await store.setSyncState({ failSince: Date.now() }); // refused before 0.9.0, which began to note it: remindSync waits for it
+      return { skipped: 'password refused' };
+    }
     let dav;
     try { dav = await davFromSettings(); } catch (err) { // e.g. an http:// address: say so, don't just not sync
       await store.setSyncState({ lastAttempt: Date.now() });
@@ -251,7 +261,7 @@ function runSync(reason) {
       await adopt();
       return { ok: true, stats };
     } catch (err) {
-      return await syncFailed(err);
+      return await syncFailed(err, dav);
     } finally {
       // a merge is saved as it happens: its notices stand even when a later step of this sync failed
       await addNotices(found).then(() => tellHiatus(back)).catch((e) => console.warn('[shiori notices]', e));
@@ -677,6 +687,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
 // ---------------------------------------------------------------------------------------
 // release checks
 
+let releasesForced = false; // (Check releases)
 let releasesRunning = null, runsGoing = 0;
 let upload = { id: null, parts: [] }, exported = { id: null, text: '' }; // files on their way in and out, in parts (handlers importPart, exportPart)
 const lastHit = new Map(); // host -> its next turn (performance.now)
@@ -780,7 +791,12 @@ function runReleaseChecks({ ids = null, force = false }) {
   // series asked for by name (a pin's first check, Add series, the series window, Sites → Check): at once,
   // beside a run, which can take an hour after a big import (1.5 s between two requests to a site)
   if (ids) return releaseRun({ ids, force });
-  if (!releasesRunning) releasesRunning = releaseRun({ force }).finally(() => { releasesRunning = null; });
+  // Check releases while the timer's run goes on: that one asks only what is due, Hiatus too. Its own run, after it
+  if (!releasesRunning || (force && !releasesForced)) {
+    const before = releasesRunning;
+    releasesForced = force;
+    const run = releasesRunning = Promise.resolve(before).catch(() => {}).then(() => releaseRun({ force })).finally(() => { if (releasesRunning === run) releasesRunning = null; });
+  }
   return releasesRunning;
 }
 
@@ -816,9 +832,11 @@ function releaseRun({ ids = null, force = false }) {
       if (r.kind === 'busy' || r.kind === 'blocked' || st.inRow >= 3) st.stop = true;
       sites.set(e.siteId, st);
       // and again after: the check confirms the newest chapter it found ("caught up"). Per entry: a killed worker resumes next tick
-      // no answer: again in an hour, not six (it may well be this computer's connection)
+      // no answer: again in an hour, not six (it may well be this computer's connection). In Hiatus a site's bad moment
+      // (an error, too many requests) costs six hours too, not a week
       await noteChecks((chk, errs, locked) => {
-        chk[e.id] = Date.now() - (r.kind === 'down' ? (weekly(e) ? HIATUS_INTERVAL_MS : CHECK_INTERVAL_MS) - 3600e3 : 0);
+        const every = weekly(e) ? HIATUS_INTERVAL_MS : CHECK_INTERVAL_MS, again = { down: 3600e3, error: CHECK_INTERVAL_MS, busy: CHECK_INTERVAL_MS }[r.kind] ?? every;
+        chk[e.id] = Date.now() - (every - again);
         if (r.error) { errs[e.id] = { at: Date.now(), error: r.error }; return; }
         delete errs[e.id];
         if (r.locked.length) locked[e.id] = r.locked; else delete locked[e.id];
@@ -832,6 +850,7 @@ function releaseRun({ ids = null, force = false }) {
       for (const [siteId, st] of sites) {
         const h = all[siteId] || (all[siteId] = {});
         if (SITE_GONE.has(h.fail?.kind)) goneBefore.add(siteId);
+        if (h.fail && Date.now() - h.fail.at > FORGET_FAIL_MS) delete h.fail; // nothing there was asked since: this is a new failure
         if (st.ok) { h.ok = Date.now(); delete h.fail; delete h.told; } else if (st.fail) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at, runs: (h.fail?.runs || 0) + (ids ? 0 : 1) };
       }
     });
@@ -851,21 +870,24 @@ function releaseRun({ ids = null, force = false }) {
   }).finally(() => { runsGoing--; });
 }
 
+const FORGET_FAIL_MS = 14 * 86400e3; // (Hiatus is asked weekly)
 /** Sites whose checks have failed for days (sitehealth.quiet): "nothing new" may not be true there. One notice each, until one works again. */
 async function tellQuiet(sites, checked, asked) {
   const on = (siteId) => checked.filter((e) => e.siteId === siteId).length;
-  let moved = [];
+  let moved = []; // (that notice says more)
   await editNotices((list) => {
     moved = list.filter((n) => n.kind === 'moved').map((n) => n.id);
-    return list.filter((n) => !(n.kind === 'quiet' && (sites.get(n.id)?.ok || !on(n.id))));
+    return list.filter((n) => !(n.kind === 'quiet' && (sites.get(n.id)?.ok || !on(n.id) || moved.includes(n.id))));
   });
   // asked: only a run of its own counts. No site at all answered: that is this computer's connection
   if (asked || (sites.size > 1 && [...sites.values()].every((st) => !st.ok && st.fail.kind === 'down'))) return;
-  const tell = [];
+  const { relerr = {} } = await api.storage.local.get('relerr'), tell = [];
+  // a series the site took down, or one odd page: not the site, while the last check of another series there worked
+  const oneOnly = (siteId, kind) => ['missing', 'layout', 'error'].includes(kind) && checked.some((e) => e.siteId === siteId && !relerr[e.id]);
   await updateHealth((all) => {
     for (const siteId of sites.keys()) {
       const h = all[siteId];
-      if (h.told || !quiet(h) || moved.includes(siteId)) continue; // (moved: that notice says more)
+      if (h.told || !quiet(h) || moved.includes(siteId) || oneOnly(siteId, h.fail.kind)) continue;
       h.told = true;
       tell.push({ kind: 'quiet', id: siteId, name: getAdapter(siteId)?.name || siteId, why: h.fail.kind, since: h.fail.since, series: on(siteId) });
     }
@@ -1661,7 +1683,7 @@ const handlers = {
     const n = notices.find((x) => x.nid === nid);
     if (n && n.kind === 'moved') { // a site that moved: Switch, or "not now" for that domain this week
       if (act === 'fix') await switchSite(n.id, n.to);
-      else await updateHealth((all) => { (all[n.id] ||= {}).dismissed = { host: n.to, at: Date.now() }; });
+      else await updateHealth((all) => { Object.assign(all[n.id] ||= {}, { dismissed: { host: n.to, at: Date.now() }, told: true }); }); // (told: you know it doesn't work)
     } else if (n && act === 'fix' && n.kind === 'update') {
       await api.tabs.create({ url: RELEASES_URL });
     } else if (n && act === 'fix' && (n.kind === 'restored' || n.kind === 'progress')) { // backup: the page opens Import / Export
@@ -1774,6 +1796,7 @@ const handlers = {
     const next = await store.setConfig(cfg);
     await store.setSyncState({ dirsOk: false, etag: null, snapDay: null, authPaused: false, failSince: 0, fails: 0, failTold: false });
     await dropNotice('sync');
+    if (!next.releaseChecks) await dropNotice('quiet');
     updateBadge(); // it counts the release-check folder
     refreshBoxes(); // and the boxes offer to move a series there
     return { cfg: next };

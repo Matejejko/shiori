@@ -512,7 +512,7 @@ export function isUnread(e, min = 1) {
 }
 
 /** A series in Hiatus you had read to the end has a new chapter. (One you paused half-way has some waiting anyway: no news. Nor is the first check.) */
-export const cameBack = (before, after) => before?.folder === HIATUS && after?.folder === HIATUS && typeof before.latest?.chap === 'number' && !isUnread(before) && isUnread(after);
+export const cameBack = (before, after) => before?.folder === HIATUS && after?.folder === HIATUS && after.latest?.chap > before.latest?.chap && !isUnread(before) && isUnread(after);
 
 /**
  * What a sync or import changed that you may not expect, for a notice that stays until you act:

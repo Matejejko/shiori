@@ -179,6 +179,16 @@ test('a site whose checks have failed for days is told once, until a check works
     assert.deepEqual((await run()).map((n) => n[0]), ['arena'], 'it worked in between: a new failure is told again');
     await library([['GenericSr1', 'gone.example', '/manga/moon', 5]]); // its series moved to another site
     assert.deepEqual(await run(), []);
+    // one series the site took down is not the site, while another there works (Hiatus, asked weekly)
+    await library([['TakenDown1', 'arena', 'taken-down', 5], ['OnBreak001', 'arena', 'on-break', 50, 2]]);
+    await local.set({ siteHealth: { arena: { fail: { at: Date.now() - 1000, since: Date.now() - 4 * day, runs: 9, kind: 'missing', error: '404' } } }, notices: [], relerr: {} });
+    globalThis.fetch = async () => new Response('', { status: 404 });
+    const checkDue = async (id) => { await local.set({ relchk: { OnBreak001: Date.now(), TakenDown1: Date.now(), [id]: 0 } }); await runReleaseChecks({}); return (await notices('quiet')).length; };
+    assert.equal(await checkDue('TakenDown1'), 0);
+    assert.equal(await checkDue('OnBreak001'), 1, 'now none works');
+    // the last failure was long ago and nothing there was asked since: a new one, not "for 40 days"
+    await local.set({ siteHealth: { arena: { fail: { at: Date.now() - 40 * day, since: Date.now() - 50 * day, runs: 9, kind: 'missing', error: '404' } } }, notices: [] });
+    assert.equal(await checkDue('TakenDown1'), 0);
   } finally { globalThis.fetch = real; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, notices: [] }); }
 });
 
@@ -209,6 +219,21 @@ test('automatic sync that has failed for a day is told once, until it works; a r
     globalThis.fetch = dav.fetch;
     assert.equal((await runSync('manual')).ok, true);
     assert.equal((await notices('sync')).length, 0, 'gone as soon as it works');
+    // refused under 0.8, which did not note since when: the day counts from the first try after the update
+    await store.setSyncState({ authPaused: true, failSince: 0, fails: 0 });
+    await runSync('alarm');
+    assert.equal(await told(), 0);
+    await back(25 * 3600e3);
+    assert.equal(await told(), 1);
+    // the right password saved while a sync still asks with the old one: that late refusal does not pause the new one
+    let refuse; globalThis.fetch = () => new Promise((r) => { refuse = () => r(new Response('', { status: 401 })); });
+    await store.setSyncState({ readAt: 0, dirsOk: false });
+    const late = runSync('manual');
+    while (!refuse) await wait(10);
+    await handlers.saveSettings({ cfg: { davUrl: dav.root, user: dav.user }, token: dav.token + 'new' });
+    refuse();
+    assert.equal((await late).ok, false);
+    assert.deepEqual([(await store.getSyncState()).authPaused, (await store.getSyncState()).running], [false, false]);
   } finally { globalThis.fetch = real; await store.setConfig({ autoSync: false, davUrl: '', user: '' }); await store.setToken(''); await local.set({ notices: [] }); }
 });
 
@@ -228,6 +253,14 @@ test('Hiatus is checked once a week: a series you had read to the end that goes 
     assert.deepEqual(await run(), ['read-now'], 'the others wait a week');
     assert.deepEqual(await run({ force: true }), ['read-now'], 'Check releases is for the release-check folder');
     now['on-break'].push(51); now['paused-one'].push(52);
+    // Check releases pressed while the timer's run goes on: a run of its own, for its folder
+    await local.set({ relchk: { OnBreak001: 0, PausedOne1: Date.now(), ReadNow001: Date.now() } }); asked.length = 0;
+    const [timer, pressed] = await Promise.all([runReleaseChecks({}), runReleaseChecks({ force: true })]);
+    assert.deepEqual([asked, timer.checked, pressed.checked], [['on-break', 'read-now'], 1, 1]);
+    now['on-break'].pop();
+    assert.equal((await notices('hiatus')).length, 1); await dismiss('hiatus');
+    await store.withLock(async () => { const l = await store.loadLibrary(); l.entries.set('OnBreak001', { ...l.entries.get('OnBreak001'), latest: { chap: 50, ts: 1 } }); await store.saveLibrary(l); });
+    now['on-break'].push(51);
     await back(7 * 24 * hour);
     up = false; await run(); up = true;
     assert.ok((await handlers.library()).relerr.OnBreak001, 'and says so meanwhile');
