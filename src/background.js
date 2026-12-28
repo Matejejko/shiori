@@ -1772,7 +1772,7 @@ const handlers = {
     else if (token === null) await store.setToken('');
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
-    await store.setSyncState({ dirsOk: false, etag: null, authPaused: false, failSince: 0, fails: 0, failTold: false });
+    await store.setSyncState({ dirsOk: false, etag: null, snapDay: null, authPaused: false, failSince: 0, fails: 0, failTold: false });
     await dropNotice('sync');
     updateBadge(); // it counts the release-check folder
     refreshBoxes(); // and the boxes offer to move a series there

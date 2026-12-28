@@ -21,7 +21,8 @@ showing the wrong number for a latest chapter you corrected.
   back to *Reading*.
 - **Backups in your cloud** (☰ → Import / Export): choose one of the copies your cloud keeps, see what would change,
   and import it. No more looking for the file in your cloud's own pages. *Replace* brings back deleted series; it
-  never turned back edits or reading, and the Help now says so.
+  never turned back edits or reading, and the Help now says so. After you change the server, the new one gets its
+  first copy the same day (it waited for the next day).
 - **A wrong latest chapter can be corrected** (*Edit details* → **Latest chapter**). When a site listed chapter 1223
   for 123, the +1100 stayed for good. Yours now counts on every computer, and checks skip the wrong number.
 

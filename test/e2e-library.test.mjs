@@ -607,13 +607,13 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#edit .edit-toggle');
     assert.equal(await app.inputValue('#edit fieldset >> nth=0 >> input >> nth=0'), '7');
     // while you edit, nothing changes under your hands
-    await app.fill('#edit fieldset >> nth=0 >> input >> nth=1', '8');
+    await app.fill('#edit label:has-text("Score") input', '8');
     await read(id, 8);
     await app.waitForFunction((id) => /Read 8 \/ 9/.test(document.querySelector(`#grid .tile[data-id=${id}]`).textContent), id);
-    assert.equal(await app.inputValue('#edit fieldset >> nth=0 >> input >> nth=1'), '8');
+    assert.equal(await app.inputValue('#edit label:has-text("Score") input'), '8');
     // closed: the keyboard is on its tile again, though the library was drawn again meanwhile
     await app.keyboard.press('Escape');
-    await app.fill('#edit fieldset >> nth=0 >> input >> nth=1', '6'); // typed on after the warning: asked again
+    await app.fill('#edit label:has-text("Score") input', '6'); // typed on after the warning: asked again
     await app.keyboard.press('Escape');
     assert.equal(await app.isVisible('dialog#edit'), true);
     await app.keyboard.press('Escape');
@@ -636,7 +636,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     assert.equal(await app.isVisible('dialog#edit'), true, 'double click');
     // "e" alone is no number: the browser gives an empty value for it
     await app.click('#edit .edit-toggle');
-    const score = app.locator('#edit fieldset >> nth=0 >> input >> nth=1');
+    const score = app.locator('#edit label:has-text("Score") input');
     await score.focus(); await app.keyboard.press('Control+A'); await app.keyboard.type('1e');
     await app.click('#edit .move-open'); await app.fill('#edit .move-panel input', 'https://new.example/manga/drag-out');
     await app.click('#edit .move-panel button:has-text("Move")');
@@ -718,6 +718,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
   await t.test('Import: a backup in your cloud brings back a series deleted for good; reading since stays; a name that is no backup is refused', async () => {
     const ts = Date.now() - 5000;
     await library([{ id: 'GoneByAcc1', progress: { chap: 7, ts } }, { id: 'StaysHere1', progress: { chap: 3, ts } }]);
+    await sw.evaluate(() => self.shiori.store.setSyncState({ snapDay: new Date().toISOString().slice(0, 10) })); // today's copy is on another server
     const pc = await twoComputers();
     await app.click('#openSettings'); await app.click('#menu [data-tab=io]');
     await app.reload(); await app.waitForSelector('#cloud:not([hidden])'); // (sync is set up now)
