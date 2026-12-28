@@ -101,7 +101,8 @@ Firefox also asks for site access separately: if it is missing, Library → ☰ 
 Apart from that Shiori works there as in Chromium: the tests run it in Firefox 128 and a recent version (import,
 covers, Add series, a chapter that counts, the popup, and the rules for [your home
 network](how-it-works.md#your-home-network)). One difference: on the browser's own error page (no connection)
-Shiori does nothing in Chromium, but can't tell it apart in Firefox.
+Shiori does nothing in Chromium, but can't tell it apart in Firefox. Another: Firefox asks every site over https, so
+*Add series* and the release checks don't work there for a site that has only http.
 
 ## Certificates (self-hosted servers)
 

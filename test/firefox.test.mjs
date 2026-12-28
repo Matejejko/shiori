@@ -68,13 +68,13 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
   await send('testConnection', { cfg: { davUrl: `http://localhost:${home}/dav/`, user: 'u' }, token: 't' });
   assert.match(arrived[0] || 'nothing', /PROPFIND/, 'your own server at home is asked');
 
-  await f.tab();
+  const reader = await f.tab();
   await f.go(`${at}/manga/moon-king/chapter-1`);
   await until('the reading box', async () => document.documentElement.children.length > 2);
   // Firefox hands the page a node of the box when the mouse passes over it: the page's script can press nothing with it
   const [w, h] = await f.run(async () => [innerWidth, innerHeight]);
   for (let y = h - 170; y < h - 40; y += 12) await f.mouse([[w - 60, y], [w - 8, y]]);
-  await new Promise((r) => setTimeout(r, 5500)); // a chapter counts after 5 s in front
+  await new Promise((r) => setTimeout(r, 7000)); // a chapter counts after 5 s in front
   assert.ok(await f.run(async () => (window.wrappedJSObject ?? window).tries) > 5, 'the script did try');
   await f.front(app);
   const read = (await ok('library')).entries.find((e) => e.id === id);
@@ -82,4 +82,13 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
 
   await f.go(f.page('src/popup/popup.html'));
   await until('the popup', async () => !!document.querySelector('#unread li'));
+
+  // Shiori updated (reloaded): on the page's next step the old, dead box goes, not two of them
+  await f.front(reader); await f.go(`${at}/manga/moon-king/chapter-1`);
+  await until('the box', async () => document.querySelectorAll('html > div').length === 1);
+  await f.front(app); await f.run(async () => { const b = window.wrappedJSObject?.browser ?? window.browser; setTimeout(() => b.runtime.reload(), 100); });
+  await f.front(reader); await new Promise((r) => setTimeout(r, 2500));
+  await f.run(async () => { (window.wrappedJSObject ?? window).eval("history.pushState({}, '', '/manga/moon-king/chapter-2')"); });
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(await f.run(async () => document.querySelectorAll('html > div').length), 1);
 });

@@ -54,6 +54,9 @@ export function renderPageIndicator(info) {
   if (st.sig === sig && st.host && st.host.isConnected) return;
   st.sig = sig;
   if (!st.host || !st.host.isConnected) {
+    // Firefox, after Shiori was updated: the old one's box is still here, dead, its timer gone with it (only an extension
+    // can look into a closed root there; in Chrome the old box removes itself, see orphan)
+    for (const n of [...document.documentElement.children]) if (n.openOrClosedShadowRoot?.querySelector('style')?.textContent.includes('@keyframes shiori-in')) n.remove();
     st.host = document.createElement('div');
     st.root = st.host.attachShadow({ mode: 'closed' });
     document.documentElement.append(st.host);

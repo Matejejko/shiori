@@ -1,6 +1,6 @@
 // The library page: tabs, loading the library from the background, the sync pill, live updates.
 // Each tab is its own module (grid, editor, stats-view, io-view, settings-view).
-import { api, h, clear, send, getCovers, syncSummary, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, syncSummary, applyTheme, finishUpdate } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import './io-view.js'; // its buttons and file input wire themselves up
 import { refreshEditor } from './editor.js';
@@ -62,6 +62,7 @@ function renderFolderTabs() {
 export async function load() {
   const seq = state.prefsSeq, first = !state.lib;
   const [st, lib] = await Promise.all([send('state'), send('library')]);
+  finishUpdate(st);
   if (seq !== state.prefsSeq) st.cfg = state.st.cfg; // a setting picked meanwhile: what this load read is older
   state.st = st; state.lib = lib;
   applyTheme(st.cfg);

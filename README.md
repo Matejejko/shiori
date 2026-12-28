@@ -98,7 +98,8 @@ Vivaldi or another Chromium browser (version 123 or newer).
 > [!IMPORTANT]
 > **Updating:** Shiori shows a notice when a new version is out. Download it and put its files **in the
 > same folder**, replacing the old ones (`manifest.json` stays directly in that folder), then click the
-> reload button (↻) on Shiori's card in `chrome://extensions`. The library's ☰ menu shows the version you
+> reload button (↻) on Shiori's card in `chrome://extensions`. Restarting the browser is not enough: the old Shiori
+> goes on running in the background until you press ↻. The library's ☰ menu shows the version you
 > have. Keep the same folder: Chrome treats an unpacked extension loaded from another folder as a different
 > extension, and that extension starts with an empty library on this device. If sync is set up, sync brings
 > the library back.

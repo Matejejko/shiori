@@ -1,4 +1,4 @@
-import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme, finishUpdate } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import { folderChoices } from '../lib/labels.js';
 import { isUnread } from '../lib/library.js';
@@ -9,6 +9,7 @@ let said = ''; // "Saved", "Pinned.": the popup redraws right after, so the new 
 
 async function renderSync() {
   const st = await send('state');
+  finishUpdate(st);
   applyTheme(st.cfg); // in case it changed since theme-boot.js read the cache
   const s = syncSummary(st.sync, st.cfg, st.hasToken);
   const pill = $('sync');

@@ -66,6 +66,20 @@ function append(el, children) {
 
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
+/**
+ * New files and a browser restart, but no ↻: Chrome shows the new pages and goes on running the old background it kept,
+ * security holes included. Then Shiori reloads itself, as ↻ does: this page closes. Once per version, never in a circle.
+ */
+export function finishUpdate(state) {
+  const { version } = api.runtime.getManifest(), key = 'shiori.reloaded';
+  try {
+    if (state.version === version) { localStorage.removeItem(key); return; }
+    if (localStorage.getItem(key) === version) return;
+    localStorage.setItem(key, version);
+  } catch { return; } // (nowhere to note it: it could go on for ever)
+  api.runtime.reload();
+}
+
 export async function send(type, payload = {}) {
   const res = await api.runtime.sendMessage({ type, ...payload }).catch((e) => {
     // the background was stopped before it answered (Chrome: "…message channel closed…", Firefox: "…went out of scope")

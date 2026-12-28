@@ -1623,3 +1623,16 @@ test('a WebDAV listing that never closes its tags is read in one pass; a normal 
   parseMultistatus(`<response><href>/dav/x</href>${'<propstat><getetag>'.repeat(3e4)}</response>`, url);
   assert.ok(performance.now() - t0 < 3000, 'not the minutes it took');
 });
+
+test('the background says its own version, the one of the manifest: pages reload Shiori when Chrome runs an older one on, once', async () => {
+  const { version } = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  assert.equal(/^const VERSION = '([^']+)'/m.exec(readFileSync(new URL('../src/background.js', import.meta.url), 'utf8'))?.[1], version);
+  const src = /export (function finishUpdate[\s\S]*?\n})/.exec(readFileSync(new URL('../src/ui/dom.js', import.meta.url), 'utf8'))[1];
+  let reloads = 0; const kept = new Map();
+  const localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  const finishUpdate = new Function('api', 'localStorage', `return ${src}`)({ runtime: { getManifest: () => ({ version }), reload: () => { reloads++; } } }, localStorage);
+  finishUpdate({ version }); assert.equal(reloads, 0);
+  finishUpdate({}); assert.equal(reloads, 1, 'a background from before 0.9.0');
+  finishUpdate({}); assert.equal(reloads, 1, 'not again and again');
+  finishUpdate({ version }); finishUpdate({ version: '0.8.9' }); assert.equal(reloads, 2, 'the next time it happens');
+});

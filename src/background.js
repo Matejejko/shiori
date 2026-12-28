@@ -24,6 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
+const VERSION = '0.9.0'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -1335,7 +1336,7 @@ const namedAs = (names, name) => { const k = titleKey(name); return !!k && names
 const handlers = {
   async state() {
     const [cfg, token, sync, lib, coverKeys] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys()]);
-    return { cfg, hasToken: !!token, sync, count: lib.entries.size, covers: coverKeys.length };
+    return { version: VERSION, cfg, hasToken: !!token, sync, count: lib.entries.size, covers: coverKeys.length };
   },
   async currentTab({ tabId }) {
     const tab = await api.tabs.get(tabId);

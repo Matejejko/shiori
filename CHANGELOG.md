@@ -9,7 +9,9 @@ fixes of 0.8.1 (below), which close a hole that 0.8.0 has.
 showing the wrong number for a latest chapter you corrected.
 
 **How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
-`chrome://extensions`.
+`chrome://extensions`. Restarting the browser is not enough: Chrome then shows the new pages and goes on
+running the old Shiori, with its hole. From this version on the popup and the library page notice, and reload Shiori
+themselves: if one closes right after an update, open it again.
 
 ### New
 
@@ -41,6 +43,7 @@ showing the wrong number for a latest chapter you corrected.
   another: when your mouse passed over the box, a script on the page could change the chapter and folder of the series
   of that page. A script can still *read* the box in Firefox: your progress there, the series *Next: …* names, and your
   folder names while Pin or Edit is open. The box turned off (☰ → Settings → Reading indicator) shows a page nothing.
+- After an update a tab that was open no longer shows two reading boxes, one of them dead.
 - Every change is now tested in Firefox 128 and a recent version too.
 
 ## 0.8.1
