@@ -685,6 +685,36 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
   });
 
+  await t.test('notices: a site and a sync that stopped working open the page that says more; a series in Hiatus goes to Reading; the popup counts failed checks', async () => {
+    const ts = Date.now() - 5000, since = Date.now() - 5 * 864e5;
+    await library([{ id: 'HiatusOn01', name: 'On <b>Break</b>', folder: 2, progress: { chap: 50, ts }, latest: { chap: 51, ts } }, { id: 'CheckBad01', siteId: 'arena', progress: { chap: 1, ts }, latest: { chap: 1, ts } }]);
+    const say = (list) => sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); }, list);
+    const button = '#notices .notice button:not(.x)';
+    await say([{ kind: 'quiet', id: 'arena', name: 'Arena Scans', why: 'layout', since, series: 1 }]);
+    await app.waitForSelector(button);
+    assert.match(await app.textContent('#notices'), /Arena Scans: checks for new chapters fail.*None has worked for 5 days: the site shows no chapter list.*your 1 series there.*Open Sites/);
+    await app.click(button);
+    await app.waitForSelector('#tab-sites:not([hidden])');
+    await say([{ kind: 'sync', since, error: 'HTTP 507' }]);
+    await app.waitForSelector(button);
+    assert.match(await app.textContent('#notices'), /Sync does not work.*failed for 5 days.*HTTP 507.*Open Sync settings/);
+    await app.click(button);
+    await app.waitForSelector('#tab-settings:not([hidden])');
+    await app.click('#folderTabs button[data-folder=""]');
+    await say([{ kind: 'hiatus', ids: ['HiatusOn01', 'NotHere001'] }]);
+    await app.waitForSelector(button);
+    assert.match(await app.textContent('#notices'), /New chapters of a series in Hiatus.*On <b>Break<\/b>: ch 51, you are on 50.*Move to Reading/);
+    await app.click(button);
+    await app.waitForFunction((s) => document.querySelector(s).querySelector('.folder').textContent === 'Reading', tile('HiatusOn01'));
+    assert.equal(await app.$$eval('#notices .notice', (l) => l.length), 0);
+    await sw.evaluate(async () => { await self.shiori.store.setConfig({ releaseChecks: true }); await chrome.storage.local.set({ relerr: { CheckBad01: { at: Date.now(), error: 'HTTP 500' } } }); });
+    const pop = await ctx.newPage();
+    await pop.goto(`${base}/src/popup/popup.html`);
+    await pop.waitForFunction(() => /1 series could not be checked for new chapters/.test(document.querySelector('#unread').textContent));
+    await pop.close();
+    await sw.evaluate(async () => { await self.shiori.store.setConfig({ releaseChecks: false }); await chrome.storage.local.set({ relerr: {} }); });
+  });
+
   await t.test('a folder whose last series left it shows the whole library; an empty import file is refused in words; no server, no "Sync error"', async () => {
     await library([{ id: 'LastOne001', name: 'Last One', folder: 78 }, { id: 'StaysHere1', name: 'Stays' }]);
     await app.click('#folderTabs button[data-folder="78"]');

@@ -125,6 +125,9 @@ async function renderUnread(lib, cfg) {
   }
   // Settings → New chapters: what is left out is said, or a set number looks like nothing came
   if (fewer) ul.append(h('li', { class: 'muted small', text: `${fewer} ${list.length ? 'more ' : ''}series ${fewer === 1 ? 'has' : 'have'} new chapters, but fewer than ${min} (Library → ☰ → Settings).` }));
+  // "nothing new" is not the same as "could not look"
+  const failed = cfg.releaseChecks ? lib.entries.filter((e) => lib.relerr[e.id]).length : 0;
+  if (failed) ul.append(h('li', { class: 'muted small', text: `${failed} series could not be checked for new chapters (Library → ☰ → Sites).` }));
   const keys = [...thumbs.keys()];
   for (let i = 0; i < keys.length; i += 200) {
     const part = keys.slice(i, i + 200);

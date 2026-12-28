@@ -7,8 +7,8 @@ export const DEFAULT_LABELS = {
   folder: { 1: 'Reading', 2: 'Hiatus', 3: 'Planned', 4: 'Completed', 5: 'Dropped' },
   type: { 1: 'Comic', 2: 'Novel', 3: 'Anime' }, // no type = comic
 };
-/** The folders that set dates by themselves (by number: they keep their meaning when renamed). */
-export const PLANNED = 3, COMPLETED = 4;
+/** Folders with a meaning (by number: they keep it when renamed): checked weekly for new chapters; the two that set dates. */
+export const HIATUS = 2, PLANNED = 3, COMPLETED = 4;
 
 /** The usual spelling of common genres (MangaPin's list), offered in the editor. */
 export const KNOWN_TAGS = [...new Set(Object.values(MANGAPIN_TAGS))];

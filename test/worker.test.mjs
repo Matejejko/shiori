@@ -146,6 +146,107 @@ test('"check failed" goes once the series leaves the folder release checks look 
   assert.deepEqual((await local.get('relerr')).relerr, {});
 });
 
+const notices = (kind) => handlers.notices().then((l) => l.filter((n) => n.kind === kind));
+const dismiss = async (kind) => { for (const n of await notices(kind)) await handlers.notice({ nid: n.nid, act: 'dismiss' }); };
+const chapters = (slug, ...n) => `<h1>${slug}</h1>${n.map((c) => `<a href="https://arenascan.com/${slug}-chapter-${c}/">Chapter ${c}</a>`).join('')}`;
+
+test('a site whose checks have failed for days is told once, until a check works again; not after a weekend off, nor without a connection', async () => {
+  const real = globalThis.fetch, day = 86400e3;
+  let answer = (url) => { throw new TypeError(`Failed to fetch ${url}`); };
+  globalThis.fetch = async (url) => answer(String(url));
+  // every check so far, `d` days further back
+  const later = async (d) => { const { siteHealth } = await local.get('siteHealth'); for (const h of Object.values(siteHealth)) for (const o of [h, h.fail || {}]) for (const k of ['ok', 'at', 'since', 'looked']) if (o[k]) o[k] -= d * day; await local.set({ siteHealth, relchk: {} }); };
+  const run = async () => { await local.set({ relchk: {} }); await runReleaseChecks({}); return (await notices('quiet')).map((n) => [n.id, n.name, n.why, n.series]); };
+  try {
+    await library([['ArenaSolo1', 'arena', 'solo-max', 5], ['GenericSr1', 'gone.example', '/manga/moon', 5]]);
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+    await local.set({ siteHealth: {}, notices: [] });
+    assert.deepEqual(await run(), []);
+    await later(4);
+    assert.deepEqual(await run(), [], 'one check before four days off and one after');
+    await later(1);
+    assert.deepEqual(await run(), [], 'nothing answers at all: this computer has no connection');
+    answer = (url) => (url.includes('arenascan') ? page200(url, '<h1>Solo Max</h1>we changed our pages') : url.includes('gone.example') ? page200(url, chapters('moon')) : page200(url, ''));
+    const got = await run();
+    assert.deepEqual(got.sort(), [['arena', 'Arena Scans', 'layout', 1], ['gone.example', 'gone.example', 'layout', 1]]);
+    await dismiss('quiet');
+    await later(5);
+    assert.deepEqual(await run(), [], 'told once');
+    answer = (url) => (url.includes('arenascan') ? page200(url, chapters('solo-max', 5, 6)) : page200(url, ''));
+    await run();
+    answer = (url) => page200(url, '');
+    for (const d of [0, 2, 2]) { await later(d); await run(); }
+    assert.deepEqual((await run()).map((n) => n[0]), ['arena'], 'it worked in between: a new failure is told again');
+    await library([['GenericSr1', 'gone.example', '/manga/moon', 5]]); // its series moved to another site
+    assert.deepEqual(await run(), []);
+  } finally { globalThis.fetch = real; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, notices: [] }); }
+});
+
+test('automatic sync that has failed for a day is told once, until it works; a refused password too, though Shiori stopped trying', async () => {
+  const { remindSync, runSync } = globalThis.shiori, real = globalThis.fetch;
+  const back = async (ms) => store.setSyncState({ failSince: (await store.getSyncState()).failSince - ms });
+  const told = async () => { await remindSync(); return (await notices('sync')).length; };
+  try {
+    await store.setConfig({ autoSync: true, davUrl: 'https://cloud.example/dav/', user: 'u' }); await store.setToken('t', 'https://cloud.example/dav/');
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await runSync('alarm'); await back(30 * 3600e3); await runSync('alarm');
+    assert.equal(await told(), 0, 'twice, with the computer off in between');
+    await runSync('alarm'); await runSync('alarm');
+    assert.equal(await told(), 1);
+    assert.match((await notices('sync'))[0].error, /can’t be reached/);
+    await dismiss('sync');
+    assert.equal(await told(), 0, 'told once');
+    const dav = (await import('./fakedav.mjs')).fakeDav();
+    await store.setConfig({ davUrl: dav.root, user: dav.user }); await store.setToken(dav.token, dav.root);
+    globalThis.fetch = dav.fetch;
+    assert.equal((await runSync('alarm')).ok, true);
+    globalThis.fetch = async () => new Response('', { status: 401 });
+    await store.setSyncState({ readAt: 0 });
+    await runSync('alarm'); await runSync('alarm');
+    assert.equal(await told(), 0, 'not at once');
+    await back(25 * 3600e3);
+    assert.equal(await told(), 1);
+    globalThis.fetch = dav.fetch;
+    assert.equal((await runSync('manual')).ok, true);
+    assert.equal((await notices('sync')).length, 0, 'gone as soon as it works');
+  } finally { globalThis.fetch = real; await store.setConfig({ autoSync: false, davUrl: '', user: '' }); await store.setToken(''); await local.set({ notices: [] }); }
+});
+
+test('Hiatus is checked once a week: a series you had read to the end that goes on is told, with a way back to Reading', async () => {
+  const real = globalThis.fetch, asked = [], hour = 3600e3;
+  const now = { 'on-break': [50], 'paused-one': [50, 51], 'read-now': [9], 'brand-new': [30] };
+  let up = true;
+  globalThis.fetch = async (url) => { const slug = /arenascan\.com\/manga\/([^/]+)/.exec(String(url))?.[1]; if (slug) asked.push(slug); if (!up) throw new TypeError('Failed to fetch'); return page200(url, chapters(slug, ...(now[slug] || []))); };
+  const run = async (opts = {}) => { asked.length = 0; await runReleaseChecks(opts); return [...asked].sort(); };
+  const back = async (ms) => { const { relchk } = await local.get('relchk'); for (const k of Object.keys(relchk)) relchk[k] -= ms; await local.set({ relchk }); };
+  try {
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+    await library([['OnBreak001', 'arena', 'on-break', 50, 2], ['PausedOne1', 'arena', 'paused-one', 10, 2], ['ReadNow001', 'arena', 'read-now', 9, 1], ['Dropped001', 'arena', 'dropped-one', 3, 5]]);
+    await local.set({ relchk: {}, relerr: {}, siteHealth: {}, notices: [] });
+    assert.deepEqual(await run(), ['on-break', 'paused-one', 'read-now']);
+    await back(7 * hour);
+    assert.deepEqual(await run(), ['read-now'], 'the others wait a week');
+    assert.deepEqual(await run({ force: true }), ['read-now'], 'Check releases is for the release-check folder');
+    now['on-break'].push(51); now['paused-one'].push(52);
+    await back(7 * 24 * hour);
+    up = false; await run(); up = true;
+    assert.ok((await handlers.library()).relerr.OnBreak001, 'and says so meanwhile');
+    await back(61 * 60e3);
+    assert.deepEqual(await run(), ['on-break', 'paused-one', 'read-now'], 'no answer: again in an hour, not in a week');
+    const [n, ...more] = await notices('hiatus');
+    assert.deepEqual([more, n.folder, n.to, n.series], [[], 'Hiatus', 'Reading', [{ name: 'on break', chap: 51, from: 50 }]], 'not the one you paused half-way');
+    assert.equal(await progress('OnBreak001'), 50);
+    await handlers.notice({ nid: n.nid, act: 'fix' });
+    const lib = await store.loadLibrary();
+    assert.deepEqual(['OnBreak001', 'PausedOne1'].map((id) => lib.entries.get(id).folder), [1, 2]);
+    assert.deepEqual(await notices('hiatus'), []);
+    // pinned straight into Hiatus: its first check is no news
+    await library([['BrandNew01', 'arena', 'brand-new', 5, 2]]);
+    await runReleaseChecks({ ids: ['BrandNew01'], force: true });
+    assert.deepEqual([(await store.getEntry('BrandNew01')).latest.chap, await notices('hiatus')], [30, []]);
+  } finally { globalThis.fetch = real; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, notices: [], relchk: {}, relerr: {} }); }
+});
+
 test('a chapter whose page did not load is not read: the browser\'s error page counts nothing, a 404 or 503 asks, a reload that works counts', async () => {
   await library([['ArenaSolo1', 'arena', 'solo-max', 5]]);
   const at = async () => { const e = await store.getEntry('ArenaSolo1'); return [e.progress.chap, e.latest?.chap]; };

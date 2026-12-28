@@ -6,6 +6,7 @@ import { locate, seriesOf, freshNext } from './tracker.js';
 import { privateUrl } from './cover.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
+export const HIATUS_INTERVAL_MS = 7 * 86400e3; // series in Hiatus: does one go on?
 
 /** Cloudflare (and similar) interstitials served with 200/403 instead of the real page. */
 export function isBlockedPage(text) {

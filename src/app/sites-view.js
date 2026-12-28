@@ -1,24 +1,18 @@
 // Settings → Sites: every site you have series on, whether it works (this device's view), and for a
 // built-in site the domain it is used on, with Switch when it moved (see lib/sitehealth.js).
 import { h, clear, send, ago, api, coverUrl } from '../ui/dom.js';
+import { FAIL_TEXT } from '../lib/sitehealth.js';
 import { openMoveAll } from './move-all.js';
 import { $ } from './shared.js';
-
-const KIND = {
-  down: 'is not answering', moved: 'sends Shiori elsewhere (a "we moved" page or another site)',
-  blocked: 'answers new-chapter checks with a bot check', missing: 'says your series are not there (404)',
-  error: 'answers with an error', layout: 'shows no chapter list Shiori can read (its page changed?)',
-  busy: 'asks Shiori to slow down (too many requests)',
-};
 
 // tone: the card's colour; pill: its status in a word or two
 function status(s) {
   const since = s.since ? ` since ${ago(s.since)}` : '';
   if (s.state === 'ok') return { tone: 'ok', pill: 'Working', text: null };
   if (s.state === 'moved') return { tone: 'warn', pill: 'Moved', text: `Not working${since}: ${s.to} shows your series there. Switch to it below.` };
-  if (s.state === 'gone') return { tone: 'err', pill: 'Not working', text: `Not working${since}: it ${KIND[s.fail?.kind] || 'fails'}.${s.builtIn ? ' No other domain of it found yet.' : ''}` };
+  if (s.state === 'gone') return { tone: 'err', pill: 'Not working', text: `Not working${since}: it ${FAIL_TEXT[s.fail?.kind] || 'fails'}.${s.builtIn ? ' No other domain of it found yet.' : ''}` };
   if (s.state === 'blocked') return { tone: 'idle', pill: 'Bot check', text: 'Checks for new chapters are blocked by a bot check. Reading there in your browser still works.' };
-  if (s.state === 'layout') return { tone: 'warn', pill: 'Checks fail', text: `Checks fail${since}: it ${KIND[s.fail?.kind] || KIND.layout}.` };
+  if (s.state === 'layout') return { tone: 'warn', pill: 'Checks fail', text: `Checks fail${since}: it ${FAIL_TEXT[s.fail?.kind] || FAIL_TEXT.layout}.` };
   if (!s.canCheck && !s.builtIn) return { tone: 'idle', pill: 'No checks', text: 'Shiori can\'t check this site for new chapters.' };
   return { tone: 'idle', pill: 'Not checked', text: 'Not checked yet on this device.' };
 }

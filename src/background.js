@@ -3,19 +3,19 @@
 
 import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
-import { normalizeTag, normalizeTags, tagKey, folderChoices, PLANNED, COMPLETED } from './lib/labels.js';
+import { normalizeTag, normalizeTags, tagKey, folderChoices, HIATUS, PLANNED, COMPLETED } from './lib/labels.js';
 import { syncOnce } from './lib/sync.js';
-import { planImport, exportBackup, editEntry, setProgress, setLatest, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, moveEntry, countRead, surprises, adoptKnown, folderDates, GONE } from './lib/library.js';
+import { planImport, exportBackup, editEntry, setProgress, setLatest, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, cameBack, moveEntry, countRead, surprises, adoptKnown, folderDates, GONE } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
-import { applyChapters, fetchChapters, dueEntries, canCheck, CHECK_INTERVAL_MS } from './lib/releases.js';
+import { applyChapters, fetchChapters, dueEntries, canCheck, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
-import { failKind, isFamily, findDomains, verified, moveNotice, siteState, SITE_GONE, iconLinks } from './lib/sitehealth.js';
+import { failKind, isFamily, findDomains, verified, moveNotice, siteState, quiet, SITE_GONE, iconLinks } from './lib/sitehealth.js';
 import { SITES } from './lib/sites.js';
 import { seriesKey } from './lib/merge.js';
 import { diagnostics } from './lib/diagnostics.js';
@@ -75,6 +75,7 @@ api.alarms.onAlarm.addListener((a) => {
   else if (a.name === 'releases') {
     remindBackup().catch((e) => console.warn('[shiori backup]', e));
     checkUpdate().catch((e) => console.warn('[shiori update]', e));
+    remindSync().catch((e) => console.warn('[shiori sync]', e));
     if (navigator.onLine === false) return; // woken up before its Wi-Fi: every series would "fail", the next tick is soon enough
     Promise.resolve(runReleaseChecks({})).finally(() => fillMissingCovers().catch((e) => console.warn('[shiori covers]', e)));
   }
@@ -157,6 +158,27 @@ async function remindBackup(now = Date.now()) {
   if (backupDue) await addNotices([{ kind: 'backup' }]);
 }
 
+// Automatic sync that has failed for a day: your computers drift apart, and only a pill says so. Told once, until it works again.
+const SYNC_QUIET_MS = 86400e3;
+async function remindSync(now = Date.now()) {
+  const cfg = await store.getConfig(), st = await store.getSyncState();
+  // (not for a day the computer was off: 4 tries at least, unless Shiori stopped trying because the password was refused)
+  if (!cfg.autoSync || !st.failSince || now - st.failSince < SYNC_QUIET_MS || !(st.authPaused || st.fails >= 4)) return dropNotice('sync');
+  if (st.failTold) return;
+  await store.setSyncState({ failTold: true });
+  await addNotices([{ kind: 'sync', since: st.failSince, error: st.lastError }]);
+}
+const dropNotice = (kind) => editNotices((list) => list.filter((n) => n.kind !== kind));
+
+/** Series in Hiatus with a new chapter (library.cameBack): one notice for all of them. */
+async function tellHiatus(ids) {
+  if (!ids.length) return;
+  const now = Date.now(), mine = (n) => n.kind === 'hiatus';
+  await editNotices((list) => newest20([...list.filter((n) => !mine(n)), { kind: 'hiatus', ids: [...new Set([...(list.find(mine)?.ids || []), ...ids])], nid: `${now}-h`, at: now }]));
+}
+/** Those of them that are still news: still in Hiatus, not read since. */
+const waiting = (lib, n) => n.ids.map((id) => lib.entries.get(id)).filter((e) => e?.folder === HIATUS && isUnread(e));
+
 async function updateBadge(saved) {
   try {
     const lib = saved || await store.loadLibrary(); // a save hands its library: no second read of it
@@ -188,6 +210,13 @@ function keepingAlive(work) {
   return work().finally(() => clearInterval(t));
 }
 
+async function syncFailed(err) {
+  const error = String(err && err.message || err), st = await store.getSyncState();
+  await store.setSyncState({ lastError: error, running: false, failSince: st.failSince || Date.now(), fails: (st.fails || 0) + (navigator.onLine === false ? 0 : 1), ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
+  console.warn('[shiori sync] failed:', error);
+  return { ok: false, error };
+}
+
 function runSync(reason) {
   if (syncRunning) return syncRunning;
   Promise.resolve(api.alarms.clear('sync-debounce')).catch(() => {}); // the 5-s timer got here first: no second round
@@ -199,28 +228,28 @@ function runSync(reason) {
     if (reason !== 'manual' && (await store.getSyncState()).authPaused) return { skipped: 'password refused' };
     let dav;
     try { dav = await davFromSettings(); } catch (err) { // e.g. an http:// address: say so, don't just not sync
-      const msg = String(err && err.message || err);
-      await store.setSyncState({ lastError: msg, lastAttempt: Date.now() });
-      return { ok: false, error: msg };
+      await store.setSyncState({ lastAttempt: Date.now() });
+      return syncFailed(err);
     }
     if (!dav) return { skipped: 'not configured' };
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
-    const found = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
+    const found = [], back = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
     try {
       // (a new device's covers at 0.6 s each, or one big upload on a slow link, would be cut off every time)
-      const stats = await keepingAlive(() => syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => found.push(...surprises(local, m)) }));
-      await store.setSyncState({ running: false, authPaused: false });
+      const stats = await keepingAlive(() => syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => {
+        found.push(...surprises(local, m));
+        for (const e of m.entries.values()) if (cameBack(local.entries.get(e.id), e)) back.push(e.id); // (your other computer's check found it)
+      } }));
+      await store.setSyncState({ running: false, authPaused: false, failSince: 0, fails: 0, failTold: false });
+      await dropNotice('sync');
       await adopt();
       return { ok: true, stats };
     } catch (err) {
-      const msg = String(err && err.message || err);
-      await store.setSyncState({ lastError: msg, running: false, ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
-      console.warn('[shiori sync] failed:', msg);
-      return { ok: false, error: msg };
+      return await syncFailed(err);
     } finally {
       // a merge is saved as it happens: its notices stand even when a later step of this sync failed
-      await addNotices(found).catch((e) => console.warn('[shiori notices]', e));
+      await addNotices(found).then(() => tellHiatus(back)).catch((e) => console.warn('[shiori notices]', e));
       broadcast({ type: 'sync', running: false });
       updateBadge();
     }
@@ -726,7 +755,7 @@ async function checkOne(entry) {
     if (!cur) return { id: entry.id, changed: false, locked };
     const next = applyChapters(cur, chapters, Date.now(), { complete, wrong: lib.meta.get(entry.id)?.lw });
     if (next) { lib.entries.set(entry.id, next); await store.saveLibrary(lib); }
-    return { id: entry.id, changed: !!next, chapters: chapters.length, locked };
+    return { id: entry.id, changed: !!next, chapters: chapters.length, locked, back: cameBack(cur, next) };
   });
 }
 
@@ -758,9 +787,12 @@ function releaseRun({ ids = null, force = false }) {
     if (!cfg.releaseChecks && !force) return { skipped: true };
     const { relchk = {} } = await api.storage.local.get('relchk');
     const lib = await store.loadLibrary();
+    // the release-check folder; Hiatus once a week, not with Check releases (force: "now", for that folder)
+    const weekly = (e) => e.folder === HIATUS && cfg.releaseFolder !== HIATUS, watched = (e) => e.folder === cfg.releaseFolder || weekly(e);
     const due = ids
       ? ids.map((id) => lib.entries.get(id)).filter((e) => e && canCheck(e))
-      : dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined });
+      : [...dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined }),
+        ...(force ? [] : dueEntries(lib, { folder: HIATUS, checked: relchk, interval: HIATUS_INTERVAL_MS }).filter(weekly))];
     const results = [];
     const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
     if (!ids) movedTo.clear();
@@ -781,11 +813,12 @@ function releaseRun({ ids = null, force = false }) {
       // and again after: the check confirms the newest chapter it found ("caught up"). Per entry: a killed worker resumes next tick
       // no answer: again in an hour, not six (it may well be this computer's connection)
       await noteChecks((chk, errs, locked) => {
-        chk[e.id] = Date.now() - (r.kind === 'down' ? CHECK_INTERVAL_MS - 3600e3 : 0);
+        chk[e.id] = Date.now() - (r.kind === 'down' ? (weekly(e) ? HIATUS_INTERVAL_MS : CHECK_INTERVAL_MS) - 3600e3 : 0);
         if (r.error) { errs[e.id] = { at: Date.now(), error: r.error }; return; }
         delete errs[e.id];
         if (r.locked.length) locked[e.id] = r.locked; else delete locked[e.id];
       });
+      if (r.back) await tellHiatus([e.id]);
       if (!ids) broadcast({ type: 'releases', done: results.length, total: due.length }); // (the library page's Check all)
     }
     // how each site did (this device), and where a site that seems gone went
@@ -794,7 +827,7 @@ function releaseRun({ ids = null, force = false }) {
       for (const [siteId, st] of sites) {
         const h = all[siteId] || (all[siteId] = {});
         if (SITE_GONE.has(h.fail?.kind)) goneBefore.add(siteId);
-        if (st.ok) { h.ok = Date.now(); delete h.fail; } else if (st.fail) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at };
+        if (st.ok) { h.ok = Date.now(); delete h.fail; delete h.told; } else if (st.fail) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at, runs: (h.fail?.runs || 0) + (ids ? 0 : 1) };
       }
     });
     // a site that answers again has not moved; one failure is no move (a single series' check, or the only one due, timed
@@ -805,11 +838,34 @@ function releaseRun({ ids = null, force = false }) {
     const live = (await store.loadLibrary()).entries;
     await noteChecks((chk, errs, locked) => {
       for (const m of [chk, errs, locked]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id];
-      if (!ids) for (const id of Object.keys(errs)) if (live.get(id).folder !== cfg.releaseFolder) delete errs[id];
+      if (!ids) for (const id of Object.keys(errs)) if (!watched(live.get(id))) delete errs[id];
     });
+    await tellQuiet(sites, [...live.values()].filter((e) => watched(e) && canCheck(e)), !!ids);
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
   }).finally(() => { runsGoing--; });
+}
+
+/** Sites whose checks have failed for days (sitehealth.quiet): "nothing new" may not be true there. One notice each, until one works again. */
+async function tellQuiet(sites, checked, asked) {
+  const on = (siteId) => checked.filter((e) => e.siteId === siteId).length;
+  let moved = [];
+  await editNotices((list) => {
+    moved = list.filter((n) => n.kind === 'moved').map((n) => n.id);
+    return list.filter((n) => !(n.kind === 'quiet' && (sites.get(n.id)?.ok || !on(n.id))));
+  });
+  // asked: only a run of its own counts. No site at all answered: that is this computer's connection
+  if (asked || (sites.size > 1 && [...sites.values()].every((st) => !st.ok && st.fail.kind === 'down'))) return;
+  const tell = [];
+  await updateHealth((all) => {
+    for (const siteId of sites.keys()) {
+      const h = all[siteId];
+      if (h.told || !quiet(h) || moved.includes(siteId)) continue; // (moved: that notice says more)
+      h.told = true;
+      tell.push({ kind: 'quiet', id: siteId, name: getAdapter(siteId)?.name || siteId, why: h.fail.kind, since: h.fail.since, series: on(siteId) });
+    }
+  });
+  await addNotices(tell);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -947,7 +1003,7 @@ async function switchSite(siteId, host) {
     lib.sites = { ...(lib.sites || {}), [siteId]: { host, ts: Math.max(Date.now(), (lib.sites?.[siteId]?.ts || 0) + 1) } }; // yours, now: it wins
     await store.saveLibrary(lib);
   });
-  await updateHealth((all) => { const x = all[siteId] ||= {}; delete x.fail; delete x.dismissed; });
+  await updateHealth((all) => { const x = all[siteId] ||= {}; delete x.fail; delete x.told; delete x.dismissed; });
   if ((await store.getConfig()).releaseChecks) {
     const ids = [...(await store.loadLibrary()).entries.values()].filter((e) => e.siteId === siteId).map((e) => e.id);
     runReleaseChecks({ ids, force: true }).catch(() => {});
@@ -1533,14 +1589,24 @@ const handlers = {
     const { notices = [] } = await api.storage.local.get('notices');
     const mine = api.runtime.getManifest().version;
     const synced = notices.some((n) => n.kind === 'backup') && !!(await davFromSettings());
-    const lib = notices.some((n) => n.kind === 'skipped') ? await store.loadLibrary() : null;
-    const open = (n) => { const e = lib.entries.get(n.id); return !!e && !(e.progress?.chap >= n.chap); };
+    const ofSeries = (n) => n.kind === 'skipped' || n.kind === 'hiatus'; // these stand only while the library says so too
+    const lib = notices.some(ofSeries) ? await store.loadLibrary() : null, into = (await store.getConfig()).releaseFolder;
+    const open = (n) => {
+      if (n.kind === 'hiatus') return into !== HIATUS && waiting(lib, n).length > 0;
+      const e = lib.entries.get(n.id);
+      return !!e && !(e.progress?.chap >= n.chap);
+    };
     // one you read up to since goes for good (set back later, it must not come back; it counts in the 20 kept)
-    const done = notices.filter((n) => n.kind === 'skipped' && !open(n)).map((n) => n.nid);
+    const done = notices.filter((n) => ofSeries(n) && !open(n)).map((n) => n.nid);
     if (done.length) await editNotices((list) => list.filter((x) => !done.includes(x.nid)));
-    // not an update you have, nor a backup reminder once the library is on your server too, nor a skip you read up to since
-    return notices.filter((n) => (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced) && (n.kind !== 'skipped' || open(n)))
-      .map((n) => (n.kind === 'skipped' ? { ...n, from: lib.entries.get(n.id).progress?.chap ?? null } : n)); // where you are now
+    const now = (n) => { // where you are now
+      if (n.kind === 'skipped') return { ...n, from: lib.entries.get(n.id).progress?.chap ?? null };
+      if (n.kind !== 'hiatus') return n;
+      const names = new Map(folderChoices(lib.labels, lib.entries.values()));
+      return { ...n, folder: names.get(HIATUS), to: names.get(into) || `Folder ${into}`, series: waiting(lib, n).map((e) => ({ name: e.name, chap: e.latest.chap, from: e.progress.chap })) };
+    };
+    // not an update you have, nor a backup reminder once the library is on your server too
+    return notices.filter((n) => !done.includes(n.nid) && (n.kind !== 'update' || newer(n.version, mine)) && (n.kind !== 'backup' || !synced)).map(now);
   },
   /** Sync settings → Status → Copy diagnostics: for a bug report, nothing from the library (lib/diagnostics.js). */
   async diagnostics() {
@@ -1600,6 +1666,8 @@ const handlers = {
         const ok = n.kind === 'restored' ? trashEntry(lib, n.id) : setProgress(lib, n.id, typeof n.from === 'number' ? n.from : 0, { manual: true });
         if (ok) await store.saveLibrary(lib);
       });
+    } else if (n && act === 'fix' && n.kind === 'hiatus') {
+      await handlers.editMany({ ids: waiting(await store.loadLibrary(), n).map((e) => e.id), folder: (await store.getConfig()).releaseFolder });
     } else if (n && act === 'fix' && n.kind === 'skipped') { // a skip read with the reading box off: Save ch N
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
@@ -1696,7 +1764,8 @@ const handlers = {
     else if (token === null) await store.setToken('');
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
-    await store.setSyncState({ dirsOk: false, etag: null, authPaused: false });
+    await store.setSyncState({ dirsOk: false, etag: null, authPaused: false, failSince: 0, fails: 0, failTold: false });
+    await dropNotice('sync');
     updateBadge(); // it counts the release-check folder
     refreshBoxes(); // and the boxes offer to move a series there
     return { cfg: next };
@@ -1858,4 +1927,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // debugging / e2e hooks (service-worker global only; not reachable from web pages)
-globalThis.shiori = { findNext, store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, checkUpdate, newer, addNotices, rememberListed, trackTab, noteSkip, rememberGap };
+globalThis.shiori = { findNext, store, runSync, runReleaseChecks, fillMissingCovers, handlers, goNext, remindBackup, remindSync, checkUpdate, newer, addNotices, rememberListed, trackTab, noteSkip, rememberGap };

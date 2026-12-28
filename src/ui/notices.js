@@ -1,10 +1,19 @@
 // Notices about what a sync or import changed that you may not expect (top right, in your accent
 // colour). Each stays until you press × (keep the change) or its fix. Text only, never HTML.
 import { api, h, send, fmtChap } from './dom.js';
+import { FAIL_TEXT } from '../lib/sitehealth.js';
+
+const days = (since) => { const n = Math.floor((Date.now() - since) / 86400e3); return n === 1 ? 'a day' : `${n} days`; };
 
 function noticeText(n) {
   if (n.kind === 'update') return { title: `Shiori ${n.version} is out`, body: `You have ${api.runtime.getManifest().version}. Put its files in the same folder, replacing the old ones, then press ↻ on Shiori in your browser's extensions page. Another folder would start an empty library.`, fix: 'Open the download page' };
   if (n.kind === 'backup') return { title: 'Back up your library', body: 'Without sync, your series are only in this browser, and removing Shiori deletes them. Export a backup file now and then, or set up sync.', fix: 'Open Import / Export', page: 'io' };
+  if (n.kind === 'quiet') return { title: `${n.name}: checks for new chapters fail`, body: `None has worked for ${days(n.since)}: the site ${FAIL_TEXT[n.why] || 'fails'}. Until one does, new chapters of your ${n.series} series there don't show. × hides this until a check works again.`, fix: 'Open Sites', page: 'sites' };
+  if (n.kind === 'sync') return { title: 'Sync does not work', body: `It has failed for ${days(n.since)}, so what you read here may not reach your other computers, nor theirs this one. ${n.error}`, fix: 'Open Sync settings', page: 'settings' };
+  if (n.kind === 'hiatus') {
+    const list = n.series.slice(0, 5).map((s) => `${s.name}: ch ${fmtChap(s.chap)}, you are on ${fmtChap(s.from)}`), more = n.series.length - list.length;
+    return { title: n.series.length === 1 ? `New chapters of a series in ${n.folder}` : `New chapters of ${n.series.length} series in ${n.folder}`, body: `${list.join(' · ')}${more ? ` · and ${more} more` : ''}. × leaves ${n.series.length === 1 ? 'it' : 'them'} in ${n.folder}.`, fix: `Move ${n.series.length === 1 ? '' : 'all '}to ${n.to}` };
+  }
   if (n.kind === 'moved') {
     const why = n.why === 'moved' ? 'sends you elsewhere' : 'is not answering';
     return { title: `${n.name} moved?`, body: `${n.from} ${why}. ${n.to} works: it showed ${n.checked} of ${n.of} of your series there.`, fix: `Switch to ${n.to}` };

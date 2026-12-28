@@ -6,7 +6,7 @@ import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl, chapterUrl } from './adapters.js';
 import { SITES } from './sites.js';
-import { PLANNED, COMPLETED } from './labels.js';
+import { HIATUS, PLANNED, COMPLETED } from './labels.js';
 import { seenFor, inOrder, locator } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
 
 export function emptyLibrary() {
@@ -510,6 +510,9 @@ export function isUnread(e, min = 1) {
   // from 1: also half a chapter (10.5 after 10). The 1e-6: 4.6 - 1.6 is 2.9999999999999996
   return l !== null && p !== null && l > p && (min <= 1 || l - p >= min - 1e-6);
 }
+
+/** A series in Hiatus you had read to the end has a new chapter. (One you paused half-way has some waiting anyway: no news. Nor is the first check.) */
+export const cameBack = (before, after) => before?.folder === HIATUS && after?.folder === HIATUS && typeof before.latest?.chap === 'number' && !isUnread(before) && isUnread(after);
 
 /**
  * What a sync or import changed that you may not expect, for a notice that stays until you act:
