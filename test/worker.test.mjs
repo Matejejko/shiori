@@ -1,6 +1,7 @@
 // The background worker itself, in Node with a made-up browser: orders of events a real browser gives too rarely to test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setLatest } from '../src/lib/library.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { dueEntries } from '../src/lib/releases.js';
 
@@ -73,6 +74,20 @@ test('several tabs loading at the same moment: the chapters and the skipped numb
   const { listed, gaps } = await session.get(['listed', 'gaps']);
   assert.deepEqual(listed.map(([, l]) => l.length), [1, 1, 1], 'a chapter seen in two tabs is kept once');
   assert.deepEqual([listed.map(([k]) => k).sort(), gaps.map(([k]) => k).sort()], [names.map((n) => `arena|${n}`), names.map((n) => `arena|${n}`)]);
+});
+
+test('a latest chapter you corrected is skipped by the checks of the background too, while the site lists the wrong one', async () => {
+  const real = globalThis.fetch;
+  try {
+    let list = [5, 6, 1223]; globalThis.fetch = async (url) => page200(url, chapters('solo-max', ...list));
+    await library([['ArenaSolo1', 'arena', 'solo-max', 5]]);
+    const check = async () => { await runReleaseChecks({ ids: ['ArenaSolo1'], force: true }); return (await store.getEntry('ArenaSolo1')).latest.chap; };
+    assert.equal(await check(), 1223);
+    await store.withLock(async () => { const l = await store.loadLibrary(); setLatest(l, 'ArenaSolo1', 6); await store.saveLibrary(l); });
+    assert.equal(await check(), 6);
+    list = [5, 6, 7, 1223];
+    assert.equal(await check(), 7);
+  } finally { globalThis.fetch = real; }
 });
 
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
@@ -202,7 +217,12 @@ test('automatic sync that has failed for a day is told once, until it works; a r
     await runSync('alarm'); await back(30 * 3600e3); await runSync('alarm');
     assert.equal(await told(), 0, 'twice, with the computer off in between');
     await runSync('alarm'); await runSync('alarm');
-    assert.equal(await told(), 1);
+    await store.setConfig({ autoSync: false });
+    assert.equal(await told(), 0, 'automatic sync is off');
+    await store.setConfig({ autoSync: true });
+    for (const f of on.alarm) f({ name: 'releases' }); // (the timer that asks, not this test)
+    for (let i = 0; i < 100 && !(await notices('sync')).length; i++) await wait(20);
+    assert.equal((await notices('sync')).length, 1);
     assert.match((await notices('sync'))[0].error, /can’t be reached/);
     await dismiss('sync');
     assert.equal(await told(), 0, 'told once');
@@ -233,6 +253,7 @@ test('automatic sync that has failed for a day is told once, until it works; a r
     await handlers.saveSettings({ cfg: { davUrl: dav.root, user: dav.user }, token: dav.token + 'new' });
     refuse();
     assert.equal((await late).ok, false);
+    assert.deepEqual([await notices('sync'), (await store.getSyncState()).failSince], [[], 0], 'Save starts anew');
     assert.deepEqual([(await store.getSyncState()).authPaused, (await store.getSyncState()).running], [false, false]);
   } finally { globalThis.fetch = real; await store.setConfig({ autoSync: false, davUrl: '', user: '' }); await store.setToken(''); await local.set({ notices: [] }); }
 });
@@ -252,6 +273,10 @@ test('Hiatus is checked once a week: a series you had read to the end that goes 
     await back(7 * hour);
     assert.deepEqual(await run(), ['read-now'], 'the others wait a week');
     assert.deepEqual(await run({ force: true }), ['read-now'], 'Check releases is for the release-check folder');
+    await back(6 * 24 * hour - 7 * hour);
+    assert.deepEqual(await run(), ['read-now'], 'not after six days');
+    await back(2 * 24 * hour);
+    assert.deepEqual(await run({ force: true }), ['read-now'], 'due, but not asked by Check releases');
     now['on-break'].push(51); now['paused-one'].push(52);
     // Check releases pressed while the timer's run goes on: a run of its own, for its folder
     await local.set({ relchk: { OnBreak001: 0, PausedOne1: Date.now(), ReadNow001: Date.now() } }); asked.length = 0;
