@@ -27,11 +27,11 @@ api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
-// shortcut: Chromium only; Firefox keeps the checks in fetchText and fetchImage until the rules are tested there
-const guarding = !!api.declarativeNetRequest?.updateSessionRules && api.runtime.getURL('/').startsWith('chrome-extension:');
+const guarding = !!api.declarativeNetRequest?.updateSessionRules;
+const own = new URL(api.runtime.getURL('/')).hostname; // who asks, to the browser: Chromium's extension id, Firefox's internal one
 let guard = Promise.resolve();
 const setGuard = (...syncUrls) => (guarding ? (guard = guard
-  .then(() => api.declarativeNetRequest.updateSessionRules({ removeRuleIds: GUARD_IDS, addRules: guardRules(api.runtime.id, syncUrls) }))
+  .then(() => api.declarativeNetRequest.updateSessionRules({ removeRuleIds: GUARD_IDS, addRules: guardRules(own, syncUrls) }))
   .catch((e) => console.warn('[shiori guard]', e))) : guard);
 // another sync server, by Save or anything else that writes the settings: it is the one let through
 api.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.cfg && ch.cfg.newValue?.davUrl !== ch.cfg.oldValue?.davUrl) setGuard(ch.cfg.newValue?.davUrl); });

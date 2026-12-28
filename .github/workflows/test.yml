@@ -24,10 +24,20 @@ jobs:
         run: |
           npm install --global playwright@1.63.0
           playwright install --with-deps chromium
+      - name: Install Firefox, the oldest Shiori promises and a recent one (checked against the sums Mozilla published)
+        run: |
+          get() { # version, archive type, sha256
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/ff.tar" "https://download-installer.cdn.mozilla.net/pub/firefox/releases/$1/linux-x86_64/en-US/firefox-$1.tar.$2"
+            echo "$3  $RUNNER_TEMP/ff.tar" | sha256sum -c
+            mkdir "$RUNNER_TEMP/ff-$1" && tar -xf "$RUNNER_TEMP/ff.tar" -C "$RUNNER_TEMP/ff-$1"
+          }
+          get 128.0 bz2 dce89cff7286c1bd4dd906fb9123e6136f1a1ecb7a6d674c53566c319cc85c4d
+          get 162.0.2 xz 3d49013a713e8b3d17782bfc691fc1990f8a29b95c6548b6916b9c7a15106a31
+          echo "SHIORI_FIREFOX=$RUNNER_TEMP/ff-128.0/firefox/firefox,$RUNNER_TEMP/ff-162.0.2/firefox/firefox" >> "$GITHUB_ENV"
       - name: Start OpenCloud
         run: test/opencloud/start.sh > /dev/null # it prints the test user's token
       - name: Test
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=result.tap test/*.test.mjs
-      - name: Nothing was skipped (without Playwright or OpenCloud their tests skip, and all looks fine)
+      - name: Nothing was skipped (without Playwright, Firefox or OpenCloud their tests skip, and all looks fine)
         run: grep -x '# skipped 0' result.tap
