@@ -94,6 +94,7 @@ export async function load() {
 let pillWas = null;
 function renderSyncPill() {
   const s = syncSummary(state.st.sync, state.st.cfg, state.st.hasToken);
+  $('cloud').hidden = !(state.st.cfg.davUrl && state.st.cfg.user && state.st.hasToken); // Import: backups in your cloud
   if (s.cls === 'err' && pillWas && pillWas !== 'err') announce(s.text); // a sync that starts failing is said; the others stay quiet
   pillWas = s.cls;
   $('sync').className = 'pill ' + s.cls;

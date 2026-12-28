@@ -121,6 +121,11 @@
         <p id="csvNote" class="muted small" hidden>A CSV needs a column with each series' address on the site you read it on (Address, URL or Link; a tracker's page, such as MyAnimeList's, is left out); Name, Chapter, Folder (or Status), Tags, Score, Started and Finished are read too. It only adds: a series you already have moves on only to a further chapter, and nothing else of it changes.</p>
         <p class="muted small">You get a dry-run summary first; nothing changes until you confirm.</p>
         <input id="file" type="file" accept=".json,application/json,.csv,text/csv">
+        <div id="cloud" class="stack" hidden>
+          <div><button id="cloudOpen" type="button" class="ghost">Backups in your cloud…</button> <span id="cloudMsg" class="muted small" aria-live="polite"></span></div>
+          <label id="cloudPick" hidden>Backup <select id="cloudList"></select></label>
+          <p id="cloudNote" class="muted small" hidden>Each is your library as it was before that day's first change, or just before an import. <em>Replace</em> brings back series deleted since, and deletes the ones added since; what you read or edited since stays.</p>
+        </div>
         <div class="row tight">
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
@@ -286,7 +291,7 @@
         <ul>
           <li><code>library.json</code>: your series, progress, folders, tags and settings that sync.</li>
           <li><code>covers/</code>: the cover images, uploaded once.</li>
-          <li><code>backups/</code>: a copy of <code>library.json</code> from each of the last 14 days you changed something. <strong>This is your undo:</strong> download one and use Import → <em>Replace</em>.</li>
+          <li><code>backups/</code>: a copy of <code>library.json</code> from each of the last 14 days you changed something. <strong>This is your undo for a delete or an import:</strong> Import / Export → <em>Backups in your cloud</em> → <em>Replace</em>. (What you read or edited since stays: use it for series that are gone, not to turn back an edit.)</li>
         </ul>
         <p>Don't edit these files by hand. Deleting the folder doesn't delete your library: the next sync uploads it again from this browser.</p>
       </section>

@@ -64,7 +64,7 @@ async function dryRun() {
         try {
           await importFile({ mode, source, apply: true, planId: s.planId });
           clear(box).append(h('p', { class: 'ok-text', text: `Imported. Library now has ${(await send('state')).count} entries.` }));
-          fileText = null; $('file').value = ''; // switching Merge/Replace must not re-offer the same file
+          fileText = null; $('file').value = ''; clearCloud(); // switching Merge/Replace must not re-offer the same file
           state.covers = {};
           await load();
         } catch (e) {
@@ -75,8 +75,34 @@ async function dryRun() {
     ),
   ));
 }
+// a copy from your own server goes the way of a file: dry run first
+const clearCloud = () => { $('cloudList').value = ''; $('cloudMsg').textContent = ''; };
+$('cloudOpen').addEventListener('click', async () => {
+  $('cloudOpen').disabled = true; $('cloudMsg').textContent = 'Looking…';
+  try {
+    const list = await send('cloudBackups'), day = { dateStyle: 'medium' };
+    const label = (b) => (b.at ? `${new Date(b.at).toLocaleString([], { ...day, timeStyle: 'short' })}, before an import` : new Date(`${b.day}T12:00`).toLocaleDateString([], day));
+    clear($('cloudList')).append(h('option', { value: '', text: 'Choose one…' }), ...list.map((b) => h('option', { value: b.name, text: `${label(b)} (${Math.ceil((b.size || 0) / 1024)} KB)`, dataset: { size: String(b.size || 0) } })));
+    $('cloudPick').hidden = $('cloudNote').hidden = !list.length;
+    $('cloudMsg').textContent = list.length ? '' : 'None yet: the first is made when a sync changes your library there.';
+  } catch (e) { $('cloudMsg').textContent = e.message; } finally { $('cloudOpen').disabled = false; }
+});
+$('cloudList').addEventListener('change', async () => {
+  const { value: name, selectedOptions: [o] } = $('cloudList');
+  $('file').value = ''; fileText = null; dryRun(); // (empties the summary)
+  if (!name) return;
+  $('cloudMsg').textContent = 'Downloading…';
+  let text = null, err = null;
+  try { text = await send('cloudBackup', { name, size: o.dataset.size }); } catch (e) { err = e; }
+  if ($('cloudList').value !== name) return; // another one, or a file, was picked meanwhile
+  $('cloudMsg').textContent = err ? err.message : '';
+  if (err) return;
+  document.querySelector('input[name=source][value=shiori]').checked = true; sourceChanged();
+  fileText = text;
+  dryRun();
+});
 // the browser says nothing when the same file is picked again (a CSV fixed after its dry run): forget it first
-$('file').addEventListener('click', () => { $('file').value = ''; fileText = null; dryRun(); });
+$('file').addEventListener('click', () => { clearCloud(); $('file').value = ''; fileText = null; dryRun(); });
 $('file').addEventListener('change', async () => {
   const file = $('file').files[0];
   let text = null, err = null;

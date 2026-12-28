@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
-import { syncOnce, fromDoc } from '../src/lib/sync.js';
+import { listBackups, readBackup, syncOnce, fromDoc } from '../src/lib/sync.js';
 import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
 import { libraryFingerprint } from '../src/lib/merge.js';
 import { fakeDav } from './fakedav.mjs';
@@ -146,6 +146,10 @@ function scenarios(label, makeDav) {
     assert.ok(pre, 'pre-import snapshot');
     const snapText = (await dav.getText(`${sdir}/backups/${pre}`)).text;
     assert.equal(snapText, before2);
+    const [imp, daily] = await listBackups(dav, sdir); // as Import / Export lists them
+    assert.deepEqual([imp.name, daily.name, daily.day, daily.at], [pre, `library-${day}.json`, day, undefined]);
+    assert.ok(Math.abs(imp.at - Date.now()) < 60e3 && imp.size > 0);
+    assert.equal(await readBackup(dav, pre, imp.size, sdir), before2);
 
     // restoring it: Import -> Replace with the snapshot file
     const B = new Store(new MemoryArea());

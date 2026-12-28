@@ -4,7 +4,7 @@
 import { Store } from './lib/store.js';
 import { WebDav, findDavRoot } from './lib/webdav.js';
 import { normalizeTag, normalizeTags, tagKey, folderChoices, HIATUS, PLANNED, COMPLETED } from './lib/labels.js';
-import { syncOnce } from './lib/sync.js';
+import { syncOnce, listBackups, readBackup } from './lib/sync.js';
 import { planImport, exportBackup, editEntry, setProgress, setLatest, trashEntry, trashEntries, keepOne, titleKey, restoreEntry, takeSeen, purgeTrash, addEntry, newId, findBySeries, isUnread, cameBack, moveEntry, countRead, surprises, adoptKnown, folderDates, GONE } from './lib/library.js';
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
@@ -194,6 +194,11 @@ async function updateBadge(saved) {
 // sync
 
 let syncRunning = null;
+async function needDav() {
+  const dav = await davFromSettings();
+  if (!dav) throw new Error('Sync is not set up.');
+  return dav;
+}
 async function davFromSettings() {
   const cfg = await store.getConfig();
   const { secret } = await api.storage.local.get('secret');
@@ -1689,6 +1694,9 @@ const handlers = {
     upload.parts.push(part);
     return true;
   },
+  /** The copies of the library Shiori keeps on your server; one of them goes through importFile like a file. */
+  async cloudBackups() { return listBackups(await needDav()); },
+  async cloudBackup({ name, size }) { return keepingAlive(async () => readBackup(await needDav(), name, size)); },
   async importFile({ text, upload: id, parts, mode, source, apply, planId }) {
     if (id !== undefined) {
       if (upload.id !== id || upload.parts.length !== parts) throw new Error('The file did not arrive whole: try again.');

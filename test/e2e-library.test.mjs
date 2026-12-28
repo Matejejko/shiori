@@ -715,6 +715,46 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await sw.evaluate(async () => { await self.shiori.store.setConfig({ releaseChecks: false }); await chrome.storage.local.set({ relerr: {} }); });
   });
 
+  await t.test('Import: a backup in your cloud brings back a series deleted for good; reading since stays; a name that is no backup is refused', async () => {
+    const ts = Date.now() - 5000;
+    await library([{ id: 'GoneByAcc1', progress: { chap: 7, ts } }, { id: 'StaysHere1', progress: { chap: 3, ts } }]);
+    const pc = await twoComputers();
+    await app.click('#openSettings'); await app.click('#menu [data-tab=io]');
+    await app.reload(); await app.waitForSelector('#cloud:not([hidden])'); // (sync is set up now)
+    await app.click('#cloudOpen');
+    await app.waitForFunction(() => /None yet/.test(document.querySelector('#cloudMsg').textContent));
+    await sw.evaluate(async () => {
+      const { handlers } = self.shiori;
+      await handlers.setProgress({ id: 'StaysHere1', chap: 4, manual: true });
+      await handlers.remove({ id: 'GoneByAcc1' });
+      await handlers.purgeTrash({ id: 'GoneByAcc1' });
+    });
+    await pc.both();
+    assert.ok(!(await pc.there.getEntry('GoneByAcc1')));
+    dav.files.set('Shiori/backups/library-2020-01-02T03-04-05-678-before-import.json', dav.files.get('Shiori/library.json'));
+    dav.files.set('Shiori/backups/notes.txt', dav.files.get('Shiori/library.json'));
+    await app.click('#cloudOpen');
+    await app.waitForSelector('#cloudPick:not([hidden])');
+    const options = await app.$$eval('#cloudList option', (l) => l.map((o) => [o.value, o.textContent]));
+    assert.equal(options.length, 3, JSON.stringify(options));
+    assert.match(options[2][1], /2020.*, before an import \(\d+ KB\)/);
+    await app.check('input[name=mode][value=replace]');
+    await app.selectOption('#cloudList', options[1][0]);
+    await app.waitForFunction(() => /Server snapshot/.test(document.querySelector('#summary').textContent));
+    assert.match(await app.textContent('#summary'), /Restored \(were deleted\)1/);
+    assert.equal(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).entries.size), 1, 'nothing yet');
+    await app.click('#summary button');
+    await app.waitForSelector('#summary .ok-text');
+    assert.equal(await app.inputValue('#cloudList'), '', 'the same one is not offered again by switching Merge/Replace');
+    await pc.both();
+    assert.equal((await pc.there.getEntry('GoneByAcc1')).progress.chap, 7);
+    assert.equal((await pc.there.getEntry('StaysHere1')).progress.chap, 4);
+    const no = await sw.evaluate(() => Promise.all(['../library.json', 'library-2020-01-03.json'].map((name) => self.shiori.handlers.cloudBackup({ name }).then(() => 'read', (e) => e.message))));
+    assert.match(no[0], /Not a backup/); assert.match(no[1], /not on your server any more/);
+    await app.check('input[name=mode][value=merge]');
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('a folder whose last series left it shows the whole library; an empty import file is refused in words; no server, no "Sync error"', async () => {
     await library([{ id: 'LastOne001', name: 'Last One', folder: 78 }, { id: 'StaysHere1', name: 'Stays' }]);
     await app.click('#folderTabs button[data-folder="78"]');
