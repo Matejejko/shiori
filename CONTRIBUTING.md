@@ -8,9 +8,9 @@ build a bigger feature, open an issue first, so we can agree on it before you sp
 - **A site stopped working:** use the **A site stopped working** issue form. Give a series page of that
   site (no personal data).
 - **Anything else:** use the **Something else is wrong** form.
-- In both, paste the text from **Copy diagnostics** (☰ → Sync → Status). It has your Shiori and browser
+- In both, paste the text from **Copy diagnostics** (☰ → Sync settings → Status). It has your Shiori and browser
   version and how each site and the last sync did. It has no series names, addresses, server, username
-  or password, and you see all of it before anything is copied.
+  or password, and the page shows all of it: read it before you paste it.
 - **Security problems:** don't post the details in a public issue. Report them privately through
   GitHub's **Report a vulnerability** (the repository's Security tab) if it is offered there; otherwise
   open an issue without the details and ask for a private way to send them.

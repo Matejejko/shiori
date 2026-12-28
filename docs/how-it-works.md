@@ -140,7 +140,7 @@ the library meanwhile):
 
 - **merge**: file entries merge in exactly like a sync. Series you deleted (on any device) are *not* re-added
   from a Shiori backup. A **MangaPin** export gives every series new ids each time it is made, so a series
-  you deleted in Shiori is listed under *Added* in the dry run and would come back: check that list
+  you deleted in Shiori is listed under *New* in the dry run and would come back: check that list
   before applying.
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).

@@ -11,7 +11,8 @@ for self-hosted servers.
 
 - **Pin a series:** open its page (or any chapter), point at or click Shiori's small tab at the
   bottom-right edge of the page (or bottom-left: ☰ → Settings → Reading indicator), and click **Pin** in
-  the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
+  the box that opens, and choose the folder and the chapter you are at. Or pin it in Shiori's popup, with a name
+  and folder; it starts at the chapter page you are on, or further on if you had read further there.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
   forward, and only to the next chapter by itself: a skip ahead (22 → 66, or chapter 103 of a series you
@@ -31,9 +32,10 @@ for self-hosted servers.
   automatic sync has failed for a day, one leads to the Sync settings. Each comes once, until it works again.
 - **A wrong latest chapter** (the site listed 1223 for 123, so the cover says +1100): the series → *Edit details* →
   **Latest chapter**. Yours counts on all your computers, and checks skip the wrong one until the site lists a newer
-  chapter than it. A computer with a Shiori older than 0.9.0 goes on showing the wrong one until you update it.
-- **The library** (popup → Library): folders across the top, search (names and tags; **/** goes
-  to it), tag and site filters, *Unread only*.
+  chapter than it. Shiori forgets the correction when you delete the series and restore it, or move it to another
+  site: correct it again if the wrong number returns. A computer with a Shiori older than 0.9.0 goes on showing the wrong one until you update it.
+- **The library** (popup → Library): folders across the top, search (names, tags, site and address; **/**
+  goes to it), tag and site filters, *Unread only*.
   **Grid / List** switches between covers and rows (each computer keeps its own choice); a row shows the
   new chapters and when you last read it. Sort: recently updated, name, most unread, recently added, latest
   release, or **Last read**.
@@ -74,6 +76,14 @@ for self-hosted servers.
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*. For all of a site's series: ☰ → Sites → **Move all…** (see
   [Moving all series of a site](how-it-works.md#moving-all-series-of-a-site)).
+- **The box on manga pages:** ☰ → Settings → Reading indicator turns it off, keeps it always full, puts it left or
+  right, and sets whether the small tab opens when the mouse comes near or only on a click. After a new chapter of a
+  series in another folder it offers **Move to Reading**; when you are caught up, the next series with new chapters
+  (that too can be turned off). See [Reading indicator](how-it-works.md#reading-indicator-on-manga-pages).
+- **Folders:** ☰ → Settings → Folder names renames them and adds your own, on all your computers. Hiatus, Planned and
+  Completed keep their meaning when renamed. A series' *Type* (Comic, Novel, Anime) is in *Edit details*.
+- **Something is wrong?** ☰ → Sync settings → Status → **Copy diagnostics** and **Report a problem**. The text has no
+  series names, addresses, server or password.
 - **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
 - **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, a
   chart by day (30 days), week or month (12 each), and totals. The reading log counts from the version that added it

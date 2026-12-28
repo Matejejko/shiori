@@ -30,7 +30,7 @@ and keeps your library the same on every computer. No account, no server, no tra
 - 📖 **Follows your reading by itself.** Open a chapter, read it, and Shiori saves the chapter after 5
   seconds. A small box on the manga page shows where you are and takes you to the next chapter in one click.
 - 🔔 **New chapters.** Every 6 hours Shiori checks your series for new chapters. The badge on a cover
-  (**+3**) shows how many are waiting, and the popup lists what you have left to read. Paid early-access chapters count
+  (**+3**) shows how many are waiting, and the popup lists what you have left to read in *Reading*. Paid early-access chapters count
   only once they are free to read. Series in *Hiatus* are checked once a week: a notice tells you when one goes on.
 - 🩺 **Says so when it can't look.** When the checks of a site, or your sync, have failed for days, a notice tells
   you, so "nothing new" really means nothing new.
@@ -64,7 +64,7 @@ and keeps your library the same on every computer. No account, no server, no tra
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/popup-dark.webp">
   <img src="docs/screenshots/popup-light.webp" alt="The popup: the series on this page with its progress, and the list of series with unread chapters">
 </picture>
-<br><sub>The series on this page, and everything with chapters waiting.</sub>
+<br><sub>The series on this page, and what has chapters waiting in <i>Reading</i>.</sub>
 </td>
 </tr>
 </table>
@@ -166,7 +166,8 @@ exports it, sends it only over https, and only to the server you saved it for.
 ## Using Shiori
 
 - **Pin a series:** open its page (or any chapter), point at or click Shiori's small tab at the edge of
-  the page, and click **Pin** in the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
+  the page, and click **Pin** in the box that opens, and choose the folder and the chapter you are at. Or pin it in
+  Shiori's popup, with a name and folder.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
   forward, and only to the next chapter by itself: a skip ahead (22 → 66, or chapter 103 of a series you
@@ -214,7 +215,7 @@ only your cloud receives your library.
 
 ## More
 
-- [Shiori guide](docs/guide.md): every feature, Firefox details, and certificates for self-hosted servers.
+- [Shiori guide](docs/guide.md): every feature in more detail, Firefox, and certificates for self-hosted servers.
 - [How Shiori works](docs/how-it-works.md): data format, how syncing and merging work, reading
   tracking, the reading box, covers, sites that move, and the full site table.
 - [Developing Shiori](docs/development.md): tests and code layout.
