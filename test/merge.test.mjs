@@ -1,3 +1,4 @@
+import { freshNext } from '../src/lib/tracker.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prng } from './helpers.mjs';
@@ -168,6 +169,15 @@ test('a corrected latest chapter stays corrected: on the other computer, after c
   lib.entries.set(ID, { ...wrongOne, latest: { chap: 123, ts: 995 } });
   setLatest(lib, ID, 124, 5000);
   assert.deepEqual([lib.meta.get(ID).lw, applyChapters(lib.entries.get(ID), list(123, 124, 1223), 6000, { wrong: lib.meta.get(ID).lw })?.latest.chap ?? 124], [1223, 124]);
+  // corrected twice (125 was a typing mistake): the site's wrong one is still skipped
+  lib.entries.set(ID, wrongOne); lib.meta.set(ID, { r: 1000 });
+  setLatest(lib, ID, 125, 5000); setLatest(lib, ID, 123, 5100); setLatest(lib, ID, 124, 5200);
+  assert.equal(lib.meta.get(ID).lw, 1223);
+  // the other computer's later check of the site put the wrong one back as Next only: it is not offered, and opening it asks
+  const mixed = m({ entry: { ...wrongOne, latest: { chap: 123, ts: 995 }, next: { chap: 123, ts: 2000 } }, meta: { r: 1000, lm: 2000, lw: 1223 } }, { ...other, entry: { ...other.entry, next: { chap: 1223, ts: 3000 } } }).entry;
+  assert.deepEqual([mixed.latest.chap, mixed.next.chap, freshNext(mixed)], [123, 1223, false]);
+  assert.equal(freshNext({ ...mixed, progress: undefined }), false, 'nor as Start reading');
+  assert.equal(freshNext({ ...mixed, latest: { chap: 1223 } }), true);
   for (const bad of [-1, NaN, '5', 124]) assert.equal(setLatest(lib, ID, bad, 7000), false);
 });
 

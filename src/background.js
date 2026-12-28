@@ -1607,7 +1607,7 @@ const handlers = {
       urls: Object.fromEntries(lib.order.map((id) => {
         const e = lib.entries.get(id);
         // as the reading box: a next found before you set progress back would skip chapters (and reading it undo that)
-        const next = e.next && (!e.progress || (e.next.chap > e.progress.chap && freshNext(e))) ? e.next : null;
+        const next = e.next && (!e.progress || e.next.chap > e.progress.chap) && freshNext(e) ? e.next : null;
         return [id, { series: liveUrl(e.siteId, e.url) || seriesUrl(e, { link: true }), next: chapLink(e, next), last: e.progress?.chap === 0 && !e.progress.slug ? null : chapLink(e, e.progress) }]; // (0 typed in: to start over)
       })),
     };

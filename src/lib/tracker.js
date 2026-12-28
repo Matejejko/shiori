@@ -310,8 +310,9 @@ export function noteSeen(seen, url, now = Date.now()) {
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 // the stored next chapter was found for the progress at the last release check: after progress moved
-// back (Edit, Undo) it can skip chapters, unless it is the very next one
-export const freshNext = (e) => (e.next.ts || 0) >= (e.progress?.ts || 0) || e.next.chap <= Math.floor(e.progress.chap) + 1;
+// back (Edit, Undo) it can skip chapters, unless it is the very next one. Past the latest chapter: the wrong one you corrected
+// (library.setLatest), found again by a device that did not know of it yet
+export const freshNext = (e) => !(e.next.chap > e.latest?.chap) && ((e.next.ts || 0) >= (e.progress?.ts || 0) || e.next.chap <= Math.floor(e.progress.chap) + 1);
 
 /**
  * What the indicator on a manga page shows, or null where it shows nothing (pages that are not a
@@ -325,7 +326,7 @@ export function pageInfo(lib, url, { generic = false } = {}) {
   const here = match && match.kind === 'chapter' && isNum(match.chap) ? match.chap : null;
   if (entry) {
     const read = isNum(entry.progress?.chap) ? entry.progress.chap : null;
-    const next = entry.next && isNum(entry.next.chap) && (read === null || (entry.next.chap > read && freshNext(entry))) ? entry.next : null;
+    const next = entry.next && isNum(entry.next.chap) && (read === null || entry.next.chap > read) && freshNext(entry) ? entry.next : null;
     let nextUrl = null;
     try { nextUrl = next ? chapterUrl(entry, next) : null; } catch { /* no link for it */ }
     if (nextUrl && !/^https?:\/\//i.test(nextUrl)) nextUrl = null;

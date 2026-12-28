@@ -338,7 +338,7 @@ export function setLatest(lib, id, chap, now = Date.now()) {
   out = withField(out, 'ts', ts);
   lib.entries.set(id, out);
   const { lw, ...m } = metaOf(e, lib.meta.get(id));
-  const wrong = was > chap ? was : lw; // (put up by one later: the site may still list the wrong one)
+  const wrong = was > chap && !(lw > was) ? was : lw; // (corrected once more: the site may still list the first wrong one)
   lib.meta.set(id, { ...m, lm: ts, ...(wrong > chap ? { lw: wrong } : {}) });
   return true;
 }
