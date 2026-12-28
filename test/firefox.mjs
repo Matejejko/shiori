@@ -61,5 +61,7 @@ export async function firefox(bin, { ext, id, hosts = [] }) {
   const tab = async () => { const { handle } = await cmd('WebDriver:NewWindow', { type: 'tab', focus: true }); await cmd('WebDriver:SwitchToWindow', { handle, focus: true }); return handle; };
   const front = (handle) => cmd('WebDriver:SwitchToWindow', { handle, focus: true });
   const here = async () => (await cmd('WebDriver:GetWindowHandle')).value;
-  return { run, go, tab, front, here, close, page: (path) => `moz-extension://${UUID}/${path}` };
+  /** The mouse, over these points one after the other. */
+  const mouse = (points) => cmd('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: points.map(([x, y]) => ({ type: 'pointerMove', x, y, duration: 20 })) }] });
+  return { run, go, tab, front, here, mouse, close, page: (path) => `moz-extension://${UUID}/${path}` };
 }

@@ -1,8 +1,9 @@
 // The reading indicator on manga pages (bottom right or left). The background injects
 // renderPageIndicator(info) into the tab with scripting.executeScript, so the function must be
 // self-contained: no imports, no outside variables. It runs in the extension's isolated world,
-// renders into a closed shadow root (the page can't read your progress from it or restyle its
-// inside, though it can hide or cover the box, which sits in the page's DOM),
+// renders into a closed shadow root (the page can't restyle its inside, though it can hide or cover the box, which
+// sits in the page's DOM). In Firefox a page can still get at that inside, and read it: event.originalTarget (in 128 also
+// caretPositionFromPoint()) hands it out. So nothing here acts on an event a script made (isTrusted). It
 // sets text only (never HTML). Its actions — Pin (with name, folder, starting chapter), Edit (folder,
 // chapter) and Save ch N — only ask the background, which acts on this tab's own page.
 
@@ -147,7 +148,8 @@ export function renderPageIndicator(info) {
     /* narrow screens: the box wraps; × stays in its top corner instead of on a line of its own */
 `;
 
-  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', (e) => { st.mouse = e.detail > 0; onClick(e); }); return b; };
+  // b.press (seen by this script only, not by the page): the button's work, for this box's own use
+  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.press = (e) => { st.mouse = e?.detail > 0; if (!b.disabled) onClick(e); }; b.addEventListener('click', (e) => { if (e.isTrusted) b.press(e); }); return b; };
   const link = (text, cls, act, url) => {
     const a = el('a', cls, text); a.href = url; a.dataset.act = act;
     if (act === 'continue' || act === 'next') a.addEventListener('click', (e) => { if (panel) { e.preventDefault(); viaReader(); } });
@@ -268,7 +270,7 @@ export function renderPageIndicator(info) {
     const acts = el('div', 'acts');
     // back to the small box, with what the background sent meanwhile; focus back on Pin / Edit
     const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.sig = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
-    const x = button('×', 'x', 'close', () => cancel.click());
+    const x = button('×', 'x', 'close', () => cancel.press());
     x.setAttribute('aria-label', 'Close this form');
     head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), x);
     // only what you changed is sent: your progress can move on (the 5-s save) while this is open
@@ -304,7 +306,7 @@ export function renderPageIndicator(info) {
     });
     acts.append(cancel, ok);
     if (kind === 'pin') box.append(head, field('Name (from the page if empty)', name), row, acts); else box.append(head, row, acts);
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel.click(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); ok.click(); } });
+    box.addEventListener('keydown', (e) => { if (!e.isTrusted) return; if (e.key === 'Escape') { e.preventDefault(); cancel.press(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); ok.press(); } });
     setTimeout(() => (kind === 'pin' ? name : folder).focus(), 0);
     return box;
   }
@@ -455,7 +457,7 @@ export function renderPageIndicator(info) {
     if (want && !st.form) { const n = st.root.querySelector(`[data-act="${want}"]`); if (n) n.focus(); }
     // for the extension's own tests (this isolated world is invisible to the page)
     st.text = () => textOf(box);
-    st.click = (act) => { const n = st.root.querySelector(`[data-act="${act}"]`); if (n) n.click(); return !!n; };
+    st.click = (act) => { const n = st.root.querySelector(`[data-act="${act}"]`); if (n) (n.press || n.click).call(n); return !!n; };
     st.set = (name, value) => { const n = st.root.querySelector(`[name="${name}"]`); if (n) { n.value = value; } return !!n; };
   }
   draw();

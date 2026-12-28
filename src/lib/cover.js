@@ -47,14 +47,16 @@ export function privateUrl(url) {
  * Browser rules (declarativeNetRequest) that stop Shiori's own requests to the same addresses, a redirect's next hop
  * included (fetch itself can't stop there), but those to the sync server: the saved one and one being tried.
  */
-export const GUARD_IDS = [1, 2, 3, 4, 5];
+export const GUARD_IDS = [1, 2, 3, 4, 5, 6];
 export function guardRules(ownId, syncUrls = []) {
   // the address's host, wherever the URL puts it (no part can run past it); two regexes: Chrome refuses one over
-  // 2 KB compiled, which one for both is
+  // 2 KB compiled, which one for both is. Such a refusal drops every rule: keep them short
   const at = (host) => ({ regexFilter: `^https?://(?:[^/?#@]*@)?(?:${host})\\.?(?::\\d+)?(?:[/?#]|$)`, isUrlFilterCaseSensitive: false });
   const block = (id, condition) => ({ id, priority: 1, action: { type: 'block' }, condition: { ...condition, initiatorDomains: [ownId] } });
   const origins = [...new Set(syncUrls.map((u) => { try { return new URL(u).origin; } catch { return 'null'; } }))].filter((o) => o !== 'null');
-  return [block(1, at(V4)), block(2, at(ONE)), block(3, { requestDomains: NAMES }),
+  return [block(1, at(V4)), block(2, at(ONE)), block(3, { requestDomains: NAMES.flatMap((n) => [n, `${n}.`]) }),
+    // NAMES again: Firefox takes "nas.lan." for another name than "lan" and 128 looks only one level up (x.y.lan)
+    block(6, { regexFilter: '^https?://[^/?#]*\\.(?:local(?:host|domain[46]?)?|(?:my)?fritz\\.box|lan|int(?:ernal|ranet)|private|corp|home(?:\\.arpa)?|ip)\\.?[:/]', isUrlFilterCaseSensitive: false }),
     ...origins.slice(0, 2).map((o, i) => ({ id: 4 + i, priority: 2, action: { type: 'allow' }, condition: { urlFilter: `|${o}/` } }))];
 }
 

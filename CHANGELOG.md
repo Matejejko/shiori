@@ -30,6 +30,11 @@ showing the wrong number for a latest chapter you corrected.
 
 - **Shiori's own requests can no longer be sent to your home network by a redirect in Firefox either.** The browser
   rules for it worked in Chrome only.
+  Names such as `nas.lan.`, with a dot at the end, are covered too.
+- **A manga page can no longer press the reading box's buttons in Firefox.** 0.8.1 closed one way in; Firefox has
+  another: when your mouse passed over the box, a script on the page could change the chapter and folder of the series
+  of that page. A script can still *read* the box in Firefox: your progress there, the series *Next: …* names, and your
+  folder names while Pin or Edit is open. The box turned off (☰ → Settings → Reading indicator) shows a page nothing.
 - Every change is now tested in Firefox 128 and a recent version too.
 
 ## 0.8.1

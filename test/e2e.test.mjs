@@ -2564,10 +2564,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
         'https://172.31.255.255/', 'https://172.32.0.1/', 'https://100.64.0.1/', 'https://100.128.0.1/', 'https://0.0.0.0/', 'http://[::1]:3000/', 'http://[fd00::1]/', 'http://localhost:1/',
         'http://router/', 'http://router./admin', 'https://nas.local/', 'https://NAS.Local./x', 'https://a.b.home.arpa/', 'https://x.fritz.box/', 'https://myfritz.box/', 'https://speedport.ip/',
         'https://user:pw@192.168.1.1/', 'https://comix.to/', 'https://example.com/a.local/', 'https://127.0.0.1.nip.io/', 'https://local.example.com/', 'https://manga.box/',
-        'https://example.com/?u=http://192.168.1.1/', 'https://fritz.box.example.com/', 'https://192.168.1.1.example.com/'];
+        'https://example.com/?u=http://192.168.1.1/', 'https://fritz.box.example.com/', 'https://192.168.1.1.example.com/',
+        'https://x.y.lan./', 'https://a.intranet:8443/', 'https://a.localdomain6/', 'https://www.who.int/', 'https://x.homes/', 'https://a.planet/'];
       const matched = await sw.evaluate((urls) => Promise.all(urls.map(async (url) => (await chrome.declarativeNetRequest.testMatchOutcome({ url, type: 'xmlhttprequest', initiator: `chrome-extension://${chrome.runtime.id}` })).matchedRules.map((m) => m.ruleId))), urls);
       const blocks = (await rules()).filter((r) => r.action.type === 'block').map((r) => r.id);
-      assert.equal(blocks.length, 3, 'the rules are set');
+      assert.equal(blocks.length, 4, 'the rules are set');
       assert.deepEqual(urls.filter((u, i) => (matched[i].length > 0 && matched[i].every((id) => blocks.includes(id))) !== privateUrl(u)), []);
       // Add series on that site: the site is asked, the router never
       assert.match(await tryAdd(), /couldn't read the series name from that page \(e2e-redirect\.example:\d+ is not answering/);

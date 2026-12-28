@@ -371,11 +371,13 @@ The chapter to continue with comes from what Shiori knows, else from the series 
 (and the chapter data some sites embed), at most one chapter on; a gap gives no Continue rather than a
 wrong one. × makes the box small; ☰ → **Settings** turns it off.
 
-It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
-it or restyle its inside (it can still hide or cover the box, which sits in the page; Shiori refuses to act
-while the box is made invisible), and its actions (Pin, Edit, Save ch N, Move) only ever act on the series
-of the tab it is on, checked again in the background. **Next: …** is opened by the background too, so the
-page never learns which series you read next.
+It lives in a closed shadow root in the extension's isolated world: the page can't restyle its inside (it can still
+hide or cover the box, which sits in the page; Shiori refuses to act while the box is made invisible), and a script
+can't press its buttons. In Chrome the page can't read it either. **In Firefox it can**, once your mouse passes over it
+(in Firefox 128 also without): your progress there, the name after *Next:*, and your folder names while Pin or Edit is
+open; turning the box off shows it nothing. The box's actions (Pin, Edit, Save ch N, Move) only ever act on the series of
+the tab it is on, checked again in the background. **Next: …** is opened by the background too, so the page doesn't
+learn its address.
 
 ## Appearance
 
