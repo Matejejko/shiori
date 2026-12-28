@@ -31,7 +31,9 @@ and keeps your library the same on every computer. No account, no server, no tra
   seconds. A small box on the manga page shows where you are and takes you to the next chapter in one click.
 - 🔔 **New chapters.** Every 6 hours Shiori checks your series for new chapters. The badge on a cover
   (**+3**) shows how many are waiting, and the popup lists what you have left to read. Paid early-access chapters count
-  only once they are free to read.
+  only once they are free to read. Series in *Hiatus* are checked once a week: a notice tells you when one goes on.
+- 🩺 **Says so when it can't look.** When the checks of a site, or your sync, have failed for days, a notice tells
+  you, so "nothing new" really means nothing new.
 - ☁️ **One library on every device.** Sync uses WebDAV, which OpenCloud, Nextcloud, ownCloud and many
   other clouds support. Two devices that read offline merge cleanly, and your progress never goes backwards.
 - 🧭 **Sites move, your library follows.** When a site changes its domain, Shiori finds the new one, checks
@@ -39,7 +41,8 @@ and keeps your library the same on every computer. No account, no server, no tra
 - 🌐 **Works on most manga sites.** Built-in support for 13 sites, and on other sites any page that looks
   like a manga series or chapter. [Which sites](docs/how-it-works.md#sites).
 - 🔒 **Your data stays yours.** You can export everything to one file or to a spreadsheet (CSV), and your
-  cloud keeps a backup from each day you change something. A series you delete waits 30 days in the trash.
+  cloud keeps a backup from each day you change something, which you can bring back from inside Shiori. A series you
+  delete waits 30 days in the trash.
   Shiori also imports MangaPin exports and CSV lists from other trackers, and shows you what will change
   before anything does.
 
@@ -153,8 +156,9 @@ In a folder called `Shiori`:
 > [!TIP]
 > **Deleted a series by mistake?** It waits in ☰ → Trash for 30 days, on every device: **Restore** brings it
 > back. After that it is gone. Deleted it for good by mistake (**Delete now**, **Empty trash**)? A backup from
-> before you deleted it still has it while your cloud keeps it (the newest 14): download it, then in
-> ☰ → Import / Export choose **Replace my library with the file**.
+> before you deleted it still has it while your cloud keeps it (the newest 14): ☰ → Import / Export →
+> **Backups in your cloud…**, pick one, choose **Replace my library with the file**, and look at what will change
+> before you confirm. (Series you added since are deleted; what you read or edited since stays.)
 
 **Your app password** stays only in this browser's extension storage: Shiori never syncs it, never
 exports it, sends it only over https, and only to the server you saved it for.
@@ -171,7 +175,9 @@ exports it, sends it only over https, and only to the server you saved it for.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
-  default). **Check releases** checks now.
+  default), once a week for those in *Hiatus*. **Check releases** checks the release-check folder now.
+- **Wrong latest chapter?** A site sometimes lists a wrong number, and a cover then says **+1100**. Click the
+  series → **Edit details** → **Latest chapter**. New chapters still count from there.
 - **Add a series without opening it:** **Add series** in the library takes the address of a series or
   chapter page, on any manga site.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
@@ -193,7 +199,7 @@ The [site list](docs/how-it-works.md#sites) says what works where.
 | Permission | Why |
 |---|---|
 | `storage`, `unlimitedStorage` | Keep your library and covers in the browser |
-| `alarms` | Sync every 15 minutes, check for new chapters every 6 hours |
+| `alarms` | Sync every 15 minutes, check for new chapters every 6 hours (Hiatus: once a week) |
 | `tabs` | See the address of the page you are reading, to track chapters |
 | `scripting` | Read the series name and cover when you pin, and show the reading box |
 | `declarativeNetRequestWithHostAccess` | Stop Shiori's own requests to your home network, also when a site redirects one there (your sync server is let through). No warning at install |

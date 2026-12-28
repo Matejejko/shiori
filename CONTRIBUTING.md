@@ -17,8 +17,8 @@ build a bigger feature, open an issue first, so we can agree on it before you sp
 
 ## Before you change code
 
-- **Ground rules:** vanilla ES modules, no build step, no runtime dependencies. Chromium 123+ first; the
-  manifest also loads in Firefox 128+.
+- **Ground rules:** vanilla ES modules, no build step, no runtime dependencies. Chromium 123+ first,
+  Firefox 128+ from the same files.
 - **Run it:** `chrome://extensions` → **Developer mode** → **Load unpacked** → this folder. After a
   change, press ↻ on Shiori's card and reload the pages you test on.
 - **Tests and code layout:** [docs/development.md](docs/development.md). Run the whole suite before you
@@ -29,8 +29,8 @@ build a bigger feature, open an issue first, so we can agree on it before you sp
   ```
 
   The browser tests need Playwright (`npm i -D playwright`), and the sync tests a throwaway OpenCloud
-  (`test/opencloud/start.sh`). Both are skipped when missing; say so in your pull request.
-  GitHub runs everything, with both, on every push and pull request (`.github/workflows/test.yml`).
+  (`test/opencloud/start.sh`), and the Firefox test a Firefox (`SHIORI_FIREFOX=/path/to/firefox`). Each is skipped
+  when missing; say so in your pull request. GitHub runs everything, with all three, on every push and pull request (`.github/workflows/test.yml`).
 - **Ask first** (open an issue before you code) for:
   - a new permission in `manifest.json`;
   - a runtime dependency;

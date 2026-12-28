@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.9.0
+
+Shiori now says when it can't look, watches your paused series, and brings back a backup by itself. It includes all
+fixes of 0.8.1 (below), which close a hole that 0.8.0 has.
+
+**Update every computer,** in any order. It syncs with 0.7 and 0.8 meanwhile; one that isn't updated yet goes on
+showing the wrong number for a latest chapter you corrected.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
+`chrome://extensions`.
+
+### New
+
+- **A notice when a site or sync has stopped working.** Until now only a tile or a small label said so, and missing
+  chapters looked like no news. When no check of a site has worked for 3 days, or automatic sync has failed for a
+  day, a notice says why and opens the right page. Each comes once, until it works again. The popup says how many
+  series could not be checked.
+- **Series in Hiatus are checked once a week.** When one you had read to the end goes on, a notice offers to move it
+  back to *Reading*.
+- **Backups in your cloud** (☰ → Import / Export): choose one of the copies your cloud keeps, see what would change,
+  and import it. No more looking for the file in your cloud's own pages. *Replace* brings back deleted series; it
+  never turned back edits or reading, and the Help now says so.
+- **A wrong latest chapter can be corrected** (*Edit details* → **Latest chapter**). When a site listed chapter 1223
+  for 123, the +1100 stayed for good. Yours now counts on every computer, and checks skip the wrong number.
+
+### Firefox
+
+- **Shiori's own requests can no longer be sent to your home network by a redirect in Firefox either.** The browser
+  rules for it worked in Chrome only.
+- Every change is now tested in Firefox 128 and a recent version too.
+
 ## 0.8.1
 
 Fixes only, found in two audits of the whole app after 0.8.0. It syncs with 0.7 and 0.8: update your
