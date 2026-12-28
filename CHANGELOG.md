@@ -26,6 +26,12 @@ showing the wrong number for a latest chapter you corrected.
 - **A wrong latest chapter can be corrected** (*Edit details* → **Latest chapter**). When a site listed chapter 1223
   for 123, the +1100 stayed for good. Yours now counts on every computer, and checks skip the wrong number.
 
+### Fixes
+
+- **Check releases** pressed while the automatic check runs now checks your folder too; it only waited for that one.
+- A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
+- A damaged file list from the sync server can't stall Shiori.
+
 ### Firefox
 
 - **Shiori's own requests can no longer be sent to your home network by a redirect in Firefox either.** The browser

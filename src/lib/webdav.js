@@ -160,31 +160,44 @@ const decodeXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&amp;/g, '&');
 
+/** The insides of the elements `name` (any prefix, not nested), in one pass: an answer that never closes one can't stall Shiori. */
+function* elements(xml, name) {
+  const open = new RegExp(`<(?:[A-Za-z][\\w.-]*:)?${name}\\b[^<>]*>`, 'gi'), close = new RegExp(`</(?:[A-Za-z][\\w.-]*:)?${name}>`, 'gi');
+  while (true) {
+    const m = open.exec(xml);
+    if (!m) return;
+    if (m[0].endsWith('/>')) { yield ''; continue; }
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(xml);
+    if (!end) return;
+    yield xml.slice(open.lastIndex, end.index);
+    open.lastIndex = close.lastIndex;
+  }
+}
+
 /** Namespace-prefix-agnostic multistatus parser (no DOMParser in service workers). */
 export function parseMultistatus(xml, requestUrl) {
   const out = [];
-  const tag = (name) => new RegExp(`<(?:[A-Za-z][\\w.-]*:)?${name}\\b[^>]*?(?:/>|>([\\s\\S]*?)</(?:[A-Za-z][\\w.-]*:)?${name}>)`, 'i');
+  const first = (part, name) => elements(part, name).next().value;
   const reqPath = new URL(requestUrl).pathname.replace(/\/+$/, '');
-  for (const m of xml.matchAll(/<(?:[A-Za-z][\w.-]*:)?response\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z][\w.-]*:)?response>/gi)) {
-    const block = m[1];
-    const hrefM = tag('href').exec(block);
-    if (!hrefM || hrefM[1] === undefined) continue;
-    const href = decodeXml(hrefM[1].trim());
+  for (const block of elements(xml, 'response')) {
+    const link = first(block, 'href');
+    if (!link) continue;
+    const href = decodeXml(link.trim());
     let pathname;
     try { pathname = new URL(href, requestUrl).pathname; } catch { continue; }
     const clean = pathname.replace(/\/+$/, '');
     // only successful propstat
-    const okStat = /<(?:[A-Za-z][\w.-]*:)?propstat\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z][\w.-]*:)?propstat>/gi;
     let etag = null, size = null, dir = false;
-    for (const ps of block.matchAll(okStat)) {
-      const st = tag('status').exec(ps[1]);
-      if (st && st[1] && !/\s2\d\d\s/.test(st[1])) continue;
-      const e = tag('getetag').exec(ps[1]);
-      if (e && e[1]) etag = decodeXml(e[1].trim());
-      const l = tag('getcontentlength').exec(ps[1]);
-      if (l && l[1]) size = Number(l[1].trim());
-      const rt = tag('resourcetype').exec(ps[1]);
-      if (rt && rt[1] && /collection\b/i.test(rt[1])) dir = true;
+    for (const ps of elements(block, 'propstat')) {
+      const st = first(ps, 'status');
+      if (st && !/\s2\d\d\s/.test(st)) continue;
+      const e = first(ps, 'getetag');
+      if (e) etag = decodeXml(e.trim());
+      const l = first(ps, 'getcontentlength');
+      if (l) size = Number(l.trim());
+      const rt = first(ps, 'resourcetype');
+      if (rt && /collection\b/i.test(rt)) dir = true;
     }
     const segs = clean.split('/');
     let name;

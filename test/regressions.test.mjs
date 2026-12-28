@@ -1612,3 +1612,14 @@ test('Delete and Restore keep a chapter you set back and a score you cleared, al
     assert.deepEqual([...out.entries.values()].map((e) => [e.progress.chap, e.score]), [[10, undefined]], mode);
   }
 });
+
+test('a WebDAV listing that never closes its tags is read in one pass; a normal one with any prefix still is', async () => {
+  const { parseMultistatus } = await import('../src/lib/webdav.js');
+  const url = 'https://cloud.example/dav/Shiori/';
+  const ok = parseMultistatus('<x><D:response a="1"><D:href>/dav/Shiori/a%20b.json</D:href><D:propstat><D:prop><D:getetag/><D:resourcetype/></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat><D:propstat><D:prop><D:getetag>&quot;e1&quot;</D:getetag><D:getcontentlength>12</D:getcontentlength><D:resourcetype/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response><response><href>/dav/Shiori/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response></x>', url);
+  assert.deepEqual(ok.map(({ name, etag, size, dir, self }) => [name, etag, size, dir, self]), [['a b.json', '"e1"', 12, false, false], ['Shiori', null, null, true, true]]);
+  const t0 = performance.now();
+  for (const bad of ['<response ', '<response>', '<response><href>', '<d:response><d:propstat>']) assert.deepEqual(parseMultistatus(bad.repeat(5e4), url), []);
+  parseMultistatus(`<response><href>/dav/x</href>${'<propstat><getetag>'.repeat(3e4)}</response>`, url);
+  assert.ok(performance.now() - t0 < 3000, 'not the minutes it took');
+});
