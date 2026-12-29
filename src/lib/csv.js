@@ -180,9 +180,10 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     }
     if (have) { // only a further chapter: the rest of a series you have is yours
       if (!inFile.has(have)) inFile.set(have, local.entries.get(have) ?? null);
-      if (chap !== undefined && setProgress(lib, have, chap, { now }) && !inFile.get(have)) { // added by this file: read when it says, as below
+      const was = lib.entries.get(have).progress?.ts || 0;
+      if (chap !== undefined && setProgress(lib, have, chap, { now })) { // read when the file says, as below; never before the chapter you had (it would lose to it in a sync)
         const e = lib.entries.get(have);
-        lib.entries.set(have, withField(e, 'progress', { ...e.progress, ts: time('readTs', 'Last read') ?? 0 }));
+        lib.entries.set(have, withField(e, 'progress', { ...e.progress, ts: Math.max(time('readTs', 'Last read') ?? 0, was && was + 1) }));
       }
       continue;
     }

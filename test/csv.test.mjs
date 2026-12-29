@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { exportFixtures } from './helpers.mjs';
 import { parseCsv, libraryCsv, planCsv, MAX_ROWS } from '../src/lib/csv.js';
-import { planImport, emptyLibrary, addEntry } from '../src/lib/library.js';
+import { planImport, emptyLibrary, addEntry, setProgress } from '../src/lib/library.js';
 import { mergeLibraries } from '../src/lib/merge.js';
 
 const NOW = Date.UTC(2026, 5, 1);
@@ -229,4 +229,19 @@ test('a site that tells its series apart only after the ? (?titleId=): a row nev
   const p = planCsv(lib, `Name,URL,Chapter\nOther,${at(2)},600\nMine,${at(1)}&page=2,12\n`, NOW);
   assert.deepEqual([[...p.lib.entries.values()].map((e) => [e.name, e.progress.chap]), p.summary.dropped, p.summary.fileEntries], [[['Mine', 12]], 1, 1]);
   assert.match(p.summary.problems[0], /Row 2: .*titleId=2.* “Mine” only after the \?/);
+});
+
+test('a series you have that a CSV moves on was read when the file says, not just now; it still counts in a sync with a chapter you set back', () => {
+  const DAY = 86400e3, was = NOW - 90 * DAY, on = (d) => new Date(d).toISOString();
+  const read = (last, ts = was) => {
+    const lib = emptyLibrary();
+    addEntry(lib, { siteId: 'arena', slug: 'solo-max', name: 'Solo Max', folder: 1, tags: [], ts, createTs: ts, id: 'AAAAAAAAA1', progress: { chap: 30, ts } }, ts);
+    setProgress(lib, 'AAAAAAAAA1', 10, { manual: true, now: ts + 5 });
+    const out = planCsv(lib, `URL,Chapter,Last read\nhttps://arenascan.com/manga/solo-max/,12,${last}\n`, NOW).lib;
+    for (const m of [mergeLibraries(lib, out), mergeLibraries(out, lib)]) assert.equal(m.entries.get('AAAAAAAAA1').progress.chap, 12);
+    return out.entries.get('AAAAAAAAA1').progress.ts;
+  };
+  assert.equal(read(on(NOW - 30 * DAY)), NOW - 30 * DAY);
+  assert.equal(read(on(NOW - 200 * DAY)), was + 6); // (before the chapter you had: no news)
+  assert.equal(read(''), was + 6);
 });
