@@ -92,11 +92,12 @@ test('a latest chapter you corrected is skipped by the checks of the background 
 
 test('a bot check: the tab you have open there is asked, on the domain you read on; no private window, and nothing without a tab', async () => {
   const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
-  let open = [];
+  let open = [], says = null;
   chrome.tabs.query = async () => open;
   chrome.scripting.executeScript = async (o) => {
     if (o.args?.length !== 3) return executeScript(o); // (throughTab)
     asked.push([o.target.tabId, o.args[0]]);
+    if (says) return [{ result: says }];
     return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: '<h1>Solo Max</h1><a href="/title/ab12-solo-max/77-chapter-9">Chapter 9</a>' } }];
   };
   globalThis.fetch = async (url) => Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
@@ -110,6 +111,14 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     await check();
     assert.deepEqual(asked, [[10, 'https://comix.st/title/ab12-solo-max']]);
     assert.equal((await store.getEntry('ComixSolo1')).latest.chap, 9);
+    // which of the three it was is said: no tab, a tab refused as well, a tab without an answer
+    const why = async () => (await runReleaseChecks({ ids: ['ComixSolo1'], force: true })).errors[0].error;
+    says = { url: 'https://comix.st/x', status: 403, ok: false, redirected: false, text: '<title>Just a moment...</title>' };
+    assert.match(await why(), /bot check \(Cloudflare\), also through your tab there \(HTTP 403\)\. Reload/);
+    says = { silent: 'Failed to fetch' };
+    assert.match(await why(), /your tab there gave Shiori no answer \(Failed to fetch\)\. Reload/);
+    open = [];
+    assert.match(await why(), /Open the site in a tab/);
   } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
 });
 

@@ -727,15 +727,16 @@ const movedTo = new Map(); // siteId -> a domain of its own it redirected to dur
 const byTab = new Set(); // hosts that answered through a tab: asked that way first
 /**
  * A page (or with `image` a picture, as base64) of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
- * when you opened the site (it counts in that site's tabs only). Null without such a tab, or when it gave no answer.
+ * when you opened the site (it counts in that site's tabs only). Null without such a tab; { silent: why } when it gave no answer.
  */
 async function throughTab(url, siteId, image = false) {
   const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
+  let silent = null;
   for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
     const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito);
     // you may read on another of the site's domains: that one is asked
     const tab = tabs.find((t) => at(t) === u.hostname) || (getAdapter(siteId)?.host === u.hostname ? tabs.find((t) => isFamily(siteId, at(t))) : null);
-    if (!tab) return null;
+    if (!tab) return silent && { silent };
     const asked = new URL(u.pathname + u.search, tab.url).href;
     const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, args: [asked, PAGE_MAX, image], func: async (url, max, image) => {
       try {
@@ -745,12 +746,13 @@ async function throughTab(url, siteId, image = false) {
         const blob = await r.blob();
         if (!r.ok || blob.size > max) return got;
         return { ...got, text: await new Promise((done, fail) => { const f = new FileReader(); f.onload = () => done(f.result); f.onerror = fail; f.readAsDataURL(blob); }) };
-      } catch { return null; }
-    } }).then((x) => x?.[0]?.result, () => null)]);
-    if (r) return { ...r, asked };
+      } catch (e) { return { silent: String(e?.message || e) }; }
+    } }).then((x) => x?.[0]?.result, (e) => ({ silent: String(e?.message || e) }))]);
+    if (r && !r.silent) return { ...r, asked };
+    silent = (r?.silent || 'it took too long').slice(0, 100);
     await sleep(1500);
   }
-  return null;
+  return { silent };
 }
 
 async function fetchText(req, siteId = null, got = {}) { // got.url: the address that answered
@@ -767,7 +769,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
   const open = () => ((req.method || 'GET') === 'GET' ? throughTab(req.url, siteId) : null);
   try {
-    let res = byTab.has(host) ? await open() : null, text = res?.text;
+    let own = byTab.has(host) ? await open() : null, res = own?.asked ? own : null, text = res?.text;
     // no-store: pages Shiori only reads as text (a site's domain list, a series page) never land in the
     // browser's disk cache, where a virus scanner may flag a page it never showed you
     if (!res) try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
@@ -779,8 +781,8 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     }
     text ??= await readPage(res, host);
     if (!res.asked && failKind({ requested: req.url, res, text }) === 'blocked') {
-      const own = await open();
-      if (own) { res = own; text = own.text; }
+      own = await open();
+      if (own?.asked) { res = own; text = own.text; }
     }
     if (res.asked) { if (isBlockedPage(text)) byTab.delete(host); else byTab.add(host); }
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
@@ -790,7 +792,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     if (family) movedTo.set(siteId, to.hostname);
     const kind = failKind({ requested: res.asked || (family ? to.href : req.url), res, text });
     if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass. Open the site in a tab: Shiori then checks through it`, 'blocked');
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), ${!own ? "which Shiori can't pass. Open the site in a tab: Shiori then checks through it" : own.silent ? `and your tab there gave Shiori no answer (${own.silent}). Reload that tab, then check again` : `also through your tab there (HTTP ${own.status}). Reload that tab, then check again`}`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     got.url = res.url || req.url;
@@ -1115,7 +1117,7 @@ async function coverImage(url, siteId) {
     if (e.status !== 403 && e.status !== 503) throw e;
     const r = await throughTab(url, siteId, true);
     if (r?.text) return new Blob([b64ToBytes(r.text)]);
-    throw new Error(`${new URL(url).hostname} refused Shiori the cover (HTTP ${r?.status ?? e.status}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);
+    throw new Error(`${new URL(url).hostname} refused Shiori the cover (${r?.silent || `HTTP ${r?.status ?? e.status}`}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);
   }
 }
 
