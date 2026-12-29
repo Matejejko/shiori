@@ -460,8 +460,10 @@ Each one moves as described above.
 Some sites (comix since 2026-12) let no browser in before it passed a check (Cloudflare's *Just a moment…*). Shiori's own
 requests carry no cookies, so they are stopped, and Shiori doesn't try to pass the check. Your browser passes it when you
 open the site. So when a site answers with a bot check, Shiori looks for a tab you have open there (any page of the site,
-also on another of its domains; no private windows) and asks for the series page through it: the same as opening it
-yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way. As soon as such a site lets you in, its waiting series are checked, the one
+also on another of its domains that Shiori knows, not any domain of its name; `https` as the site's own address; no
+private windows) and asks for the series page through it: the same as opening it
+yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way, if it is on
+the series' own site: a page can't have another site you are signed in to asked for an address of its choice. As soon as such a site lets you in, its waiting series are checked, the one
 not asked for the longest first; closed half way, the site goes on with the rest the next time you open it. Without a tab
 there its series wait, and the message says to open the site. When the check wants an answer from you again, reload that
 tab. A tab can't help where the chapter list comes from another address than the site's own (Asura, Vortex, EZ Manga,

@@ -725,21 +725,24 @@ async function readPage(res, host) {
  */
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
 const byTab = new Set(); // hosts that answered through a tab: asked that way first
-/** Can a tab of the site ask for this address? Only one on the site itself: a page may not read another host (api.…, an image server). */
-const tabCanAsk = (url, siteId) => { const h = new URL(url).hostname, bare = (x) => x.replace(/^www\./, ''); return !siteId || (getAdapter(siteId) ? isFamily(siteId, h) : bare(h) === bare(siteId)); };
+const bareHost = (h) => h.replace(/^www\./, '');
+/** Is this host the site, for asking through a tab? Only its domains Shiori knows and the one in use: anyone can own another of its name (comix.click), and would be told your series and believed. */
+const onSite = (siteId, host) => [...ownHosts(siteId), getAdapter(siteId)?.host || siteId].some((h) => bareHost(h) === bareHost(host));
+/** Can a tab of the site ask for this address? Only for the site's own: a page may not read another host (api.…), and a page you pin must not make another site you are signed in to answer (its cover's address). */
+const tabCanAsk = (url, siteId) => !siteId || onSite(siteId, new URL(url).hostname);
 /**
  * A page (or with `image` a picture, as base64) of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
  * when you opened the site (it counts in that site's tabs only). Null without such a tab; { silent: why } when it gave no answer.
  */
 async function throughTab(url, siteId, image = false) {
+  if (!tabCanAsk(url, siteId)) return null;
   const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
-  const closed = SITES[siteId]?.legacyHosts || []; // (a tab left there only leads to its "we moved" page)
   let silent = null;
   for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
     // the one you used last first: an old one may be asleep, and never answer
-    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => (t.url || '').startsWith(`${u.protocol}//`) /* http: anyone on the way can answer */ && !t.discarded && !t.incognito).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
     let there = tabs.filter((t) => at(t) === u.hostname);
-    if (!there.length && getAdapter(siteId)?.host === u.hostname) there = tabs.filter((t) => isFamily(siteId, at(t)) && !closed.includes(at(t).replace(/^www\./, ''))); // you may read on another of the site's domains: that one is asked
+    if (!there.length && siteId) there = tabs.filter((t) => onSite(siteId, at(t))); // you may read on another of the site's domains: that one is asked
     const tab = there[i] ?? there[0];
     if (!tab) return silent && { silent };
     const asked = new URL(tab.url).origin + u.pathname + u.search;
@@ -990,7 +993,7 @@ const openChecks = new Map(); // siteId -> did a page of it load since its check
 /** A page of a site whose bot check stops Shiori has loaded: its series that wait for a check are checked through that tab (throughTab). */
 async function checkWhileOpen(url) {
   const cfg = await store.getConfig(), host = new URL(url).hostname, health = await healthAll();
-  const siteId = Object.keys(health).find((id) => health[id].fail?.kind === 'blocked' && (id === host || isFamily(id, host)));
+  const siteId = Object.keys(health).find((id) => health[id].fail?.kind === 'blocked' && onSite(id, host));
   if (!cfg.releaseChecks || !siteId) return;
   if (openChecks.has(siteId)) { openChecks.set(siteId, true); return; }
   openChecks.set(siteId, false);
@@ -1134,7 +1137,7 @@ function setCover(id, cover, { ifMissing = false } = {}) {
 /** A cover's image; one the site refuses Shiori (a bot check guards its images too) is asked for through a tab open there. */
 async function coverImage(url, siteId) {
   try { return await fetchImage(url); } catch (e) {
-    if ((e.status !== 403 && e.status !== 503) || !tabCanAsk(url, siteId)) throw e;
+    if ((e.status !== 403 && e.status !== 503) || !siteId || !tabCanAsk(url, siteId)) throw e;
     const r = await throughTab(url, siteId, true);
     if (r?.text) return new Blob([b64ToBytes(r.text)]);
     throw new Error(`${new URL(url).hostname} refused Shiori the cover (${r?.silent || `HTTP ${r?.status ?? e.status}`}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);

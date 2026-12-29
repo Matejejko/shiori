@@ -108,8 +108,8 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     await library([['ComixSolo1', 'comix', 'ab12-solo-max', 5]]);
     const check = async () => { asked.length = 0; const r = await runReleaseChecks({ ids: ['ComixSolo1'], force: true }); return [r.errors.map((e) => e.kind), asked.length]; };
     assert.deepEqual(await check(), [['blocked'], 0]);
-    // (comix.to is closed: a tab left there shows its "we moved" page)
-    open = [{ id: 6, url: 'https://comix.to/title/zz-other' }, { id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
+    // (comix.to is closed: a tab left there shows its "we moved" page; comix.click may be anyone's, http: too)
+    open = [{ id: 6, url: 'https://comix.to/title/zz-other' }, { id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 5, url: 'https://comix.click/' }, { id: 4, url: 'http://comix.st/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
     assert.deepEqual(await check(), [['blocked'], 0]);
     open.push({ id: 10, url: 'https://comix.st/title/zz-other' });
     await check();
@@ -133,6 +133,17 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     globalThis.setTimeout = setTimeout;
     open = [];
     assert.match(await why(), /Open the site in a tab/);
+    // a page names an address of another site as its cover: not asked for through your tab there, with your login
+    await library([['GenericSr1', 'pages.example', '/manga/moon', 5]]);
+    open = [{ id: 20, url: 'https://forum.example/' }, { id: 21, url: 'https://pages.example/' }];
+    let img = 'https://forum.example/account/delete';
+    globalThis.fetch = async (url) => (/\/manga\/moon/.test(url) ? page200(url, `<title>Moon</title><h1>moon</h1><meta property="og:image" content="${img}">`) : new Response('', { status: 403 }));
+    asked.length = 0; says = { url: 'x', status: 403, ok: false };
+    await assert.rejects(handlers.findCover({ id: 'GenericSr1' }));
+    assert.deepEqual(asked, []);
+    img = 'https://pages.example/moon.jpg';
+    await assert.rejects(handlers.findCover({ id: 'GenericSr1' }), /Reload the site in a tab/);
+    assert.deepEqual(asked, [[21, img]]);
   } finally { globalThis.setTimeout = setTimeout; globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
 });
 
