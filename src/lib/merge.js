@@ -360,8 +360,13 @@ export function mergeLibraries(base, other) {
     meta.set(id, m.meta);
   }
   const folds = new Set([...(base.folds || []), ...(other.folds || [])]);
-  dedupeSeries(entries, meta, tombs, dead, folds);
   const trash = mergeTrash(base.trash, other.trash);
+  // you deleted the series after a folded copy was last read or edited (on a device that was off since): that copy stays
+  // deleted too, also when you have pinned the series again (merged into the new pin, its old chapter came back)
+  const deleted = new Map();
+  for (const { e, at } of Object.values(trash)) if (e) deleted.set(seriesKey(e), Math.max(at, num(deleted.get(seriesKey(e)))));
+  for (const [id, { entry: e }] of dead) if (Math.max(num(e.ts), num(e.progress?.ts)) < num(deleted.get(seriesKey(e)))) dead.delete(id);
+  dedupeSeries(entries, meta, tombs, dead, folds);
   for (const [id, v] of Object.entries(trash)) if (v.e && entries.has(id)) trash[id] = { at: v.at, gone: v.at }; // live again (a replace import): not in the trash
   const [first, second] = num(other.layoutTs) > num(base.layoutTs) ? [other, base] : [base, other];
   const order = [];
