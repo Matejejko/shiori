@@ -124,7 +124,7 @@
         <div id="cloud" class="stack" hidden>
           <div><button id="cloudOpen" type="button" class="ghost">Backups in your cloud…</button> <span id="cloudMsg" class="muted small" aria-live="polite"></span></div>
           <label id="cloudPick" hidden>Backup <select id="cloudList"></select></label>
-          <p id="cloudNote" class="muted small" hidden>Each is your library as it was before that day's first change, or just before an import. <em>Replace</em> brings back series deleted since, and deletes the ones added since; what you read or edited since stays.</p>
+          <p id="cloudNote" class="muted small" hidden>Each is your library as it was before that day's first change, or just before an import. <em>Replace</em> brings back series deleted since, and deletes the ones added since; what you read or edited since stays. A series you moved to another site since goes back to the old one.</p>
         </div>
         <div class="row tight">
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
@@ -304,7 +304,7 @@
         </ol>
         <details>
           <summary>OpenCloud</summary>
-          <p>App password: your avatar → Settings → App Tokens → New token (or on the server: <code>opencloud auth-app create --user-name &lt;you&gt;</code>).</p>
+          <p>App password: your avatar → Settings → App Tokens → New token (or on the server: <code>opencloud auth-app create --user-name &lt;you&gt; --expiration 8760h</code>; without <code>--expiration</code> it ends after 3 days).</p>
           <p>Address: just <code>https://your-server</code>, or the full one, <code>https://your-server/remote.php/webdav/</code>.</p>
         </details>
         <details>
@@ -343,7 +343,7 @@
       <section>
         <h3>If it doesn't work</h3>
         <dl class="help-dl">
-          <dt>401 / 403, "The server refused this username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
+          <dt>401 / 403, "The server refused this username and app password"</dt><dd>Wrong username or app password, or the app password was revoked or has expired. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
           <dt>404, "WebDAV folder not found"</dt><dd>The address points nowhere. Try just <code>https://your-server</code>, or copy the WebDAV address from your cloud.</dd>
           <dt>405, "not a WebDAV folder"</dt><dd>That address is a web page, not WebDAV. Use the WebDAV address (see Set it up).</dd>
           <dt>429 (too many requests)</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>

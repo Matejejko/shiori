@@ -67,7 +67,13 @@ themselves: if one closes right after an update, open it again.
 - **comix is checked again.** Its bot check (Cloudflare) now stops everything that has not passed it, so every check failed.
   While you have the site open in a tab, Shiori asks through that tab, with the pass your browser got there. Open any
   comix page, and its waiting series are checked. Covers come the same way.
-  The same for every other site with such a check.
+  The same for every other site with such a check on its own pages.
+- **Every series Shiori could not check says so.** When a site stopped it, only the first ones were marked and counted in
+  the popup; the other series there looked up to date. The ones not asked for the longest now go first, so with a site
+  you have open only for a moment all get their turn.
+- **MangaFire, Kagane and MangaPin's own reader** can't be checked for new chapters. *Check releases* answered "No new
+  chapters." there, and Sites said "Working". Both now say so.
+- **A site that is down behind Cloudflare** (error 522 and the like) is no longer called a bot check.
 - **Check releases** pressed while the automatic check runs now checks your folder too; it only waited for that one.
 - **Thunderscans, Arena Scans, King of Shojo:** chapters at unusual addresses (`/chapter-23/`,
   `…-chapter-120-end`) were missing from the list, so Continue jumped over them.
@@ -87,6 +93,8 @@ themselves: if one closes right after an update, open it again.
   MangaDex, Manganato, MangaFire).
 - **A CSV never moves another series on.** Some sites (Naver) tell their series apart only after the *?* of the
   address, which Shiori can't: such a row is left out, with a warning, when it means another one of yours.
+  A series you have that a list moves on is no longer *read just now*: the list's date counts, as for a new one.
+- The Help's OpenCloud command makes an app password for a year. As it was, it ended after 3 days, and sync with it.
 - **Delete and Restore keep a chapter you set back and a score or date you cleared,** also when you import an
   older backup later.
 - A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
