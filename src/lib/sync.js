@@ -155,11 +155,9 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   const seqAtStart = state.seq || 0;
   const stats = { pushed: false, pulled: 0, attempts: 0, conflicts: 0, coversUp: 0, coversDown: 0 };
 
-  if (!state.dirsOk) {
-    await dav.mkcol(DIR);
-    await dav.mkcol(COVERS);
-    await store.setSyncState({ dirsOk: true });
-  }
+  const makeDirs = async () => { await dav.mkcol(DIR); await dav.mkcol(COVERS); await store.setSyncState({ dirsOk: true }); };
+  let dirsOld = state.dirsOk; // made by an earlier sync: may be gone since
+  if (!dirsOld) await makeDirs();
 
   let merged, unchanged = false, head = null;
   // Cheap no-op check: nothing changed locally and the server still has what we last saw. The ETag
@@ -210,6 +208,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
         if (/^W\//.test(remote?.etag || '')) await new Promise((r) => setTimeout(r, 1100));
         continue;
       }
+      if (err.status === 409 && dirsOld) { dirsOld = false; await makeDirs(); continue; } // you deleted the folder on the server
       if (err.status === 409) await store.setSyncState({ dirsOk: false });
       throw err;
     }

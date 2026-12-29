@@ -29,6 +29,18 @@ function scenarios(label, makeDav) {
   const fixture = exportFixtures()[0];
   const dir = `ShioriTest-${process.pid}-${Date.now().toString(36)}`;
 
+  test(`[${label}] the folder deleted on the server: the next sync puts everything back, covers too`, async (t) => {
+    const dav = makeDav(), A = new Store(new MemoryArea()), gone = `${dir}-gone`;
+    t.after(async () => { await dav.delete(gone).catch(() => {}); });
+    const plan = planImport(await A.loadLibrary(), new Set(), fixture.text, 'replace');
+    await A.saveLibrary(plan.lib); await A.putCovers(plan.covers);
+    await syncOnce({ store: A, dav, dir: gone });
+    await dav.delete(gone);
+    const r = await syncOnce({ store: A, dav, dir: gone });
+    assert.deepEqual([r.pushed, r.coversUp], [true, plan.covers.size]);
+    assert.equal(libraryFingerprint(fromDoc((await dav.getText(`${gone}/library.json`)).text)), libraryFingerprint(await A.loadLibrary()));
+  });
+
   test(`[${label}] two devices: import, push, pull, interleaved edits with 412, convergence`, async (t) => {
     const davA = withHook(makeDav()), davB = withHook(makeDav());
     const A = new Store(new MemoryArea()), B = new Store(new MemoryArea());
