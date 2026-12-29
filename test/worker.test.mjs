@@ -110,7 +110,7 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     await check();
     assert.deepEqual(asked, [[10, 'https://comix.st/title/ab12-solo-max']]);
     assert.equal((await store.getEntry('ComixSolo1')).latest.chap, 9);
-  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); }
+  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
 });
 
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
