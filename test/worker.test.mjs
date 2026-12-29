@@ -95,7 +95,7 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
   let open = [];
   chrome.tabs.query = async () => open;
   chrome.scripting.executeScript = async (o) => {
-    if (o.args?.length !== 2) return executeScript(o);
+    if (o.args?.length !== 3) return executeScript(o); // (throughTab)
     asked.push([o.target.tabId, o.args[0]]);
     return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: '<h1>Solo Max</h1><a href="/title/ab12-solo-max/77-chapter-9">Chapter 9</a>' } }];
   };
