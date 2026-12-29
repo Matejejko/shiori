@@ -69,6 +69,7 @@ const FIX_DOC = ' Delete it on your server and the next sync writes it again fro
 
 export function fromDoc(text) {
   let d;
+  if (/^\s*</.test(text)) throw new DavError('The server answered with a web page (a sign-in page?) instead of library.json. Nothing was changed; the next sync tries again.', 0, 'format');
   try { d = JSON.parse(text); } catch { throw new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'); }
   return libFromDoc(d, 'library.json on the server');
 }

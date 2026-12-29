@@ -116,7 +116,7 @@ export class WebDav {
    */
   async put(path, body, { ifMatch, ifNoneMatch, contentType = 'application/octet-stream' } = {}) {
     const headers = { 'Content-Type': contentType };
-    if (ifMatch) headers['If-Match'] = ifMatch;
+    if (ifMatch) headers['If-Match'] = ifMatch.replace(/^W\//, ''); // (nginx marks the server's own ETag weak when it compresses, and a weak one never matches)
     if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
     const res = await this.request('PUT', path, { headers, body, okStatuses: [200, 201, 204] });
     return { status: res.status, etag: res.headers.get('etag') };
@@ -152,9 +152,9 @@ export class WebDav {
   }
 }
 
-// Apache's mod_deflate (mod_brotli) adds -gzip (-br) to the ETag of a compressed answer, and browsers always
+// Apache's mod_deflate (mod_brotli) adds -gzip (-br) to the ETag of a compressed answer, Caddy also -zstd, and browsers always
 // ask for compression; If-Match with that ETag never matches (ownCloud 10, Nextcloud on Apache: verified).
-const etagOf = (res) => { const e = res.headers.get('etag'); return e && e.replace(/-(?:gzip|br)("?)$/, '$1'); };
+const etagOf = (res) => { const e = res.headers.get('etag'); return e && e.replace(/-(?:gzip|br|zstd)("?)$/, '$1'); };
 
 const decodeXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))

@@ -316,7 +316,7 @@ test('a sync server that sends Shiori on to an address it can\'t reach (Shiori\'
   scenarios('fake', () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }));
 }
 // other servers' habits (test/fakedav.mjs): ownCloud 10 / Nextcloud on Apache, plain Apache, oCIS 7
-for (const [label, quirk] of [['fake-gzip-etag', { gzipEtag: true }], ['fake-weak-etag', { weakMs: 1000 }], ['fake-409', { stale409: true }]]) {
+for (const [label, quirk] of [['fake-gzip-etag', { gzipEtag: true }], ['fake-weak-etag', { weakMs: 1000 }], ['fake-409', { stale409: true }], ['fake-nginx', { viaProxy: 'nginx' }], ['fake-caddy', { viaProxy: 'caddy' }]]) {
   const server = fakeDav(quirk);
   scenarios(label, () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }));
 }
@@ -328,6 +328,11 @@ if (env) {
 } else {
   test('[webdav] integration', { skip: 'no SHIORI_DAV_URL/USER/TOKEN and no test/opencloud/env — run test/opencloud/start.sh (or test/nextcloud/start.sh)' }, () => {});
 }
+
+test('a sign-in page in place of library.json (a hotel network, a proxy) says so, not to delete the file', () => {
+  assert.throws(() => fromDoc('\n<!doctype html><title>Sign in</title>'), (e) => /web page .*sign-in/.test(e.message) && !/Delete/.test(e.message));
+  assert.throws(() => fromDoc('{"format":'), /not valid JSON.*Delete it/);
+});
 
 test('a new, empty device never creates library.json: one wrong 404 would empty the library on the server', async () => {
   const server = fakeDav();

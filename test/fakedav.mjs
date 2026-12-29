@@ -6,13 +6,14 @@
 // Other servers' habits, as options (each verified on the real server):
 //  - gzipEtag:   Apache's mod_deflate (ownCloud 10, Nextcloud on Apache) adds -gzip to the ETag of a GET/HEAD
 //  - weakMs:     Apache marks an ETag weak (W/) for 1 s after a write; If-Match never matches it meanwhile
+//  - viaProxy:   nginx marks the ETag of what it compresses weak ('nginx'), Caddy adds -zstd ('caddy'); If-Match goes on as sent (from their docs, not run)
 //  - stale409:   oCIS 7 answers a stale If-Match with 409 instead of 412
 import { createHash } from 'node:crypto';
 
-export function fakeDav({ root = 'https://dav.test/remote.php/webdav/', user = 'u', token = 'a b c', clock = Date.now, gzipEtag = false, weakMs = 0, stale409 = false } = {}) {
+export function fakeDav({ root = 'https://dav.test/remote.php/webdav/', user = 'u', token = 'a b c', clock = Date.now, gzipEtag = false, weakMs = 0, stale409 = false, viaProxy = '' } = {}) {
   const files = new Map(); // path -> {body: Uint8Array, etag, at}
   const weak = (f) => weakMs && Date.now() - f.at < weakMs;
-  const shown = (f) => (weak(f) ? 'W/' : '') + (gzipEtag ? f.etag.replace(/"$/, '-gzip"') : f.etag); // what GET/HEAD say
+  const shown = (f) => (viaProxy === 'nginx' ? `W/${f.etag}` : viaProxy === 'caddy' ? f.etag.replace(/"$/, '-zstd"') : null) ?? (weak(f) ? 'W/' : '') + (gzipEtag ? f.etag.replace(/"$/, '-gzip"') : f.etag); // what GET/HEAD say
   const dirs = new Set(['']);
   let n = 0;
   const auth = 'Basic ' + Buffer.from(`${user}:${token}`).toString('base64');
