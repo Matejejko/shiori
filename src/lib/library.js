@@ -84,6 +84,12 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       const slug = String(e.slug ?? ''), { entry, match } = find(/^https?:/i.test(slug) ? slug : `https://${e.siteId}${slug}`);
       if (entry && match.kind === 'series') file.entries.set(id, withField(withField(e, 'siteId', entry.siteId), 'slug', entry.slug));
     }
+    // a cover it has no picture of (MangaPin loses some), or none at all: yours stays
+    const mine = new Map([...local.entries.values()].map((e) => [seriesKey(e), e.img]));
+    for (const [id, e] of file.entries) {
+      const img = local.entries.get(id)?.img ?? mine.get(seriesKey(e));
+      if (img && !fileCovers.has(e.img) && !localCovers.has(e.img)) file.entries.set(id, withField(e, 'img', img));
+    }
   }
   // a file's choices can't outrank yours for good (times capped at now), and a site is only ever put on
   // one of its built-in domains: a shared backup could send a site's series, and their checks, to a look-alike

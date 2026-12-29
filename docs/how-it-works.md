@@ -51,7 +51,8 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   **alphabetically sorted keys**; strings keep each entry exactly as imported.
 - Unknown entry fields survive import → edit → sync → backup.
 - Covers referenced by a MangaPin entry but missing from its `imgs` (MangaPin loses some) are kept as
-  references and reported in the import dry run. Covers no entry references are not imported.
+  references and reported in the import dry run; a series you have keeps its cover then. Covers no entry references are
+  not imported.
 - `folder` and `type` are numbers (MangaPin's); ☰ → Settings → *Folder names* names the folders (synced), types are
   fixed (Comic, Novel, Anime).
 - `startTs` / `endTs` (MangaPin's Started / Finished dates) are set by Shiori itself, never overwritten

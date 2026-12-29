@@ -1636,3 +1636,13 @@ test('the background says its own version, the one of the manifest: pages reload
   finishUpdate({}); assert.equal(reloads, 1, 'not again and again');
   finishUpdate({ version }); finishUpdate({ version: '0.8.9' }); assert.equal(reloads, 2, 'the next time it happens');
 });
+
+test('a MangaPin file that lost a cover, or never had one, leaves the one you have; its own picture still replaces it', () => {
+  const lib = emptyLibrary(), good = 'local:900:a94208ae5fc72af361883bf2c4991fcc.webp', theirs = 'local:3:5289df737df57326fcdd22597afb1fac.webp';
+  const e = { siteId: 'arena', slug: 'solo', name: 'Solo', img: good, progress: { chap: 10, ts: 100 }, folder: 1, tags: [], ts: 100, createTs: 100, id: 'AAAAAAAAA1' };
+  addEntry(lib, e, 100);
+  for (const mode of ['merge', 'replace']) for (const [img, imgs, want] of [['local:812:0123456789abcdef0123456789abcdef.webp', {}, good], [undefined, {}, good], [theirs, { [theirs]: 'AQID' }, theirs]]) {
+    const { lib: out } = planImport(lib, new Set([good]), JSON.stringify({ version: 1, entries: [{ ...e, id: 'BBBBBBBBB1', img, ts: 200 }], imgs }), mode, 300, 'mangapin');
+    assert.deepEqual([...out.entries.values()].map((x) => x.img), [want], `${mode}, ${img}`);
+  }
+});

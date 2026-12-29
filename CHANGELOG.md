@@ -79,7 +79,8 @@ themselves: if one closes right after an update, open it again.
 
 - **Importing a newer MangaPin file keeps what you did in Shiori.** A file can write a series' address another
   way (with `www.`, a slash at the end, or the old name of a site). It was taken for another series: **Replace**
-  put your chapter and score back to the file's, and Merge added the series a second time.
+  put your chapter and score back to the file's, and Merge added the series a second time. And a cover that is
+  missing from the file (MangaPin loses some) no longer takes yours away.
 - **Delete and Restore keep a chapter you set back and a score or date you cleared,** also when you import an
   older backup later.
 - A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
