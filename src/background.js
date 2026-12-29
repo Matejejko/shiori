@@ -733,12 +733,14 @@ async function throughTab(url, siteId, image = false) {
   const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
   let silent = null;
   for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
-    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito);
-    // you may read on another of the site's domains: that one is asked
-    const tab = tabs.find((t) => at(t) === u.hostname) || (getAdapter(siteId)?.host === u.hostname ? tabs.find((t) => isFamily(siteId, at(t))) : null);
+    // the one you used last first: an old one may be asleep, and never answer
+    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    let there = tabs.filter((t) => at(t) === u.hostname);
+    if (!there.length && getAdapter(siteId)?.host === u.hostname) there = tabs.filter((t) => isFamily(siteId, at(t))); // you may read on another of the site's domains: that one is asked
+    const tab = there[i] ?? there[0];
     if (!tab) return silent && { silent };
-    const asked = new URL(u.pathname + u.search, tab.url).href;
-    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, args: [asked, PAGE_MAX, image], func: async (url, max, image) => {
+    const asked = new URL(tab.url).origin + u.pathname + u.search;
+    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true, args: [asked, PAGE_MAX, image], func: async (url, max, image) => {
       try {
         const r = await fetch(url, { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
         const got = { url: r.url, status: r.status, ok: r.ok, redirected: r.redirected };
@@ -765,14 +767,14 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
   lastHit.set(host, at);
   if (at > now) await sleep(at - now);
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 25000);
+  let t;
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
   const open = () => ((req.method || 'GET') === 'GET' ? throughTab(req.url, siteId) : null);
   try {
     let own = byTab.has(host) ? await open() : null, res = own?.asked ? own : null, text = res?.text;
     // no-store: pages Shiori only reads as text (a site's domain list, a series page) never land in the
     // browser's disk cache, where a virus scanner may flag a page it never showed you
-    if (!res) try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
+    if (!res) try { t = setTimeout(() => ctrl.abort(), 25000); res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
     // sent on to this machine or the home network: what answered there is not read (a page there is no series)
     if (res.url && privateUrl(res.url)) {
@@ -781,7 +783,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     }
     text ??= await readPage(res, host);
     if (!res.asked && failKind({ requested: req.url, res, text }) === 'blocked') {
-      own = await open();
+      own ??= await open();
       if (own?.asked) { res = own; text = own.text; }
     }
     if (res.asked) { if (isBlockedPage(text)) byTab.delete(host); else byTab.add(host); }
@@ -970,20 +972,24 @@ function noteVisit(siteId) {
   visited.set(siteId, Date.now());
   updateHealth((all) => { (all[siteId] ||= {}).visit = Date.now(); }).catch(() => {});
 }
-const openChecks = new Map(); // siteId -> when they last began: once a minute at most, one after the other
+const openChecks = new Map(); // siteId -> did a page of it load since its check began? One check at a time
 /** A page of a site whose bot check stops Shiori has loaded: its series that wait for a check are checked through that tab (throughTab). */
 async function checkWhileOpen(url) {
   const cfg = await store.getConfig(), host = new URL(url).hostname, health = await healthAll();
   const siteId = Object.keys(health).find((id) => health[id].fail?.kind === 'blocked' && (id === host || isFamily(id, host)));
-  if (!cfg.releaseChecks || !siteId || Date.now() - (openChecks.get(siteId) ?? 0) < 60e3) return;
-  openChecks.set(siteId, Infinity);
+  if (!cfg.releaseChecks || !siteId) return;
+  if (openChecks.has(siteId)) { openChecks.set(siteId, true); return; }
+  openChecks.set(siteId, false);
+  let more;
   try {
     const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']), lib = await store.loadLibrary();
     const due = (folder, interval) => dueEntries(lib, { folder, checked: relchk, interval });
     const failed = [...lib.entries.values()].filter((e) => relerr[e.id] && canCheck(e));
     const ids = [...failed, ...due(cfg.releaseFolder), ...(cfg.releaseFolder === HIATUS ? [] : due(HIATUS, HIATUS_INTERVAL_MS))].filter((e) => e.siteId === siteId).map((e) => e.id);
     if (ids.length) await runReleaseChecks({ ids: [...new Set(ids)] });
-  } finally { openChecks.set(siteId, Date.now()); }
+  } finally { more = openChecks.get(siteId); openChecks.delete(siteId); }
+  // the page that began it may have been the bot check itself; the one you got to then is the one that counts
+  if (more) await checkWhileOpen(url);
 }
 
 // Settings → Sites shows each site's own icon: fetched once (no cookies), kept a month, in storage.local.
@@ -1129,7 +1135,7 @@ async function findCover(id, { ifMissing = false } = {}) {
   if (!src) throw new Error('No page to look for this series on.');
   // its address comes from a sync or an imported file: never look on this machine or the home network
   if (privateUrl(src)) throw new Error('This series\' page is on this machine or the home network: no cover lookup there.');
-  const img = coverFromResponse(e, await fetchText({ url: src }), src);
+  const img = coverFromResponse(e, await fetchText({ url: src }, e.siteId), src);
   if (!img) throw new Error('The site shows no cover for this series.');
   return setCover(id, await makeCover(await coverImage(img, e.siteId)), { ifMissing });
 }

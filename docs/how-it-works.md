@@ -459,7 +459,7 @@ Some sites (comix since 2026-12) let no browser in before it passed a check (Clo
 requests carry no cookies, so they are stopped, and Shiori doesn't try to pass the check. Your browser passes it when you
 open the site. So when a site answers with a bot check, Shiori looks for a tab you have open there (any page of the site,
 also on another of its domains; no private windows) and asks for the series page through it: the same as opening it
-yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way. Opening a page of such a site checks its waiting series at once. Without a tab there
+yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way. As soon as such a site lets you in, its waiting series are checked. Without a tab there
 its series wait, and the message says to open the site. When the check wants an answer from you again, reload that tab.
 
 ## Sites that move

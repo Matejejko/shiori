@@ -1665,12 +1665,13 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
   });
 
   await t.test('a site whose bot check stops Shiori is checked through your open tab: with the pass your browser got there, once you open the site', async () => {
-    // as Cloudflare does: a page that sets a pass and loads again; without the pass nothing else
+    // as Cloudflare does: a page that sets a pass and loads again, after a while (was: Shiori asked during it, and then
+    // not again for a minute); without the pass nothing else
     const challenge = readFileSync(join(SITE_FIXTURES, 'cf-challenge-asura-series-403.html'), 'utf8').replace(/<script[\s\S]*?<\/script>|<meta http-equiv[^>]*>/gi, '');
     const server = createServer((req, res) => {
       const html = (code, body, more = {}) => { res.writeHead(code, { 'Content-Type': 'text/html', ...more }); res.end(body); };
       if (req.url === '/pass') return html(302, '', { 'Set-Cookie': 'cf_clearance=1; Path=/; HttpOnly; SameSite=Lax', Location: '/manga/guarded-1' });
-      if (!/cf_clearance=1/.test(req.headers.cookie || '')) return html(403, `${challenge}<script>window._cf_chl_opt = {}; setTimeout(() => { location.href = '/pass'; }, 300);</script>`);
+      if (!/cf_clearance=1/.test(req.headers.cookie || '')) return html(403, `${challenge}<script>window._cf_chl_opt = {}; setTimeout(() => { location.href = '/pass'; }, 2500);</script>`);
       if (req.url === '/cover.png') { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(readFileSync(join(root, 'icons/128.png'))); }
       const slug = req.url.split('/')[2];
       html(200, `<title>${slug}</title><meta property="og:image" content="/cover.png"><h1>${slug}</h1>${[1, 2, 3].map((c) => `<a href="/manga/${slug}/chapter-${c}">Chapter ${c}</a>`).join('')}`);

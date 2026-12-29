@@ -91,16 +91,19 @@ test('a latest chapter you corrected is skipped by the checks of the background 
 });
 
 test('a bot check: the tab you have open there is asked, on the domain you read on; no private window, and nothing without a tab', async () => {
-  const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
+  const real = globalThis.fetch, { setTimeout } = globalThis, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
   let open = [], says = null;
   chrome.tabs.query = async () => open;
   chrome.scripting.executeScript = async (o) => {
     if (o.args?.length !== 3) return executeScript(o); // (throughTab)
     asked.push([o.target.tabId, o.args[0]]);
-    if (says) return [{ result: says }];
+    if (says) return [{ result: await (says[o.target.tabId] ?? says) }];
     return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: '<h1>Solo Max</h1><a href="/title/ab12-solo-max/77-chapter-9">Chapter 9</a>' } }];
   };
-  globalThis.fetch = async (url) => Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  globalThis.fetch = async (url, { signal }) => {
+    signal.throwIfAborted();
+    return Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  };
   try {
     await library([['ComixSolo1', 'comix', 'ab12-solo-max', 5]]);
     const check = async () => { asked.length = 0; const r = await runReleaseChecks({ ids: ['ComixSolo1'], force: true }); return [r.errors.map((e) => e.kind), asked.length]; };
@@ -117,9 +120,19 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     assert.match(await why(), /bot check \(Cloudflare\), also through your tab there \(HTTP 403\)\. Reload/);
     says = { silent: 'Failed to fetch' };
     assert.match(await why(), /your tab there gave Shiori no answer \(Failed to fetch\)\. Reload/);
+    // the tab you used last is asked first (an old one may be asleep), then another
+    open.push({ id: 11, url: 'https://comix.st/', lastAccessed: 5 }, { id: 12, url: 'https://comix.st/', lastAccessed: 9 });
+    asked.length = 0;
+    await why();
+    assert.deepEqual(asked.map(([id]) => id), [12, 11]);
+    // one that worked before and never answers now: the site isn't "not answering" (that looks for its new domain)
+    says = null; await check(); says = { 12: new Promise(() => {}), 11: new Promise(() => {}) };
+    globalThis.setTimeout = (f, ms) => setTimeout(f, ms / 100);
+    assert.match(await why(), /bot check .* no answer \(it took too long\)/);
+    globalThis.setTimeout = setTimeout;
     open = [];
     assert.match(await why(), /Open the site in a tab/);
-  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+  } finally { globalThis.setTimeout = setTimeout; globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
 });
 
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
