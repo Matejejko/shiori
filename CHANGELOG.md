@@ -70,6 +70,10 @@ themselves: if one closes right after an update, open it again.
   While you have the site open in a tab, Shiori asks through that tab, with the pass your browser got there. Open any
   comix page, and its waiting series are checked. Covers come the same way.
   The same for every other site with such a check on its own pages.
+- **Weeb Central and MangaDex: a chapter counts for its own series.** After you had seen a page that lists chapters of many
+  series (the home page, the latest updates), one of them could count for the first series on that page, and yours stayed
+  where it was. If you read there, look once whether a series jumped ahead; opening a chapter puts what Shiori had learnt
+  right. *Next* inside the site's own reader counts too when the page's title comes late.
 - **Every series Shiori could not check says so.** When a site stopped it, only the first ones were marked and counted in
   the popup; the other series there looked up to date. The ones not asked for the longest now go first, so with a site
   you have open only for a moment all get their turn.

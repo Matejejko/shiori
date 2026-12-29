@@ -691,6 +691,20 @@ test('new sites: MangaNato (any of its domains), Weeb Central, MangaDex, MangaFi
     const mf = 'https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer/chapter/od1j1qx';
     assert.deepEqual(chaptersOnPage(mf, { title: 'All-Class Awakening: God Slayer - Chapter 174', links: [] }), [{ id: 'od1j1qx', slug: 'ro8ro-all-class-awakening-god-slayer', chap: 174 }]);
     assert.deepEqual(chaptersOnPage(mf, { title: 'MangaFire', links: [] }), []); // not drawn yet: nothing learnt, nothing guessed
+    // the home page lists chapters of many series: they are nobody's there (they were all the first one's, and reading one counted for it)
+    const [A, B, C] = ['A', 'B', 'C'].map((x) => `01J76XY7E9FNDZ1DBBM6PBJPF${x}`), at = 'https://weebcentral.com', id = (x) => `01J76XZ1Q2ABCDEFGHJKMNP${x}`;
+    const home = { title: 'Weeb Central', links: [[A, 'A45'], [B, 'B45'], [C, 'C12']].flatMap(([s, c]) => [[`${at}/series/${s}/x`, ''], [`${at}/chapters/${id(c)}`, `Chapter ${c.slice(1)}`]]) };
+    assert.deepEqual(chaptersOnPage(`${at}/`, home), []);
+    assert.deepEqual(chaptersOnPage(`${at}/series/${C}/x`, home), [{ id: id('C12'), slug: C, chap: 12 }]); // still on screen after a click inside the site
+    // learnt wrong before: the chapter's own page puts it right
+    learnChapters('weebcentral', [{ id: id('B45'), slug: A, chap: 45 }]);
+    const own = { title: 'Chapter 45 | B | Weeb Central', links: [[`${at}/series/${B}/b`, 'B']] };
+    assert.deepEqual(chaptersOnPage(`${at}/chapters/${id('B45')}`, own), [{ id: id('B45'), slug: B, chap: 45 }]);
+    // "next" inside the page: the title is still the last chapter's, so not believed until it has stood for a while
+    learnChapters('weebcentral', [{ id: id('B45'), slug: B, chap: 45 }]);
+    assert.deepEqual(chaptersOnPage(`${at}/chapters/${id('B46')}`, own), []);
+    assert.equal(chaptersOnPage(`${at}/chapters/${id('B46')}`, { ...own, title: 'Chapter 46 | B' })[0].chap, 46);
+    assert.equal(chaptersOnPage(`${at}/chapters/${id('B4X')}`, { ...own, sure: true })[0].chap, 45); // another group's upload of it
   } finally { setLearntChapters({}); }
   // MangaDex: its public API (a sample in its documented shape: this server can't reach it), English
   const md = { siteId: 'mangadex', slug: 'b0b0b0b0-1111-4222-8333-444455556666' };

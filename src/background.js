@@ -690,7 +690,7 @@ async function noteSkip(far, url, why) {
     return newest20([...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: url.split('#')[0], nid: `${now}-s-${far.id}`, at: now, ...(why ? { why } : {}) }]);
   });
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); since.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -972,6 +972,7 @@ async function tellQuiet(sites, checked, asked) {
 // number): learnt from their pages (title, chapter links) and chapter lists (adapters.learnChapters)
 
 const saveLearnt = () => api.storage.local.set({ chapterIds: learntChapters() }).catch(() => {});
+const since = new Map(); // tabId -> { url, at }: when its address was first looked at (chaptersOnPage: sure)
 /** Read what the open page says about its chapters, before it is tracked or gets the box. */
 async function learnFromPage(tabId, url) {
   const m = matchUrl(url);
@@ -980,7 +981,8 @@ async function learnFromPage(tabId, url) {
     title: document.title,
     links: [...document.querySelectorAll('a[href]')].slice(0, 3000).map((x) => [x.href, x.textContent.replace(/\s+/g, ' ').trim().slice(0, 80)]),
   }) }).catch(() => []);
-  if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, r.result))) await saveLearnt();
+  if (since.get(tabId)?.url !== url) since.set(tabId, { url, at: Date.now() });
+  if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, { ...r.result, sure: Date.now() - since.get(tabId).at > 20e3 }))) await saveLearnt();
 }
 /** A chapter page whose chapter is not known yet (its page may still be loading its title). */
 const unresolved = (url) => { const m = matchUrl(url); return !!(m && m.kind === 'chapter' && getAdapter(m.siteId)?.fromPage && (!m.slug || typeof m.chap !== 'number')); };
