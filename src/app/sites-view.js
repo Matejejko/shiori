@@ -35,6 +35,7 @@ api.runtime.onMessage.addListener((m) => {
   if (m && m.type === 'siteIcon') for (const el of document.querySelectorAll('.site-logo')) if (el.dataset.site === m.siteId) setLogo(el, m.img, '');
 });
 
+const says = new Map(); // siteId -> { text, cls, busy, ok }: a check under way, or how it failed (until a later one works). The cards are drawn again on every library change
 export async function renderSites() {
   const box = $('sites');
   let list;
@@ -45,18 +46,23 @@ export async function renderSites() {
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
   clear(box).append(...list.map((s) => {
     const st = status(s);
-    const msg = h('p', { class: 'small', attrs: { role: 'status' } });
+    if (says.has(s.siteId) && !says.get(s.siteId).busy && says.get(s.siteId).ok !== s.ok) says.delete(s.siteId);
+    const said = says.get(s.siteId);
+    const msg = h('p', { class: `small ${said?.cls ?? ''}`, text: said?.text ?? '', attrs: { role: 'status' } });
     const run = (fn) => async (ev) => {
       const b = ev.currentTarget; b.disabled = true;
-      try {
-        await fn(); await renderSites();
+      try { await fn(); says.delete(s.siteId); } catch (e) { says.set(s.siteId, { text: e.message, cls: 'err-text', ok: s.ok }); }
+      const here = document.activeElement === document.body || document.activeElement?.dataset.key === b.dataset.key;
+      await renderSites();
+      if (here) {
         // the cards are new: the keyboard focus goes back to this card's button (or its domain list)
         const again = (k) => [...$('sites').querySelectorAll('[data-key]')].find((x) => x.dataset.key === k && !x.hidden);
-        (again(b.dataset.key) || again(`domain\n${s.siteId}`))?.focus();
-      } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; b.disabled = false; b.focus(); }
+        (again(b.dataset.key) || again(`domain\n${s.siteId}`))?.focus({ preventScroll: true });
+      }
     };
-    const check = s.canCheck || s.builtIn ? h('button', { type: 'button', class: 'ghost', text: 'Check now', dataset: { key: `check\n${s.siteId}` }, on: { click: run(async () => {
-      msg.textContent = 'Checking… (a few seconds per series and domain)'; msg.className = 'small muted';
+    const check = s.canCheck || s.builtIn ? h('button', { type: 'button', class: 'ghost', text: 'Check now', dataset: { key: `check\n${s.siteId}` }, attrs: { disabled: !!said?.busy }, on: { click: run(async () => {
+      says.set(s.siteId, { text: 'Checking… (a few seconds per series and domain)', cls: 'muted', busy: true });
+      msg.textContent = says.get(s.siteId).text; msg.className = 'small muted';
       await send('checkSite', { siteId: s.siteId });
     }) } }) : null;
     const all = s.series > 1 ? h('button', { type: 'button', class: 'ghost', text: 'Move all…', dataset: { key: `move\n${s.siteId}` }, attrs: { 'aria-label': `Move all series from ${s.name}` }, on: { click: () => openMoveAll(s) } }) : null;

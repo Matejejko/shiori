@@ -824,6 +824,92 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     } finally { await site.close(); await pop.close(); await ctx.unroute('https://old.example/**'); }
   });
 
+  await t.test('a double click on a notice or in the Trash does not press the button that slides under it; the open popup shows a chapter that counts', async () => {
+    const ts = Date.now() - 5000, ids = ['DoubleClk1', 'DoubleClk2', 'DoubleClk3'];
+    await library(ids.map((id) => ({ id, progress: { chap: 10, ts }, latest: { chap: 90, ts } })));
+    const twice = async (sel) => { await app.waitForTimeout(300); const b = await app.locator(sel).first().boundingBox(); await app.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: 2, delay: 80 }); await app.waitForTimeout(500); };
+    await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l.map((id) => ({ kind: 'restored', id, name: id }))); }, ids);
+    await app.waitForFunction(() => document.querySelectorAll('#notices .notice').length === 3);
+    await twice('#notices .notice button.x');
+    assert.equal(await app.locator('#notices .notice').count(), 2);
+    await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.handlers.removeMany({ ids: l }); }, ids);
+    await app.evaluate(() => document.querySelector('#menu [data-tab=trash]').click());
+    await app.waitForFunction(() => document.querySelectorAll('.trash-item').length === 3);
+    await twice('.trash-item button');
+    assert.equal(await app.locator('.trash-item').count(), 2);
+
+    await library([{ id: 'PopLive001', name: 'Pop Live', slug: '/manga/pop-live', progress: { chap: 3, ts }, latest: { chap: 9, ts } }]);
+    await ctx.route('https://old.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Pop Live</title>' }));
+    const site = await ctx.newPage(), pop = await ctx.newPage(), says = (n) => pop.waitForFunction((n) => document.querySelector('#current').textContent.includes(`Read ${n} `), n);
+    try {
+      await site.goto('https://old.example/manga/pop-live');
+      const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://old.example/*' }))[0].id), read = (chap) => sw.evaluate((c) => self.shiori.handlers.setProgress({ id: 'PopLive001', chap: c, manual: true }), chap);
+      await pop.goto(`${base}/src/popup/popup.html?tab=${tabId}`);
+      await says(3); await read(4); await says(4);
+      await pop.fill('#current input.chap', '7'); await read(5); await pop.waitForTimeout(300); // what you typed stays
+      assert.equal(await pop.inputValue('#current input.chap'), '7');
+    } finally { await site.close(); await pop.close(); await ctx.unroute('https://old.example/**'); }
+  });
+
+  await t.test('typed settings outlive Sync now and another tab; pages open at their top, and the library where you left it', async () => {
+    await library(Array.from({ length: 80 }, (_, i) => ({ id: `ScrollMe${String(i).padStart(2, '0')}` })));
+    const to = (tab) => app.evaluate((t) => document.querySelector(t ? `#menu [data-tab=${t}]` : '#folderTabs button[data-folder=""]').click(), tab), f = (n) => `#settings [name=${n}]`;
+    await app.evaluate(() => scrollTo(0, 900));
+    await to('settings');
+    assert.equal(await app.evaluate(() => scrollY), 0);
+    await app.waitForTimeout(200);
+    await app.fill(f('davUrl'), 'https://typed.example/dav/'); await app.fill(f('token'), 'abcd');
+    await app.click('#syncNow'); await app.waitForTimeout(300);
+    await to(''); assert.equal(await app.evaluate(() => scrollY), 900);
+    await to('settings'); await app.waitForTimeout(300);
+    assert.deepEqual([await app.inputValue(f('davUrl')), await app.inputValue(f('token'))], ['https://typed.example/dav/', 'abcd']);
+    // Save sends the boxes you changed: another library page's stay
+    await app.reload(); await app.waitForFunction(() => document.querySelector('#settings [name=davUrl]').value !== 'https://typed.example/dav/' && !document.querySelector('#tab-settings').hidden);
+    await app.waitForTimeout(300);
+    await sw.evaluate(() => self.shiori.store.setConfig({ davUrl: '', releaseChecks: true })); await app.fill(f('davUrl'), '');
+    await app.click(f('autoSync')); await app.click('#settings button[type=submit]');
+    await app.waitForFunction(() => /Saved/.test(document.querySelector('#settingsMsg').textContent));
+    assert.equal(await sw.evaluate(async () => (await self.shiori.store.getConfig()).releaseChecks), true);
+    await sw.evaluate(() => self.shiori.store.setConfig({ releaseChecks: false, autoSync: false }));
+  });
+
+  await t.test('the series window: a wrong year, a tag without a letter and an address you did not Move to are told, not dropped; a cancelled picker is no Escape', async () => {
+    const startTs = Date.UTC(2024, 0, 5, 12);
+    await library([{ id: 'EditTold01', startTs }]);
+    await app.click(tile('EditTold01')); await app.click('#edit button:has-text("Edit details")');
+    const field = (label) => app.locator('#edit label').filter({ hasText: label }).locator('input').first(), save = () => app.click('#edit button[type=submit]'), msg = () => app.textContent('#edit .ed-foot [role=status]');
+    await field('Add a tag').fill('18+'); await save(); await app.waitForTimeout(200);
+    assert.match(await msg(), /needs a letter/); await field('Add a tag').fill('');
+    await app.click('#edit .move-open'); await app.fill('#edit .move-panel input', 'https://vortexscans.org/series/new-home'); await save(); await app.waitForTimeout(200);
+    assert.match(await msg(), /press Move/); await app.click('#edit .move-panel button:has-text("Cancel")');
+    await field('Started').evaluate((el) => { el.value = '20244-03-15'; }); await save(); await app.waitForTimeout(300);
+    assert.equal(await app.isVisible('#edit'), true);
+    await field('Started').fill('2024-01-05'); await field('Score').fill('9.5');
+    await app.evaluate(() => document.querySelector('#edit input[type=file]').dispatchEvent(new Event('cancel', { bubbles: true })));
+    await app.keyboard.press('Escape'); await app.waitForTimeout(200);
+    assert.equal(await app.isVisible('#edit'), true);
+    await save(); await app.waitForFunction(() => !document.querySelector('#edit').open);
+    const e = await entry('EditTold01');
+    assert.deepEqual([e.startTs, e.score, e.tags], [startTs, 9.5, []]);
+  });
+
+  await t.test('the page left last time is back before the covers; Sites keeps "Checking…" and the failure when the library changes', async () => {
+    await library([{ id: 'SiteTold01', siteId: 'arena', slug: 'told', img: 'local:3:5289df737df57326fcdd22597afb1fac.webp' }]);
+    await sw.evaluate(() => { const H = self.shiori.handlers; self.was = { covers: H.covers, checkSite: H.checkSite }; H.covers = () => new Promise(() => {}); H.checkSite = () => new Promise((_, no) => { self.fail = no; }); });
+    try {
+      await app.evaluate(() => localStorage.setItem('shiori.tab', 'sites')); await app.reload();
+      await app.waitForSelector('#tab-sites:not([hidden]) .site');
+      const card = '#sites .site [role=status]';
+      await app.click('#sites .site button:has-text("Check now")');
+      await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'SiteTold01', chap: 2 })); await app.waitForTimeout(500);
+      assert.match(await app.textContent(card), /Checking/);
+      await sw.evaluate(() => self.fail(new Error('made up: no answer')));
+      await app.waitForFunction((c) => /made up/.test(document.querySelector(c).textContent), card);
+      await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'SiteTold01', chap: 3 })); await app.waitForTimeout(500);
+      assert.match(await app.textContent(card), /made up/);
+    } finally { await sw.evaluate(() => Object.assign(self.shiori.handlers, self.was)); await app.evaluate(() => localStorage.setItem('shiori.tab', 'library')); await app.reload(); }
+  });
+
   await t.test('no console errors on the library page', () => {
     assert.deepEqual(consoleErrors, []);
   });

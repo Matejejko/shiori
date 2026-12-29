@@ -14,6 +14,7 @@ export function renderReleaseFolder() {
 }
 let edited = false; // you changed a field since the form was filled in: a late answer must not put it back
 $('settings').addEventListener('input', () => { edited = true; });
+let filled = {}; // the settings as filled in: of the check boxes and the folder Save sends only what you changed (another library page may have saved since)
 function fillSettings() {
   const st = state.st, form = $('settings');
   form.davUrl.value = st.cfg.davUrl || '';
@@ -23,14 +24,14 @@ function fillSettings() {
   form.autoSync.checked = !!st.cfg.autoSync;
   form.releaseChecks.checked = !!st.cfg.releaseChecks;
   renderReleaseFolder();
+  filled = formCfg().cfg;
 }
-export async function renderSettings() {
+export async function renderSettings() { // unsaved typing survives another tab, Sync now and a grant (as folder names)
   const known = !!state.st;
-  edited = false;
-  if (known) fillSettings(); // at once, with what the page knows
+  if (known && !edited) fillSettings(); // at once, with what the page knows
   const st = await send('state');
   state.st = st;
-  if (!known || !edited) fillSettings();
+  if (!edited) fillSettings();
   try {
     const all = await api.permissions.contains({ origins: ['<all_urls>'] });
     $('hostAccess').hidden = all;
@@ -88,10 +89,11 @@ $('settings').addEventListener('submit', async (ev) => {
   msg.textContent = 'Saving…'; msg.className = 'small';
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
-  try { ({ cfg: saved } = await send('saveSettings', { cfg, token: token || undefined })); }
+  try { ({ cfg: saved } = await send('saveSettings', { cfg: Object.fromEntries(Object.entries(cfg).filter(([k, v]) => k === 'davUrl' || k === 'user' || v !== filled[k])), token: token || undefined })); }
   catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; return; }
   msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
   if (state.st) state.st.cfg = saved;
+  edited = false;
   renderSettings();
   load(); // the sync state on top too
 });

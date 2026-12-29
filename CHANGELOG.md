@@ -41,6 +41,8 @@ themselves: if one closes right after an update, open it again.
   while Pin or Edit is open. The box turned off (☰ → Settings → Reading indicator) shows a page nothing.
 - **Firefox: Shiori's own requests can no longer be sent to your home network by a redirect.** The browser rules for it
   worked in Chrome only.
+- **A page can't fill or freeze Shiori.** A script on a manga page could put addresses of a megabyte into your synced
+  reading history, stop Shiori for 20 seconds with thousands of long links, or use up the space Undo needs.
 - **The box's size no longer gives away your next series.** A page could work out from it which series
   *Next: …* names.
 - **Import and sync leave out a series of the site `__proto__`.** Only a tampered file could hold one. Checking
@@ -119,6 +121,15 @@ themselves: if one closes right after an update, open it again.
 - **The box shows its question whole:** *Chapter 40 · you were on 38* was cut off before the number.
 - **Windows close only when you mean it:** not when you drag a text selection out of one or double-click a
   tile. On a small or zoomed-in screen you can now scroll to their buttons.
+- **A double click presses one button.** On a notice (*Save ch 60*) or **Restore** in the Trash, the next one slid under
+  the mouse and was pressed too: another series was set to a chapter you had not read.
+- **The open popup follows the page.** A chapter that counted meanwhile was not shown, and **Set** put the old one back.
+- **Sync settings keep what you typed** when you press *Sync now*, look at another tab or give site access.
+- **Series window:** a year with a digit too many erased the date, a tag without a letter (*18+*) and an address you had
+  pasted under *Move to another site…* were dropped by **Save** without a word. You are told now. Closing the picker of
+  *Upload image…* no longer counts as the first Escape.
+- **Pages open at their top**, and the library where you left it. The page you had open last time comes at once, not
+  after all covers. *Sites* keeps showing a check under way and why it failed.
 - An empty folder that is gone shows the whole library instead of nothing, folder tabs past the edge have a
   scrollbar, an empty import file is refused in words, "Sync error" goes when you remove the server, and **Set**
   pressed twice in the popup shows the series once.

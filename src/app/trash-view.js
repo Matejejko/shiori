@@ -3,6 +3,7 @@ import { h, clear, send, ago } from '../ui/dom.js';
 import { $, announce, confirmBox, keepFocus, labelFor } from './shared.js';
 
 const DAY = 86400e3;
+let acted = -Infinity; // when one went: the next card moves up under your finger, and a double click must not act on it too
 let shown = []; // the ids in the list on screen (Empty trash)
 
 export async function renderTrash() {
@@ -16,12 +17,14 @@ export async function renderTrash() {
     const left = Math.max(1, Math.ceil((t.at + 30 * DAY - Date.now()) / DAY));
     const msg = h('p', { class: 'small', attrs: { role: 'status' } });
     const run = (fn) => async (ev) => {
+      if (performance.now() - acted < 600) return;
       const b = ev.currentTarget, at = [...box.children].indexOf(b.closest('.trash-item')); b.disabled = true;
       try {
         await fn(); await renderTrash();
         // the keyboard focus stays in the list: the same button of the series now in its place, else the list
         const items = box.querySelectorAll('.trash-item'), c = items[Math.min(at, items.length - 1)];
         (c?.querySelector(b.classList.contains('danger') ? 'button.danger' : 'button') ?? Object.assign(box, { tabIndex: -1 })).focus();
+        acted = performance.now();
       } catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; b.disabled = false; b.focus(); }
     };
     return h('div', { class: 'card trash-item' },
@@ -42,7 +45,9 @@ export async function renderTrash() {
 $('emptyTrash').addEventListener('click', async () => {
   const ids = shown; // what you saw when you pressed it: one a sync brings in while you confirm stays
   if (!(await confirmBox('Empty the trash?', 'Every series in it is deleted for good, on all your synced computers too.', 'Empty trash'))) return;
-  try { await send('purgeTrash', { ids }); } catch (e) { announce(e.message); }
+  let err = null;
+  try { await send('purgeTrash', { ids }); } catch (e) { err = e; }
   await renderTrash();
+  if (err) $('trash').prepend(h('p', { class: 'small err-text', attrs: { role: 'alert' }, text: err.message }));
   Object.assign($('trash'), { tabIndex: -1 }).focus(); // (its button is hidden now)
 });
