@@ -105,6 +105,8 @@ const nameFromSlug = (slug) => {
   const last = String(slug).split('/').filter(Boolean).pop() || String(slug);
   try { return decodeURIComponent(last).replace(CONTROLS, '').replace(/[-_]+/g, ' ').trim() || last; } catch { return last; }
 };
+/** Which series an address names after the ? (?titleId=183559): a site Shiori doesn't know may tell its series apart only there. */
+const idIn = (url) => [...String(url || '').matchAll(/[?&](?:[a-z_]*id|title_no)=\d+/gi)].map((m) => m[0].slice(1).toLowerCase()).join('&');
 const short = (e) => ({ id: e.id, name: e.name, siteId: e.siteId });
 
 /**
@@ -171,6 +173,11 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     const key = keyOf(s.siteId, s.slug);
     const chap = number('chap', 'Chapter');
     const have = bySeries.get(key) ?? (s.generic ? find(u).entry?.id : undefined);
+    if (have && s.generic && idIn(u) !== idIn(lib.entries.get(have).url)) { // its chapter would go to the other one
+      summary.fileEntries--; summary.dropped++;
+      warn(`Row ${line}: "${href.slice(0, 80)}" differs from “${String(lib.entries.get(have).name).slice(0, 80)}” only after the ?, and Shiori can't tell such series apart: left out`);
+      continue;
+    }
     if (have) { // only a further chapter: the rest of a series you have is yours
       if (!inFile.has(have)) inFile.set(have, local.entries.get(have) ?? null);
       if (chap !== undefined && setProgress(lib, have, chap, { now }) && !inFile.get(have)) { // added by this file: read when it says, as below

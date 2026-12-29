@@ -222,3 +222,11 @@ test('a CSV that is not UTF-8 (Excel\'s "CSV" on Windows) says so: its accents a
   assert.ok(p.summary.problems.some((m) => /not UTF-8/.test(m)), JSON.stringify(p.summary.problems));
   assert.deepEqual(planCsv(emptyLibrary(), 'Name,URL\nCafé Noir,https://arenascan.com/manga/cafe-noir/\n', NOW).summary.problems, []);
 });
+
+test('a site that tells its series apart only after the ? (?titleId=): a row never moves another series on', () => {
+  const lib = emptyLibrary(), at = (id) => `https://comic.naver.com/webtoon/list?titleId=${id}`;
+  addEntry(lib, { siteId: 'comic.naver.com', slug: '/webtoon/list', url: at(1), name: 'Mine', folder: 1, tags: [], ts: 5, createTs: 5, id: 'AAAAAAAAA1', progress: { chap: 10, ts: 5 } }, 5);
+  const p = planCsv(lib, `Name,URL,Chapter\nOther,${at(2)},600\nMine,${at(1)}&page=2,12\n`, NOW);
+  assert.deepEqual([[...p.lib.entries.values()].map((e) => [e.name, e.progress.chap]), p.summary.dropped, p.summary.fileEntries], [[['Mine', 12]], 1, 1]);
+  assert.match(p.summary.problems[0], /Row 2: .*titleId=2.* “Mine” only after the \?/);
+});
