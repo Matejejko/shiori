@@ -63,5 +63,7 @@ export async function firefox(bin, { ext, id, hosts = [] }) {
   const here = async () => (await cmd('WebDriver:GetWindowHandle')).value;
   /** The mouse, over these points one after the other. */
   const mouse = (points) => cmd('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: points.map(([x, y]) => ({ type: 'pointerMove', x, y, duration: 20 })) }] });
-  return { run, go, tab, front, here, mouse, close, page: (path) => `moz-extension://${UUID}/${path}` };
+  /** The keyboard, into what has the focus. */
+  const type = (text) => cmd('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'k', actions: [...text].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+  return { run, go, tab, front, here, mouse, type, close, page: (path) => `moz-extension://${UUID}/${path}` };
 }

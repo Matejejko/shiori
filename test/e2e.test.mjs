@@ -445,6 +445,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await rd.keyboard.type('Read Seen Manga'); // typed names are kept as typed (no title cleaning)
     assert.equal(await rd.evaluate(() => window.__keys), 0);
     assert.equal(await inBox((st) => st.root.querySelector('[name=name]').value), 'Read Seen Manga');
+    // a chapter with a comma is 10.5, not 105
+    await inBox((st) => st.root.querySelector('[name=chap]').focus());
+    await rd.keyboard.type('10,5');
+    assert.equal(await inBox((st) => { const n = st.root.querySelector('[name=chap]'), v = n.value; n.value = ''; return v; }), '10.5');
     // a refresh from the background meanwhile (any library change redraws open boxes) does not wipe the form
     await sw.evaluate(async () => { const l = await self.shiori.store.loadLibrary(); await self.shiori.handlers.edit({ id: l.order[0], patch: { score: 3 } }); });
     await new Promise((r) => setTimeout(r, 1200));

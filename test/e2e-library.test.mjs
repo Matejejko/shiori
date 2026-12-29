@@ -911,6 +911,30 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     } finally { await sw.evaluate(() => Object.assign(self.shiori.handlers, self.was)); await app.evaluate(() => localStorage.setItem('shiori.tab', 'library')); await app.reload(); }
   });
 
+  await t.test('a chapter typed or pasted with a comma, 10,5, is 10.5 in every number box, not 105', async () => {
+    await library([{ id: 'CommaSer01', name: 'Comma', siteId: 'old.example', slug: '/manga/comma', url: 'https://old.example/manga/comma', progress: { chap: 3, ts: Date.now() - 5000 } }]);
+    const type = async (page, sel, text) => { await page.fill(sel, ''); await page.focus(sel); await page.keyboard.type(text); return page.inputValue(sel); };
+    const stored = () => sw.evaluate(async () => (await self.shiori.store.getEntry('CommaSer01')).progress.chap);
+    await app.evaluate(() => document.querySelector('#addSeries').showModal());
+    const box = '#addForm [name=chap]';
+    assert.deepEqual([await type(app, box, '10,5'), await type(app, box, '10.5'), await type(app, box, '12')], ['10.5', '10.5', '12']);
+    const paste = async (text) => { await app.fill('#addForm [name=name]', text); await app.focus('#addForm [name=name]'); for (const k of ['a', 'c']) await app.keyboard.press(`Control+${k}`); await app.fill(box, ''); await app.focus(box); await app.keyboard.press('Control+v'); return app.inputValue(box); };
+    assert.deepEqual([await paste('10,5'), await paste('1,234')], ['10.5', '1234'], 'pasted: a thousands comma is none');
+    await app.evaluate(() => { document.querySelector('#addForm').reset(); document.querySelector('#addSeries').close(); });
+    await app.click(tile('CommaSer01')); await app.click('#edit button:has-text("Edit details")');
+    await app.keyboard.press('Control+a'); await app.keyboard.type('10,5'); await app.click('#edit button[type=submit]'); // (the focus is on its chapter)
+    await app.waitForFunction(() => !document.querySelector('#edit').open);
+    assert.equal(await stored(), 10.5);
+    await ctx.route('https://old.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Comma</title>' }));
+    const site = await ctx.newPage(), pop = await ctx.newPage();
+    try {
+      await site.goto('https://old.example/manga/comma');
+      await pop.goto(`${base}/src/popup/popup.html?tab=${await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://old.example/*' }))[0].id)}`);
+      await pop.waitForSelector('#current input.chap');
+      assert.equal(await type(pop, '#current input.chap', '11,5'), '11.5');
+    } finally { await site.close(); await pop.close(); await ctx.unroute('https://old.example/**'); }
+  });
+
   await t.test('small things: the focus stays in the notices and on the right one of two titles in the Trash, the table in Stats stays open, a series you have says so', async () => {
     const ts = Date.now() - 5000, change = async (chap) => { await sw.evaluate((c) => self.shiori.handlers.setProgress({ id: 'SmallOne01', chap: c }), chap); await app.waitForTimeout(400); };
     await library([{ id: 'SmallOne01', siteId: 'arena', slug: 'small-one', progress: { chap: 3, ts } }, { id: 'TwinSer001', name: 'Twin', siteId: 'a.example' }, { id: 'TwinSer002', name: 'Twin', siteId: 'b.example' }]);
