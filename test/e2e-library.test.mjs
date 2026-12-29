@@ -911,6 +911,31 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     } finally { await sw.evaluate(() => Object.assign(self.shiori.handlers, self.was)); await app.evaluate(() => localStorage.setItem('shiori.tab', 'library')); await app.reload(); }
   });
 
+  await t.test('small things: the focus stays in the notices and on the right one of two titles in the Trash, the table in Stats stays open, a series you have says so', async () => {
+    const ts = Date.now() - 5000, change = async (chap) => { await sw.evaluate((c) => self.shiori.handlers.setProgress({ id: 'SmallOne01', chap: c }), chap); await app.waitForTimeout(400); };
+    await library([{ id: 'SmallOne01', siteId: 'arena', slug: 'small-one', progress: { chap: 3, ts } }, { id: 'TwinSer001', name: 'Twin', siteId: 'a.example' }, { id: 'TwinSer002', name: 'Twin', siteId: 'b.example' }]);
+    const add = (l) => sw.evaluate(async (l) => { await self.shiori.addNotices(l.map((id) => ({ kind: 'restored', id, name: id }))); }, l), nth = () => app.evaluate(() => [...document.querySelectorAll('#notices .notice')].indexOf(document.activeElement.closest('.notice')));
+    await sw.evaluate(() => chrome.storage.local.set({ notices: [] }));
+    await add(['SmallOne01', 'TwinSer001']); await app.waitForFunction(() => document.querySelectorAll('#notices .notice').length === 2);
+    await app.focus('#notices .notice:nth-child(2) .x'); await add(['TwinSer002']); await app.waitForFunction(() => document.querySelectorAll('#notices .notice').length === 3);
+    assert.equal(await nth(), 1);
+    await app.keyboard.press('Enter'); await app.waitForFunction(() => document.querySelectorAll('#notices .notice').length === 2);
+    await app.waitForTimeout(100); assert.equal(await nth(), 0);
+    await sw.evaluate(async () => { await chrome.storage.local.set({ notices: [] }); await self.shiori.handlers.removeMany({ ids: ['TwinSer001', 'TwinSer002'] }); });
+    await app.evaluate(() => document.querySelector('#menu [data-tab=trash]').click());
+    await app.focus('#trash button[aria-label="Delete Twin (b.example) now"]');
+    await change(4);
+    assert.equal(await app.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Delete Twin (b.example) now');
+    await app.evaluate(() => document.querySelector('#menu [data-tab=stats]').click());
+    await app.click('.wk-table summary'); await change(5);
+    assert.equal(await app.evaluate(() => document.querySelector('.wk-table').open), true);
+    await app.evaluate(() => document.querySelector('#folderTabs button[data-folder=""]').click());
+    await app.evaluate(() => { document.querySelector('#addSeries').showModal(); });
+    await app.fill('#addForm [name=url]', 'https://arenascan.com/manga/small-one/'); await app.fill('#addForm [name=chap]', '77'); await app.click('#addForm button[type=submit]');
+    await app.waitForFunction(() => /already in your library.*not saved/.test(document.querySelector('#edit').textContent));
+    await app.keyboard.press('Escape');
+  });
+
   await t.test('no console errors on the library page', () => {
     assert.deepEqual(consoleErrors, []);
   });

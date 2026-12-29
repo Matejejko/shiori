@@ -11,6 +11,7 @@ function statTile(value, label, sub, cls = '') {
   return h('div', { class: 'stat-tile ' + cls }, h('div', { class: 'v', text: value }), h('div', { class: 'l', text: label }), sub ? h('div', { class: 'sub', text: sub }) : null);
 }
 // the reading log as a chart: per day (30), Monday-week (12) or month (12); the choice is kept on this device
+let tableOpen = false; // "Show as table": the page is drawn again on every library change
 const CHARTS = {
   day: { pick: 'Days', caption: 'Chapters per day, last 30 days', head: 'Day', every: 5, fmt: (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), tip: (d) => d },
   week: { pick: 'Weeks', caption: 'Chapters per week, last 12 weeks', head: 'Week of', every: 4, fmt: (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), tip: (d) => `Week of ${d}` },
@@ -46,7 +47,7 @@ function barChart(rows, kind) {
     h('div', { class: 'wk-plot', attrs: { role: 'img', 'aria-label': `${c.caption}: ${rows.map((w) => w.chapters).join(', ')}. The newest ${rows.at(-1).chapters}. See the table below.` } },
       h('span', { class: 'wk-max muted', attrs: { 'aria-hidden': 'true' }, text: fmtInt(max) }), ...cols, tip),
     h('div', { class: 'wk-axis muted' }, rows.map((w, i) => h('span', { text: labelled(i) ? c.fmt(w.start) : '' }))),
-    h('details', { class: 'wk-table' }, h('summary', { class: 'muted small', text: 'Show as table' }),
+    h('details', { class: 'wk-table', attrs: { open: tableOpen }, on: { toggle: (ev) => { tableOpen = ev.currentTarget.open; } } }, h('summary', { class: 'muted small', text: 'Show as table' }),
       h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: c.head }), h('th', { text: 'Chapters' }))),
         h('tbody', {}, [...rows].reverse().map((w) => h('tr', {}, h('td', { text: c.fmt(w.start) }), h('td', { text: fmtInt(w.chapters) })))))));
   fig.style.setProperty('--n', rows.length);

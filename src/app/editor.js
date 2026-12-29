@@ -125,6 +125,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
   const nextLink = safeHttpUrl(urls.next), readLink = nextLink || safeHttpUrl(urls.last);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();
+    msg.textContent = 'Saving…'; msg.className = 'small';
     try {
       if (f.moveUrl.value.trim()) throw new Error('Not saved yet: press Move to move the series to that address (your edits are saved too), or Cancel next to it.');
       await saveForm();

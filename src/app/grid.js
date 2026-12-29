@@ -198,7 +198,7 @@ addForm.addEventListener('submit', async (ev) => {
     if (here) addBox.close();
     await load();
     announce(r.already ? 'That series is already in your library.' : 'Added.');
-    if (here) openEditor(r.id);
+    if (here) openEditor(r.id, r.already ? h('span', { class: 'small', attrs: { role: 'status' }, text: `That series is already in your library.${chap === '' ? '' : ' The chapter you typed was not saved: change it under Edit details.'}` }) : undefined);
   } catch (e) {
     if (mine === opened && addBox.open) { $('addErr').textContent = e.message; $('addErr').hidden = false; } else announce(e.message);
   } finally { adding = false; btn.removeAttribute('aria-disabled'); btn.textContent = 'Add'; }

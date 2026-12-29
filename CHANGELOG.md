@@ -139,6 +139,10 @@ themselves: if one closes right after an update, open it again.
   *Upload image…* no longer counts as the first Escape.
 - **Pages open at their top**, and the library where you left it. The page you had open last time comes at once, not
   after all covers. *Sites* keeps showing a check under way and why it failed.
+- *Add series* with one you already have says so in its window, and that the chapter you typed was not saved. **Save** says
+  *Saving…* while it waits. In the Trash the question before *Delete now* names the site.
+- By keyboard: the focus stays in the notices and, with two of one title in the Trash, on the right one. *Show as table*
+  in Stats stays open. On small screens *Sites* fits, and a long question can be scrolled.
 - An empty folder that is gone shows the whole library instead of nothing, folder tabs past the edge have a
   scrollbar, an empty import file is refused in words, "Sync error" goes when you remove the server, and **Set**
   pressed twice in the popup shows the series once.

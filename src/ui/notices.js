@@ -47,6 +47,7 @@ export async function renderNotices() {
   const key = JSON.stringify(list);
   if (key === shown) return;
   shown = key;
+  const at = document.activeElement, had = box.contains(at) ? [at.closest('.notice')?.dataset.nid, at.classList.contains('x')] : null;
   box.replaceChildren(...list.map((n) => {
     const t = noticeText(n);
     const act = (a) => async (ev) => {
@@ -56,8 +57,10 @@ export async function renderNotices() {
       if (a === 'fix' && t.page) openPage(t.page);
       shown = null; // its buttons are disabled: draw it again even if it is still there
       await renderNotices();
+      // by keyboard: on to the next notice, not to its button (Enter held down would press it)
+      if (ev.detail === 0 && document.activeElement === document.body) box.firstElementChild?.focus({ preventScroll: true });
     };
-    return h('div', { class: 'notice', attrs: { role: 'status' } },
+    return h('div', { class: 'notice', dataset: { nid: n.nid }, attrs: { role: 'status', tabindex: '-1' } },
       h('div', { class: 'grow' },
         h('strong', { text: t.title }),
         h('p', { class: 'small', text: t.body }),
@@ -65,4 +68,6 @@ export async function renderNotices() {
         h('button', { type: 'button', text: t.fix, on: { click: act('fix') } })),
       h('button', { type: 'button', class: 'x', text: '×', attrs: { 'aria-label': 'Dismiss this notice' }, on: { click: act('dismiss') } }));
   }));
+  // the keyboard focus stays on its button when another notice comes or goes
+  if (had) [...box.children].find((n) => n.dataset.nid === had[0])?.querySelector(had[1] ? '.x' : 'button')?.focus({ preventScroll: true });
 }
