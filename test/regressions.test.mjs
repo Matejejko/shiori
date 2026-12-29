@@ -1357,7 +1357,7 @@ test('a request the background could not finish (the browser stopped it) says to
   } finally { delete globalThis.chrome; }
 });
 
-test('a page that sets a huge address of its own (replaceState) can\'t freeze the background', () => {
+test('a page that sets a huge address of its own (replaceState) can\'t freeze the background', async () => {
   // the chapter-tail pattern takes the square of the length: 128 KB of "-ch1" took ~3 s here, 2 MB ~11 min
   const huge = 'https://evil.example/' + '-ch1'.repeat(32000) + '/x';
   const t0 = performance.now();
@@ -1372,6 +1372,8 @@ test('a page that sets a huge address of its own (replaceState) can\'t freeze th
   for (let i = 0; i < 200; i++) addEntry(lib, { siteId: 'arena', slug: `some-series-title-${i}`, name: 'x', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: `Arena${String(i).padStart(5, '0')}` }, 1);
   const t1 = performance.now();
   assert.deepEqual(locate(lib, 'https://arenascan.com/' + '-ch1'.repeat(256000)), { entry: null, match: null });
+  assert.ok(performance.now() - t1 < 500, `took ${Math.round(performance.now() - t1)} ms`); // was ~1.5 s per address
+  assert.equal(locate(lib, 'https://arenascan.com/some-series-title-7-12/').entry.id, 'Arena00007');
   // on a site Shiori knows too: such an address is not remembered (it syncs)
   const seen = {}, { noteSeen, genericPage, seriesChapters } = await import('../src/lib/tracker.js');
   assert.equal(noteSeen(seen, `https://arenascan.com/${'x'.repeat(1e6)}-chapter-1/`), false);
@@ -1381,9 +1383,8 @@ test('a page that sets a huge address of its own (replaceState) can\'t freeze th
   genericPage(at, { links: long, text: 'read manga online' });
   seriesChapters(lib, at, long);
   assert.ok(performance.now() - t2 < 5000, 'made-up links');
-  assert.equal(seriesChapters(lib, at, Array.from({ length: 5000 }, (_, i) => `https://ads.example/manga/story/chapter-${i + 1}/${'%E3%81%82'.repeat(20)}/`)).length, 5000);
-  assert.ok(performance.now() - t1 < 500, `took ${Math.round(performance.now() - t1)} ms`); // was ~1.5 s per address
-  assert.equal(locate(lib, 'https://arenascan.com/some-series-title-7-12/').entry.id, 'Arena00007');
+  const real = (n) => `https://ads.example/manga/${encodeURIComponent('進撃の巨人'.repeat(5))}/chapter-${n}/`;
+  assert.equal(seriesChapters(lib, real(3), Array.from({ length: 5000 }, (_, i) => real(i + 1))).length, 5000);
 });
 
 test('the reading box names only generic fonts: a page\'s own fonts apply in it, and would learn the names it draws', () => {
