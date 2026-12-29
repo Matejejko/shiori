@@ -1,5 +1,91 @@
 # Changelog
 
+## 0.8.2
+
+Fixes from an audit of the whole app after 0.8.1. **Update soon:** the first two fixes under *Security* close holes that
+0.8.1 has. They came in with the check through your open tab.
+
+It syncs with 0.7 and 0.8, so you can update your computers in any order.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in `chrome://extensions`.
+
+### Security
+
+- **A site that only calls itself comix is not believed.** For a site with a bot check, Shiori asks through a tab you have
+  open there. Any `comix.` address counted as Comix: such a page could learn which series you follow there, and set a
+  wrong latest chapter. Now only the domains Shiori knows for a site and the one you use count, and for an https site
+  only its https pages.
+- **A series' page can't have another site asked in your name.** The address of its cover could lead to another site you
+  had open, and that site then got a request with your login there. A cover is now asked for only through a tab of the
+  series' own site.
+- **A page can't fill or freeze Shiori.** A script on a manga page could put addresses of a megabyte into your synced
+  reading history, stop Shiori for 20 seconds with thousands of long links, or use up the space Undo needs.
+- **A damaged or tampered library.json in your cloud** can't stop sync, and a change dated beyond any clock no longer wins
+  for good.
+
+### Fixes: reading and new chapters
+
+- **Chapter 10,5 is 10.5.** With the browser in English, a chapter typed with a comma became 105 (Firefox did not
+  take it at all). In the popup, the series window, *Add series* and the reading box the comma is now the decimal
+  point.
+- **Weeb Central and MangaDex: a chapter counts for its own series.** After you had seen a page that lists chapters of many
+  series (the home page, the latest updates), one of them could count for the first series on that page, and yours stayed
+  where it was. If you read there, look once whether a series jumped ahead; opening a chapter puts what Shiori had learnt
+  right. *Next* inside the site's own reader counts too when the page's title comes late.
+- **Chapters you had open while Shiori was updated** count and get their box again. They did only after a reload.
+- **Thunderscans, Arena Scans, King of Shojo:** with a series and its sequel pinned (*Hero*, *Hero 2*), some chapters of
+  the sequel were taken for the first part's. And a chapter the site lists under another spelling of the title was
+  offered as **Next**, but then not counted.
+- **Undo stays when Chrome puts a tab to sleep.** The chapter you had taken back was counted again when you came back.
+- **Every series Shiori could not check says so.** When a site stopped it, only the first ones were marked and counted in
+  the popup; the other series there looked up to date. The ones not asked for the longest now go first, so with a site
+  you have open only for a moment all get their turn.
+- **MangaFire, Kagane and MangaPin's own reader** can't be checked for new chapters. *Check releases* answered "No new
+  chapters." there, and Sites said "Working". Both now say so.
+- **Behind a bot check** the message says what is missing: no tab of the site open, your tab refused as well, or no
+  answer from it. The check runs as soon as the site lets you in, not only a minute later.
+- **A site that is down behind Cloudflare** (error 522 and the like) is no longer called a bot check.
+
+### Fixes: sync, import and trash
+
+- **Replace with a MangaPin file** no longer takes a cover away that is missing from the file (MangaPin loses some).
+- **Replace brings a series back from the trash as you left it.** It came back as the backup had it: what you had
+  read and changed between the backup and the delete was lost.
+- **A backup from before 0.5** adds no second copy of a series on a site Shiori got to know since (Weeb Central,
+  MangaDex, Manganato, MangaFire).
+- **A CSV never moves another series on.** Some sites (Naver) tell their series apart only after the *?* of the
+  address, which Shiori can't: such a row is left out, with a warning, when it means another one of yours.
+  A series you have that a list moves on is no longer *read just now*: the list's date counts, as for a new one.
+- The Help's OpenCloud command makes an app password for a year. As it was, it ended after 3 days, and sync with it.
+- **A series you deleted and pinned again keeps its new chapter.** When two computers had pinned it on their own before
+  they synced, and one was off since, that one could bring its old chapter back.
+- **Next no longer sticks to an old chapter** after a check that ran while the computer's clock was ahead.
+- **After a time with a wrong clock** (another system on the same PC, a wrong date) checks and syncs go on. Set while the
+  clock was ahead, their next turn stayed that far away: a month ahead was a month without either, and nothing said so.
+- **One cover your cloud can't give back** no longer counts as "Sync does not work": what you read is synced.
+- A sync behind a server that compresses its answers (nginx, Caddy) can upload again. A sign-in page your server sends
+  instead of the library is called one.
+- **Firefox:** a server with a port in its address (`https://nas.example:8443`) works once you allow it.
+- **Deleting the Shiori folder in your cloud** no longer makes the next sync fail: it puts everything back at once.
+- **Firefox: Test connection, Save and the list of backups** with a server that doesn't answer said "Receiving end does
+  not exist" and could save nothing. Firefox stopped Shiori while it waited.
+
+### Fixes: the library and the popup
+
+- **A double click presses one button.** On a notice (*Save ch 60*) or **Restore** in the Trash, the next one slid under
+  the mouse and was pressed too: another series was set to a chapter you had not read.
+- **The open popup follows the page.** A chapter that counted meanwhile was not shown, and **Set** put the old one back.
+- **Sync settings keep what you typed** when you press *Sync now*, look at another tab or give site access.
+- **Series window:** a year with a digit too many erased the date, a tag without a letter (*18+*) and an address you had
+  pasted under *Move to another site…* were dropped by **Save** without a word. You are told now. Closing the picker of
+  *Upload image…* no longer counts as the first Escape.
+- **Pages open at their top**, and the library where you left it. The page you had open last time comes at once, not
+  after all covers. *Sites* keeps showing a check under way and why it failed.
+- *Add series* with one you already have says so in its window, and that the chapter you typed was not saved. **Save** says
+  *Saving…* while it waits. In the Trash the question before *Delete now* names the site.
+- By keyboard: the focus stays in the notices and, with two of one title in the Trash, on the right one. *Show as table*
+  in Stats stays open. On small screens *Sites* fits, and a long question can be scrolled.
+
 ## 0.8.1
 
 Fixes from three audits of the whole app after 0.8.0, and a few new things: Shiori now says when it can't look, watches
@@ -41,8 +127,6 @@ themselves: if one closes right after an update, open it again.
   while Pin or Edit is open. The box turned off (☰ → Settings → Reading indicator) shows a page nothing.
 - **Firefox: Shiori's own requests can no longer be sent to your home network by a redirect.** The browser rules for it
   worked in Chrome only.
-- **A page can't fill or freeze Shiori.** A script on a manga page could put addresses of a megabyte into your synced
-  reading history, stop Shiori for 20 seconds with thousands of long links, or use up the space Undo needs.
 - **The box's size no longer gives away your next series.** A page could work out from it which series
   *Next: …* names.
 - **Import and sync leave out a series of the site `__proto__`.** Only a tampered file could hold one. Checking
@@ -69,22 +153,7 @@ themselves: if one closes right after an update, open it again.
 - **comix is checked again.** Its bot check (Cloudflare) now stops everything that has not passed it, so every check failed.
   While you have the site open in a tab, Shiori asks through that tab, with the pass your browser got there. Open any
   comix page, and its waiting series are checked. Covers come the same way.
-  The same for every other site with such a check on its own pages.
-- **Weeb Central and MangaDex: a chapter counts for its own series.** After you had seen a page that lists chapters of many
-  series (the home page, the latest updates), one of them could count for the first series on that page, and yours stayed
-  where it was. If you read there, look once whether a series jumped ahead; opening a chapter puts what Shiori had learnt
-  right. *Next* inside the site's own reader counts too when the page's title comes late.
-- **Chapters you had open while Shiori was updated** count and get their box again. They did only after a reload.
-- **Thunderscans, Arena Scans, King of Shojo:** with a series and its sequel pinned (*Hero*, *Hero 2*), some chapters of
-  the sequel were taken for the first part's. And a chapter the site lists under another spelling of the title was
-  offered as **Next**, but then not counted.
-- **Undo stays when Chrome puts a tab to sleep.** The chapter you had taken back was counted again when you came back.
-- **Every series Shiori could not check says so.** When a site stopped it, only the first ones were marked and counted in
-  the popup; the other series there looked up to date. The ones not asked for the longest now go first, so with a site
-  you have open only for a moment all get their turn.
-- **MangaFire, Kagane and MangaPin's own reader** can't be checked for new chapters. *Check releases* answered "No new
-  chapters." there, and Sites said "Working". Both now say so.
-- **A site that is down behind Cloudflare** (error 522 and the like) is no longer called a bot check.
+  The same for every other site with such a check.
 - **Check releases** pressed while the automatic check runs now checks your folder too; it only waited for that one.
 - **Thunderscans, Arena Scans, King of Shojo:** chapters at unusual addresses (`/chapter-23/`,
   `…-chapter-120-end`) were missing from the list, so Continue jumped over them.
@@ -96,30 +165,11 @@ themselves: if one closes right after an update, open it again.
 
 - **Importing a newer MangaPin file keeps what you did in Shiori.** A file can write a series' address another
   way (with `www.`, a slash at the end, or the old name of a site). It was taken for another series: **Replace**
-  put your chapter and score back to the file's, and Merge added the series a second time. And a cover that is
-  missing from the file (MangaPin loses some) no longer takes yours away.
-- **Replace brings a series back from the trash as you left it.** It came back as the backup had it: what you had
-  read and changed between the backup and the delete was lost.
-- **A backup from before 0.5** adds no second copy of a series on a site Shiori got to know since (Weeb Central,
-  MangaDex, Manganato, MangaFire).
-- **A CSV never moves another series on.** Some sites (Naver) tell their series apart only after the *?* of the
-  address, which Shiori can't: such a row is left out, with a warning, when it means another one of yours.
-  A series you have that a list moves on is no longer *read just now*: the list's date counts, as for a new one.
-- The Help's OpenCloud command makes an app password for a year. As it was, it ended after 3 days, and sync with it.
+  put your chapter and score back to the file's, and Merge added the series a second time.
 - **Delete and Restore keep a chapter you set back and a score or date you cleared,** also when you import an
   older backup later.
 - A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
 - A damaged file list from the sync server can't stall Shiori.
-- **A series you deleted and pinned again keeps its new chapter.** When two computers had pinned it on their own before
-  they synced, and one was off since, that one could bring its old chapter back.
-- **Next no longer sticks to an old chapter** after a check that ran while the computer's clock was ahead.
-- **After a time with a wrong clock** (another system on the same PC, a wrong date) checks and syncs go on. Set while the
-  clock was ahead, their next turn stayed that far away: a month ahead was a month without either, and nothing said so.
-- **One cover your cloud can't give back** no longer counts as "Sync does not work": what you read is synced.
-- A sync behind a server that compresses its answers (nginx, Caddy) can upload again.
-- **Deleting the Shiori folder in your cloud** no longer makes the next sync fail: it puts everything back at once.
-- **Firefox: Test connection, Save and the list of backups** with a server that doesn't answer said "Receiving end does
-  not exist" and could save nothing. Firefox stopped Shiori while it waited.
 
 ### Fixes: the library and the box
 
@@ -130,19 +180,6 @@ themselves: if one closes right after an update, open it again.
 - **The box shows its question whole:** *Chapter 40 · you were on 38* was cut off before the number.
 - **Windows close only when you mean it:** not when you drag a text selection out of one or double-click a
   tile. On a small or zoomed-in screen you can now scroll to their buttons.
-- **A double click presses one button.** On a notice (*Save ch 60*) or **Restore** in the Trash, the next one slid under
-  the mouse and was pressed too: another series was set to a chapter you had not read.
-- **The open popup follows the page.** A chapter that counted meanwhile was not shown, and **Set** put the old one back.
-- **Sync settings keep what you typed** when you press *Sync now*, look at another tab or give site access.
-- **Series window:** a year with a digit too many erased the date, a tag without a letter (*18+*) and an address you had
-  pasted under *Move to another site…* were dropped by **Save** without a word. You are told now. Closing the picker of
-  *Upload image…* no longer counts as the first Escape.
-- **Pages open at their top**, and the library where you left it. The page you had open last time comes at once, not
-  after all covers. *Sites* keeps showing a check under way and why it failed.
-- *Add series* with one you already have says so in its window, and that the chapter you typed was not saved. **Save** says
-  *Saving…* while it waits. In the Trash the question before *Delete now* names the site.
-- By keyboard: the focus stays in the notices and, with two of one title in the Trash, on the right one. *Show as table*
-  in Stats stays open. On small screens *Sites* fits, and a long question can be scrolled.
 - An empty folder that is gone shows the whole library instead of nothing, folder tabs past the edge have a
   scrollbar, an empty import file is refused in words, "Sync error" goes when you remove the server, and **Set**
   pressed twice in the popup shows the series once.
