@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
-import { listBackups, readBackup, syncOnce, fromDoc } from '../src/lib/sync.js';
+import { listBackups, readBackup, syncOnce, fromDoc, LIB_VERSION } from '../src/lib/sync.js';
 import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
-import { libraryFingerprint } from '../src/lib/merge.js';
+import { libraryFingerprint, mergeSeen } from '../src/lib/merge.js';
 import { fakeDav } from './fakedav.mjs';
 import { exportFixtures, davEnv, storeContent, mangapinContent } from './helpers.mjs';
 
@@ -332,6 +332,12 @@ if (env) {
 test('a sign-in page in place of library.json (a hotel network, a proxy) says so, not to delete the file', () => {
   assert.throws(() => fromDoc('\n<!doctype html><title>Sign in</title>'), (e) => /web page .*sign-in/.test(e.message) && !/Delete/.test(e.message));
   assert.throws(() => fromDoc('{"format":'), /not valid JSON.*Delete it/);
+});
+
+test('a broken or tampered library.json: a time no clock can show does not win for good, 130,000 remembered chapters do not stop sync', () => {
+  const lib = fromDoc(JSON.stringify({ format: 'shiori-library', version: LIB_VERSION, entries: [{ id: 'SeriesAAAA', siteId: 'arena', slug: 'x', name: 'X', ts: 1e300, progress: { chap: 9, ts: 5 } }] }));
+  assert.deepEqual([lib.entries.get('SeriesAAAA').ts, lib.entries.get('SeriesAAAA').progress], [undefined, { chap: 9, ts: 5 }]);
+  assert.ok(Object.keys(mergeSeen(Object.fromEntries(Array.from({ length: 130000 }, (_, i) => [`arena|${i}`, { chap: 1, ts: 1e12 }])), {})).length > 0);
 });
 
 test('a new, empty device never creates library.json: one wrong 404 would empty the library on the server', async () => {

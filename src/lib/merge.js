@@ -250,7 +250,7 @@ export function mergeSeen(a, b) {
       out.set(k, m);
     }
   }
-  const newest = Math.max(0, ...[...out.values()].map((r) => r.ts));
+  const newest = [...out.values()].reduce((m, r) => Math.max(m, r.ts), 0); // (not spread: a broken file's 130,000 would overflow the call)
   const keep = [...out].filter(([, r]) => r.ts > newest - SEEN_TTL)
     .sort((x, y) => cmp(y[1].ts, x[1].ts) || cmp(x[0], y[0])).slice(0, SEEN_MAX);
   return Object.fromEntries(keep.sort((x, y) => cmp(x[0], y[0])));

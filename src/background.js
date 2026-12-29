@@ -414,7 +414,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
 // chapter (comix: none at the end of one group's run, even when another group has it); Next comes from
-// here then. The newest LISTED_MAX series are kept, and at most 20,000 chapters in all: session storage
+// here then. The newest LISTED_MAX series are kept, and about 4 million characters in all: session storage
 // holds 10 MB, and Undo and the background tabs keep theirs there too. A list of [key, chapters], newest
 // last: storage keeps a list's order, but Chromium hands an object back with its keys sorted.
 const LISTED_MAX = 30;
@@ -434,8 +434,8 @@ async function rememberListed(key, mine, had) {
     const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : []).filter((c) => !now.has(c.url))].slice(0, 3000);
     all.delete(key); all.set(key, merged);
     const keep = [];
-    let room = 20000;
-    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.length; }
+    let room = 4e6;
+    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= JSON.stringify(list).length; }
     await api.storage.session.set({ listed: keep }).catch(() => {});
   });
 }
