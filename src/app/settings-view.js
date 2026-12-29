@@ -62,7 +62,8 @@ function formCfg() {
 function ensureHostPermission(url) {
   // Firefox MV3 treats host permissions as optional until granted. request() must be the first
   // await in the click handler (user gesture); it resolves true at once when already granted.
-  try { return api.permissions.request({ origins: [new URL(url).origin + '/*'] }).catch(() => false); } catch { return Promise.resolve(false); }
+  // (without the port: Firefox grants a pattern with one, and it then matches nothing; without, it covers every port)
+  try { const u = new URL(url); return api.permissions.request({ origins: [`${u.protocol}//${u.hostname}/*`] }).catch(() => false); } catch { return Promise.resolve(false); }
 }
 // Copy diagnostics: shown in full before it goes anywhere, and copied when the browser allows it
 $('copyDiag').addEventListener('click', async () => {
