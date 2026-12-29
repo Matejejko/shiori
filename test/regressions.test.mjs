@@ -1646,3 +1646,33 @@ test('a MangaPin file that lost a cover, or never had one, leaves the one you ha
     assert.deepEqual([...out.entries.values()].map((x) => x.img), [want], `${mode}, ${img}`);
   }
 });
+
+test('Replace with a backup: a series that waits in the trash comes back with what you read and edited since, not as the backup had it', async () => {
+  const { exportBackup, trashEntry, setProgress: set } = await import('../src/lib/library.js');
+  const NOW = Date.now(), T = NOW - 9e8, lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'solo', name: 'Solo', progress: { chap: 10, ts: T }, folder: 1, tags: [], score: 3, ts: T, createTs: T, id: 'AAAAAAAAA1' }, T);
+  const backup = exportBackup(lib, () => undefined, T + 1);
+  set(lib, 'AAAAAAAAA1', 60, { now: T + 2e8 }); editEntry(lib, 'AAAAAAAAA1', { folder: 4, score: undefined }, T + 3e8);
+  trashEntry(lib, 'AAAAAAAAA1', T + 4e8);
+  const mangapin = JSON.stringify({ version: 1, entries: [{ ...JSON.parse(backup).library.entries[0], id: 'BBBBBBBBB1' }], imgs: {} }); // (new ids in each of its files)
+  for (const [text, kind] of [[backup, 'shiori'], [mangapin, 'mangapin']]) {
+    const { lib: out, summary } = planImport(lib, new Set(), text, 'replace', NOW, kind);
+    assert.deepEqual([...out.entries.values()].map((e) => [e.progress.chap, e.folder, e.score]), [[60, 4, undefined]], kind);
+    if (kind === 'shiori') assert.equal(summary.restored.length, 1);
+  }
+});
+
+test('a backup from before Shiori knew a site is the series you have; a dry run counts only the covers it keeps', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const NOW = Date.now(), T = NOW - 9e8, e = { name: 'Solo Max', folder: 1, tags: [], createTs: T };
+  const old = emptyLibrary(), lib = emptyLibrary();
+  addEntry(old, { ...e, siteId: 'www.manganato.gg', slug: '/manga/solo-max', progress: { chap: 20, ts: T }, ts: T, id: 'OldSerie01' }, T);
+  addEntry(lib, { ...e, siteId: 'manganato', slug: 'solo-max', progress: { chap: 50, ts: NOW - 1e6 }, ts: NOW - 1e6, id: 'NewSerie01' }, NOW - 1e6);
+  const backup = JSON.parse(exportBackup(old, () => undefined, T + 1));
+  backup.covers = { 'local:3:5289df737df57326fcdd22597afb1fac.webp': 'AQID' }; // no series of it has this one
+  for (const mode of ['merge', 'replace']) {
+    const { lib: out, summary, covers } = planImport(lib, new Set(), JSON.stringify(backup), mode, NOW, 'shiori');
+    assert.deepEqual([...out.entries.values()].map((x) => [x.siteId, x.slug, x.progress.chap]), [['manganato', 'solo-max', 50]], mode);
+    assert.deepEqual([summary.added.length, summary.removed.length, summary.newCovers, covers.size], [0, 0, 0, 0], mode);
+  }
+});

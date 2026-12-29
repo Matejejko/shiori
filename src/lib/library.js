@@ -76,8 +76,8 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     throw new Error(read.kind === 'mangapin' ? 'this is a MangaPin export — choose "MangaPin export" above' : 'this is a Shiori file — choose "Shiori backup" above');
   }
   const { lib: file, covers: fileCovers } = read;
+  adoptKnown(file, 0); // (a backup from before Shiori knew the site too)
   if (read.kind === 'mangapin') { // a series you have, its address written another way (host name, www., decoded, whole address): that series
-    adoptKnown(file, 0);
     const find = locator(local);
     for (const [id, e] of file.entries) {
       if (getAdapter(e.siteId)) continue;
@@ -85,7 +85,7 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       if (entry && match.kind === 'series') file.entries.set(id, withField(withField(e, 'siteId', entry.siteId), 'slug', entry.slug));
     }
     // a cover it has no picture of (MangaPin loses some), or none at all: yours stays
-    const mine = new Map([...local.entries.values()].map((e) => [seriesKey(e), e.img]));
+    const mine = new Map([...Object.values(local.trash || {}).map((t) => t.e).filter(Boolean), ...local.entries.values()].map((e) => [seriesKey(e), e.img]));
     for (const [id, e] of file.entries) {
       const img = local.entries.get(id)?.img ?? mine.get(seriesKey(e));
       if (img && !fileCovers.has(e.img) && !localCovers.has(e.img)) file.entries.set(id, withField(e, 'img', img));
@@ -134,7 +134,6 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   // Cover keys should be local:<bytes>:<md5>.webp of the data. Covers that do not verify are
   // still kept verbatim (the key derivation is MangaPin's, not ours) but are not synced.
   for (const [k, v] of fileCovers) {
-    if (!localCovers.has(k)) summary.newCovers++;
     if (!verifyCover(k, v)) summary.unverifiedCovers.push(k);
   }
 
@@ -158,7 +157,14 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       // also one stamped while this clock ran ahead
       file.meta.set(id, { ...file.meta.get(id), rs: Math.max(now, (local.tombs.get(id) ?? -Infinity) + 1) });
     }
-    const kept = { ...local, entries: new Map([...local.entries].filter(([id]) => keep.has(id))), tombs: new Map() };
+    const kept = { ...local, entries: new Map([...local.entries].filter(([id]) => keep.has(id))), meta: new Map(local.meta), tombs: new Map() };
+    // one that waits in the trash comes back as it is there: what you read and edited since the file stays (as Restore)
+    const trashed = new Map(Object.entries(local.trash || {}).filter(([, t]) => t.e).sort(([, a], [, b]) => a.at - b.at).map(([, t]) => [seriesKey(t.e), t.e]));
+    for (const [id, e] of file.entries) {
+      const had = local.trash?.[id]?.e ?? trashed.get(seriesKey(e));
+      if (!had || local.entries.has(id) || liveSeries.has(seriesKey(e))) continue;
+      kept.entries.set(id, withField(had, 'id', id)); kept.meta.set(id, trashMeta(had));
+    }
     const merged = mergeLibraries(file, kept);
     for (const [id, t] of merged.tombs) tombs.set(id, Math.max(tombs.get(id) ?? -Infinity, t)); // incl. folded duplicates
     // the file's order, with each series under the id that survived de-duplication
@@ -202,7 +208,9 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
   }
   summary.planId = planId(mode, summary);
 
-  const covers = new Map([...fileCovers].filter(([k]) => !localCovers.has(k)));
+  const used = new Set(referencedImgKeys([...lib.entries.values(), ...Object.values(lib.trash || {}).map((t) => t.e)]));
+  const covers = new Map([...fileCovers].filter(([k]) => !localCovers.has(k) && used.has(k)));
+  summary.newCovers = covers.size;
   return { summary, lib, covers };
 }
 
@@ -378,6 +386,9 @@ export function trashEntries(lib, ids, now = Date.now()) {
   return n;
 }
 
+/** The edit times of a series from the trash: its chapter and its empty fields are your last word (without a time, an older backup's further chapter or cleared score came back). */
+const trashMeta = (e) => metaOf(e, { r: e.ts, f: Object.fromEntries(['score', 'startTs', 'endTs', 'type', 'img'].filter((k) => !(k in e)).map((k) => [k, e.ts])), pm: e.progress?.ts });
+
 /**
  * Bring a series back from the trash: a new id with everything it had (the old id stays deleted, so a
  * device that still holds it can't merge its old copy back). Refused if the series is in the library again.
@@ -390,9 +401,7 @@ export function restoreEntry(lib, id, now = Date.now()) {
   const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
   const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
   addEntry(lib, e, now);
-  // its chapter and its empty fields are your last word: without a time, an older backup's further chapter or cleared score came back
-  const f = Object.fromEntries(['score', 'startTs', 'endTs', 'type', 'img'].filter((k) => !(k in e)).map((k) => [k, e.ts]));
-  lib.meta.set(fresh, metaOf(e, { r: e.ts, f, pm: e.progress?.ts }));
+  lib.meta.set(fresh, trashMeta(e));
   takeSeen(lib, fresh, t.at, now); // read on while it was in the trash
   const at = Math.max(now, t.at); // (see purgeTrash)
   lib.trash = { ...lib.trash, [id]: { at, gone: at } };

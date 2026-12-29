@@ -81,6 +81,12 @@ themselves: if one closes right after an update, open it again.
   way (with `www.`, a slash at the end, or the old name of a site). It was taken for another series: **Replace**
   put your chapter and score back to the file's, and Merge added the series a second time. And a cover that is
   missing from the file (MangaPin loses some) no longer takes yours away.
+- **Replace brings a series back from the trash as you left it.** It came back as the backup had it: what you had
+  read and changed between the backup and the delete was lost.
+- **A backup from before 0.5** adds no second copy of a series on a site Shiori got to know since (Weeb Central,
+  MangaDex, Manganato, MangaFire).
+- **A CSV never moves another series on.** Some sites (Naver) tell their series apart only after the *?* of the
+  address, which Shiori can't: such a row is left out, with a warning, when it means another one of yours.
 - **Delete and Restore keep a chapter you set back and a score or date you cleared,** also when you import an
   older backup later.
 - A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
