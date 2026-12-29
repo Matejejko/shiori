@@ -265,6 +265,37 @@ test('release checks without a connection (a laptop just woken up) ask nothing, 
   } finally { globalThis.fetch = real; online(undefined); await store.setConfig({ releaseChecks: false }); }
 });
 
+test('alarms set while the clock ran ahead are set anew: no month without checks and syncs', async () => {
+  const { get, create } = chrome.alarms, made = [];
+  let away = 30 * 864e5;
+  Object.assign(chrome.alarms, { get: async (n) => ({ periodInMinutes: n === 'sync' ? 15 : 30, scheduledTime: Date.now() + away }), create: (n) => made.push(n) });
+  try {
+    for (const f of on.startup) f();
+    await wait(20);
+    assert.deepEqual(made.filter((n) => n === 'sync' || n === 'releases').sort(), ['releases', 'sync']);
+    made.length = 0; away = 60e3;
+    for (const f of on.startup) f();
+    await wait(20);
+    assert.deepEqual(made.filter((n) => n === 'sync' || n === 'releases'), []);
+  } finally { Object.assign(chrome.alarms, { get, create }); }
+});
+
+test('checks switched off in the middle of a run stop there; a pile of notices does not push out the one that says sync stopped', async () => {
+  const real = globalThis.fetch;
+  let n = 0;
+  try {
+    await library([['GenericSr1', 'one.example', '/manga/moon', 5], ['GenericSr2', 'two.example', '/manga/moon', 5]]);
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 }); await local.set({ relchk: {}, notices: [] });
+    globalThis.fetch = async (url) => { n++; await store.setConfig({ releaseChecks: false }); return page200(url, chapters('moon')); };
+    await runReleaseChecks({});
+    assert.equal(n, 1);
+    await globalThis.shiori.addNotices([{ kind: 'sync', since: 1, error: 'x' }]);
+    await globalThis.shiori.addNotices(Array.from({ length: 25 }, (_, i) => ({ kind: 'restored', id: `Restored${i}`, name: 'x' })));
+    const { notices: list } = await local.get('notices');
+    assert.deepEqual([list.length, list.filter((x) => x.kind === 'sync').length], [20, 1]);
+  } finally { globalThis.fetch = real; await store.setConfig({ releaseChecks: false }); await local.set({ notices: [], relchk: {}, relerr: {}, siteHealth: {} }); }
+});
+
 test('"check failed" goes once the series leaves the folder release checks look at', async () => {
   await library([['ArenaSolo1', 'arena', 'solo-max', 5, 4]]); // Completed
   await local.set({ relerr: { ArenaSolo1: { at: 5, error: 'HTTP 404' } } });

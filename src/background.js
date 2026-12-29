@@ -60,7 +60,8 @@ async function ensureAlarms() {
   const want = { sync: SYNC_PERIOD_MIN, releases: RELEASE_TICK_MIN };
   for (const [name, period] of Object.entries(want)) {
     const a = await api.alarms.get(name);
-    if (!a || a.periodInMinutes !== period) api.alarms.create(name, { periodInMinutes: period, delayInMinutes: 1 });
+    // (set while the clock ran ahead, it would stay that far away)
+    if (!a || a.periodInMinutes !== period || a.scheduledTime > Date.now() + period * 60e3) api.alarms.create(name, { periodInMinutes: period, delayInMinutes: 1 });
   }
 }
 api.runtime.onInstalled.addListener(() => { ensureAlarms(); updateBadge(); });
@@ -132,7 +133,9 @@ async function addNotices(list) {
 // the newest 20, skips going first: there is one per series, and new chapters looked at with the box off make many
 function newest20(list) {
   const out = [...list];
-  while (out.length > 20) { const i = out.findIndex((n) => n.kind === 'skipped'); out.splice(i < 0 ? 0 : i, 1); }
+  // (then what an import or sync brought back; sync, a quiet site and an update are told only once)
+  const first = (...kinds) => out.findIndex((n) => kinds.includes(n.kind));
+  while (out.length > 20) { const i = first('skipped'); out.splice(i < 0 ? Math.max(0, first('progress', 'restored')) : i, 1); }
   return out;
 }
 // one change at a time: two at once (a sync's and the daily checks') each wrote back the list it read, losing the other's
@@ -216,15 +219,21 @@ function keepingAlive(work) {
   return work().finally(() => clearInterval(t));
 }
 
-async function syncFailed(err, dav) {
-  // another password or server was saved while this one was being asked: its answer says nothing about the new one
+/** Another password or server was saved while this one was being asked: its answer, or what it now holds, says nothing about the new one. */
+async function settingsChanged(dav) {
   const now = dav && await davFromSettings().catch(() => null);
-  if (now && (now.root !== dav.root || now.auth !== dav.auth)) {
-    await store.setSyncState({ running: false });
-    return { ok: false, error: 'The sync settings changed meanwhile: sync again.' };
-  }
+  if (!now || (now.root === dav.root && now.auth === dav.auth)) return null;
+  await store.setSyncState({ running: false, dirsOk: false, etag: null, coversOk: false, snapDay: null }); // (as Save sets it)
+  scheduleSync();
+  return { ok: false, error: 'The sync settings changed meanwhile: sync again.' };
+}
+const SYNC_WORKS = { failSince: 0, fails: 0, failTold: false };
+async function syncFailed(err, dav) {
+  const changed = await settingsChanged(dav);
+  if (changed) return changed;
   const error = String(err && err.message || err), st = await store.getSyncState();
-  await store.setSyncState({ lastError: error, running: false, failSince: st.failSince || Date.now(), fails: (st.fails || 0) + (navigator.onLine === false ? 0 : 1), ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
+  if (err?.synced) await dropNotice('sync'); // only a cover: what you read does reach your other computers
+  await store.setSyncState({ lastError: error, running: false, ...(err?.synced ? SYNC_WORKS : { failSince: st.failSince || Date.now(), fails: (st.fails || 0) + (navigator.onLine === false ? 0 : 1) }), ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
   console.warn('[shiori sync] failed:', error);
   return { ok: false, error };
 }
@@ -250,14 +259,17 @@ function runSync(reason) {
     if (!dav) return { skipped: 'not configured' };
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
-    const found = [], back = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
+    let told = Promise.resolve();
     try {
       // (a new device's covers at 0.6 s each, or one big upload on a slow link, would be cut off every time)
       const stats = await keepingAlive(() => syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => {
-        found.push(...surprises(local, m));
-        for (const e of m.entries.values()) if (cameBack(local.entries.get(e.id), e)) back.push(e.id); // (your other computer's check found it)
+        // per merge, inside the lock: an import or edit while the sync ran is not a surprise. Told at once: the merge is saved, and the worker may stop during the covers
+        const found = surprises(local, m), back = [...m.entries.values()].filter((e) => cameBack(local.entries.get(e.id), e)).map((e) => e.id); // (your other computer's check found it)
+        told = told.then(() => addNotices(found)).then(() => tellHiatus(back)).catch((e) => console.warn('[shiori notices]', e));
       } }));
-      await store.setSyncState({ running: false, authPaused: false, failSince: 0, fails: 0, failTold: false });
+      const changed = await settingsChanged(dav);
+      if (changed) return changed;
+      await store.setSyncState({ running: false, authPaused: false, ...SYNC_WORKS });
       await dropNotice('sync');
       await adopt();
       return { ok: true, stats };
@@ -265,7 +277,7 @@ function runSync(reason) {
       return await syncFailed(err, dav);
     } finally {
       // a merge is saved as it happens: its notices stand even when a later step of this sync failed
-      await addNotices(found).then(() => tellHiatus(back)).catch((e) => console.warn('[shiori notices]', e));
+      await told;
       broadcast({ type: 'sync', running: false });
       updateBadge();
     }
@@ -866,7 +878,9 @@ function releaseRun({ ids = null, force = false }) {
     const results = [], waiting = [];
     const sites = new Map(); // siteId -> {ok: when it last worked, gone, fail} in this run: whether the site itself works
     if (!ids) movedTo.clear();
+    const off = async () => !ids && !force && !(await store.getConfig()).releaseChecks; // switched off in mid run
     for (const e of due) {
+      if (await off()) break;
       const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
       // its series wait for the next run: no check time, so they stay due. Why they have no news is said of each
       // (not after a 429: the site works)
@@ -922,7 +936,7 @@ function releaseRun({ ids = null, force = false }) {
       for (const m of [chk, errs, locked]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id];
       if (!ids) for (const id of Object.keys(errs)) if (!watched(live.get(id))) delete errs[id];
     });
-    await tellQuiet(sites, [...live.values()].filter((e) => watched(e) && canCheck(e)), !!ids);
+    if (!(await off())) await tellQuiet(sites, [...live.values()].filter((e) => watched(e) && canCheck(e)), !!ids);
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
   }).finally(() => { runsGoing--; });

@@ -102,6 +102,10 @@ themselves: if one closes right after an update, open it again.
 - **A series you deleted and pinned again keeps its new chapter.** When two computers had pinned it on their own before
   they synced, and one was off since, that one could bring its old chapter back.
 - **Next no longer sticks to an old chapter** after a check that ran while the computer's clock was ahead.
+- **After a time with a wrong clock** (another system on the same PC, a wrong date) checks and syncs go on. Set while the
+  clock was ahead, their next turn stayed that far away: a month ahead was a month without either, and nothing said so.
+- **One cover your cloud can't give back** no longer counts as "Sync does not work": what you read is synced.
+- A sync behind a server that compresses its answers (nginx, Caddy) can upload again.
 - **Deleting the Shiori folder in your cloud** no longer makes the next sync fail: it puts everything back at once.
 - **Firefox: Test connection, Save and the list of backups** with a server that doesn't answer said "Receiving end does
   not exist" and could save nothing. Firefox stopped Shiori while it waited.

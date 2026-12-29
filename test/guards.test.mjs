@@ -78,3 +78,33 @@ test('the copy of a day is the library before its first change: the other comput
   await read(B, 'Series00AA', 7, clock); await syncB(now);
   assert.equal(copy(), 5);
 });
+
+test('one cover the server can\'t give: the library is synced, so no "Sync does not work"; what the sync brought is told before the covers', async () => {
+  const dav = fakeDav(), real = globalThis.fetch, [B, syncB] = other(dav), kinds = async () => ((await local.get('notices')).notices || []).map((n) => n.kind), during = [];
+  const img = 'local:3:5289df737df57326fcdd22597afb1fac.webp';
+  const hiatus = (st, latest, more) => st.withLock(async () => { const lib = await st.loadLibrary(), e = lib.entries.get('Series00AA'); lib.entries.set(e.id, { ...e, folder: 2, latest: { chap: latest, ts: Date.now() }, ts: Date.now(), ...more }); await st.saveLibrary(lib); });
+  try {
+    globalThis.fetch = (u, i) => dav.fetch(String(u), i);
+    await store.setConfig({ davUrl: dav.root, user: dav.user }); await store.setToken(dav.token, dav.root);
+    await store.setSyncState({ dirsOk: false, etag: null });
+    await hiatus(store, 5); await runSync('manual'); await syncB();
+    await B.putCovers(new Map([[img, Buffer.from([1, 2, 3]).toString('base64')]])); await hiatus(B, 6, { img }); await syncB();
+    await store.setSyncState({ failSince: Date.now() - 2 * 86400e3, fails: 9, failTold: true, readAt: 0 }); await local.set({ notices: [{ nid: 'x', kind: 'sync', at: 1 }] });
+    globalThis.fetch = async (u, i) => { if (i.method !== 'GET' || !/covers\/./.test(u)) return dav.fetch(String(u), i); await new Promise((r) => setTimeout(r, 30)); during.push(...await kinds()); return new Response('', { status: 500 }); };
+    assert.match((await runSync('manual')).error, /500/);
+    assert.ok(during.includes('hiatus'), during.join());
+    assert.deepEqual(await kinds(), ['hiatus']);
+    assert.deepEqual([(await store.getSyncState()).fails, (await store.getEntry('Series00AA')).latest.chap], [0, 6]);
+  } finally { globalThis.fetch = real; await local.set({ notices: [] }); }
+});
+
+test('another server saved while a sync runs: that sync\'s success is not the new server\'s', async () => {
+  const dav = fakeDav(), next = fakeDav({ root: 'https://new.test/dav/' }), real = globalThis.fetch;
+  try {
+    await store.setConfig({ davUrl: dav.root, user: dav.user }); await store.setToken(dav.token, dav.root); await store.setSyncState({ dirsOk: false, etag: null });
+    globalThis.fetch = async (u, i) => { if (i.method === 'PUT') { await store.setConfig({ davUrl: next.root }); await store.setToken(next.token, next.root); } return (String(u).startsWith(next.root) ? next : dav).fetch(String(u), i); };
+    assert.match((await runSync('manual')).error, /settings changed/);
+    assert.equal((await runSync('manual')).ok, true);
+    assert.ok(next.files.has('Shiori/library.json'));
+  } finally { globalThis.fetch = real; }
+});

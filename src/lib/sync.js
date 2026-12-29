@@ -283,7 +283,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     }
   }
   await store.putCovers(got);
-  if (coverErr) throw coverErr;
+  if (coverErr) throw Object.assign(coverErr, { synced: true }); // (the library is on the server: background.js syncFailed)
 
   await store.setSyncState({ lastOk: now(), lastError: '', lastStats: stats, syncedSeq: seqAtStart, coversOk: true });
   return stats;
