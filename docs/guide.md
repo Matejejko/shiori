@@ -24,6 +24,8 @@ for self-hosted servers.
   default; change it in ☰ → Sync settings). **Check releases** checks them now. Rather read several at once?
   ☰ → Settings → New chapters: a series then counts in the toolbar number, the popup's list and the box's next
   series only once that many chapters are waiting (each computer has its own number).
+- **Sites with a bot check** (comix): Shiori can check them only while you have the site open in a tab. Open any page there,
+  and its waiting series are checked through it. See [Sites with a bot check](how-it-works.md#sites-with-a-bot-check).
 - **Series in Hiatus** are checked once a week. When one you had read to the end gets a new chapter, a notice names
   it: **Move to Reading** (your release-check folder) puts it back, × leaves it in Hiatus. One you paused with
   chapters still to read is not announced: it had some waiting anyway.

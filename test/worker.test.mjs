@@ -90,6 +90,29 @@ test('a latest chapter you corrected is skipped by the checks of the background 
   } finally { globalThis.fetch = real; }
 });
 
+test('a bot check: the tab you have open there is asked, on the domain you read on; no private window, and nothing without a tab', async () => {
+  const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
+  let open = [];
+  chrome.tabs.query = async () => open;
+  chrome.scripting.executeScript = async (o) => {
+    if (o.args?.length !== 2) return executeScript(o);
+    asked.push([o.target.tabId, o.args[0]]);
+    return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: '<h1>Solo Max</h1><a href="/title/ab12-solo-max/77-chapter-9">Chapter 9</a>' } }];
+  };
+  globalThis.fetch = async (url) => Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  try {
+    await library([['ComixSolo1', 'comix', 'ab12-solo-max', 5]]);
+    const check = async () => { asked.length = 0; const r = await runReleaseChecks({ ids: ['ComixSolo1'], force: true }); return [r.errors.map((e) => e.kind), asked.length]; };
+    assert.deepEqual(await check(), [['blocked'], 0]);
+    open = [{ id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
+    assert.deepEqual(await check(), [['blocked'], 0]);
+    open.push({ id: 10, url: 'https://comix.st/title/zz-other' });
+    await check();
+    assert.deepEqual(asked, [[10, 'https://comix.st/title/ab12-solo-max']]);
+    assert.equal((await store.getEntry('ComixSolo1')).latest.chap, 9);
+  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); }
+});
+
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
   const real = globalThis.fetch;
   const check = () => runReleaseChecks({ ids: ['ArenaSolo1'], force: true });

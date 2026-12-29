@@ -11,7 +11,7 @@ function status(s) {
   if (s.state === 'ok') return { tone: 'ok', pill: 'Working', text: null };
   if (s.state === 'moved') return { tone: 'warn', pill: 'Moved', text: `Not working${since}: ${s.to} shows your series there. Switch to it below.` };
   if (s.state === 'gone') return { tone: 'err', pill: 'Not working', text: `Not working${since}: it ${FAIL_TEXT[s.fail?.kind] || 'fails'}.${s.builtIn ? ' No other domain of it found yet.' : ''}` };
-  if (s.state === 'blocked') return { tone: 'idle', pill: 'Bot check', text: 'Checks for new chapters are blocked by a bot check. Reading there in your browser still works.' };
+  if (s.state === 'blocked') return { tone: 'idle', pill: 'Bot check', text: 'A bot check stops the checks for new chapters. While you have the site open in a tab, Shiori checks through it.' };
   if (s.state === 'layout') return { tone: 'warn', pill: 'Checks fail', text: `Checks fail${since}: it ${FAIL_TEXT[s.fail?.kind] || FAIL_TEXT.layout}.` };
   if (!s.canCheck && !s.builtIn) return { tone: 'idle', pill: 'No checks', text: 'Shiori can\'t check this site for new chapters.' };
   return { tone: 'idle', pill: 'Not checked', text: 'Not checked yet on this device.' };

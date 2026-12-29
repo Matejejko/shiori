@@ -453,6 +453,15 @@ name; capitals, accents and punctuation don't matter.
 
 Each one moves as described above.
 
+## Sites with a bot check
+
+Some sites (comix since 2026-12) let no browser in before it passed a check (Cloudflare's *Just a moment…*). Shiori's own
+requests carry no cookies, so they are stopped, and Shiori doesn't try to pass the check. Your browser passes it when you
+open the site. So when a site answers with a bot check, Shiori looks for a tab you have open there (any page of the site,
+also on another of its domains; no private windows) and asks for the series page through it: the same as opening it
+yourself, one page every 1.5 seconds. Opening a page of such a site checks its waiting series at once. Without a tab there
+its series wait, and the message says to open the site. When the check wants an answer from you again, reload that tab.
+
 ## Sites that move
 
 Scanlation sites change domains often (comix.to closed in 2026-12 for comix.ws, comix.st and comix.li).
@@ -476,7 +485,7 @@ Your series store the site and series, not the domain, so a move needs no change
   the old domain are rewritten. Nothing switches without you.
 
 **☰ → Sites** lists every site you have series on (except `my.mangapin.com`, MangaPin's own reader), as this device sees it: working, checks
-blocked by a bot check (reading in your browser still works), not working since when (and why), or
+stopped by a bot check, not working since when (and why), or
 moved to a domain that showed your series; the last check that worked; the last time the box showed
 there. **Check now** checks that site's series and looks for its other domains; for a built-in site
 you can pick the domain it is used on (its own domains, or ones that showed your series).
@@ -501,7 +510,7 @@ one anyway and the box asks before it counts, as for a skip.
 
 | siteId | chapter list (no JavaScript) | notes |
 |---|---|---|
-| comix | **first and latest chapter only** (embedded page data); on comix.ws / .st / .li (comix.to closed) | full list API needs a token minted by obfuscated JS; chapter URLs need a per-chapter id → "next" is only set when it is the directly following chapter |
+| comix | **first and latest chapter only** (embedded page data); bot check: only while you have it open in a tab; on comix.ws / .st / .li (comix.to closed) | full list API needs a token minted by obfuscated JS; chapter URLs need a per-chapter id → "next" is only set when it is the directly following chapter |
 | vortex | JSON API (2 requests) | `vortexmanga.com` → `vortexscans.org` |
 | thunder | chapter links in page | rotating numeric slug prefix is ignored when matching; links use the unprefixed series URL (redirects) |
 | asura | JSON API `api.asurascans.com` | HTML is behind Cloudflare; rotating `-xxxxxxxx` hash ignored when matching; `asuracomic.net` URLs are rebuilt on `asurascans.com` |

@@ -43,6 +43,8 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
   const site = await listen(https({ key: readFileSync(join(dir, 'k')), cert: readFileSync(join(dir, 'c')) }, (q, s) => {
     const to = /^\/manga\/to-(.+)$/.exec(q.url)?.[1];
     if (to) { s.writeHead(302, { location: `http://${to}:${names.includes(to) ? nas : home}/manga/secret` }); return s.end(); }
+    if (q.url === '/pass') { s.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'cf_clearance=1; Path=/; Secure; HttpOnly; SameSite=None; Partitioned' }); return s.end('<title>Home</title>'); }
+    if (q.url === '/manga/guarded') return /cf_clearance=1/.test(q.headers.cookie || '') ? html(s, 'Guarded', [1, 2, 3].map((c) => `<a href="/manga/guarded/chapter-${c}">Chapter ${c}</a>`).join('')) : (s.writeHead(403, { 'content-type': 'text/html' }), s.end('<title>Just a moment...</title>'));
     const n = /moon-king\/chapter-(\d)/.exec(q.url)?.[1];
     html(s, n ? `Moon King Chapter ${n}` : 'Moon King', (n ? `<script>(${attack})()</script>` : '') + [1, 2, 3].map((c) => `<a href="/manga/moon-king/chapter-${c}">Chapter ${c}</a>`).join('') + '<a href="/manga/moon-king">Moon King</a>');
   }));
@@ -82,6 +84,13 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
 
   await f.go(f.page('src/popup/popup.html'));
   await until('the popup', async () => !!document.querySelector('#unread li'));
+
+  // a bot check stops Shiori: your open tab, with the pass your browser got there (bound to the site), is asked
+  const guarded = { url: `${at}/manga/guarded` };
+  assert.match((await send('addByUrl', guarded)).error, /bot check/);
+  await f.front(reader); await f.go(`${at}/pass`); await f.front(app);
+  const { id: g } = await ok('addByUrl', guarded);
+  assert.equal((await ok('library')).entries.find((e) => e.id === g).name, 'Guarded', 'named from its page');
 
   // Shiori updated (reloaded): on the page's next step the old, dead box goes, not two of them
   await f.front(reader); await f.go(`${at}/manga/moon-king/chapter-1`);

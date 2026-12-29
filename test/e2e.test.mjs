@@ -1664,6 +1664,52 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     }
   });
 
+  await t.test('a site whose bot check stops Shiori is checked through your open tab: with the pass your browser got there, once you open the site', async () => {
+    // as Cloudflare does: a page that sets a pass and loads again; without the pass nothing else
+    const challenge = readFileSync(join(SITE_FIXTURES, 'cf-challenge-asura-series-403.html'), 'utf8').replace(/<script[\s\S]*?<\/script>|<meta http-equiv[^>]*>/gi, '');
+    const server = createServer((req, res) => {
+      const html = (code, body, more = {}) => { res.writeHead(code, { 'Content-Type': 'text/html', ...more }); res.end(body); };
+      if (req.url === '/pass') return html(302, '', { 'Set-Cookie': 'cf_clearance=1; Path=/; HttpOnly; SameSite=Lax', Location: '/manga/guarded-1' });
+      if (!/cf_clearance=1/.test(req.headers.cookie || '')) return html(403, `${challenge}<script>window._cf_chl_opt = {}; setTimeout(() => { location.href = '/pass'; }, 300);</script>`);
+      const slug = req.url.split('/')[2];
+      html(200, `<title>${slug}</title><h1>${slug}</h1>${[1, 2, 3].map((c) => `<a href="/manga/${slug}/chapter-${c}">Chapter ${c}</a>`).join('')}`);
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const at = `http://e2e-redirect.example:${server.address().port}`;
+    const ids = await sw.evaluate(async (at) => self.shiori.store.withLock(async () => {
+      const lib = await self.shiori.store.loadLibrary(), out = [];
+      for (const n of [1, 2]) {
+        const id = `E2eGuard${n}x`;
+        lib.entries.set(id, { id, siteId: 'e2e-redirect.example', slug: `/manga/guarded-${n}`, url: `${at}/manga/guarded-${n}`, name: `Guarded ${n}`, folder: 1, tags: [], cLang: 'en', img: 'x', progress: { chap: 1, ts: 5 }, ts: 5, createTs: 5 });
+        lib.order.push(id); out.push(id);
+      }
+      await self.shiori.store.saveLibrary(lib);
+      return out;
+    }), at);
+    const { cfg } = await sw.evaluate(() => chrome.storage.local.get('cfg'));
+    const latest = () => sw.evaluate(async (x) => Promise.all(x.map(async (i) => (await self.shiori.store.getEntry(i)).latest?.chap ?? null)), ids);
+    const tab = await ctx.newPage();
+    try {
+      await sw.evaluate(async (at) => {
+        await self.shiori.store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+        const real = self.realFetch = self.fetch; // checks ask the site's usual port: here its server's
+        self.fetch = (u, o) => real(String(u).replace(/^https?:\/\/e2e-redirect\.example(?=\/)/, at), o);
+      }, at);
+      const r = await sw.evaluate((x) => self.shiori.runReleaseChecks({ ids: x, force: true }), ids);
+      assert.match(r.errors[0].error, /e2e-redirect\.example.* answered with a bot check .*Open the site in a tab/);
+      assert.deepEqual(await latest(), [null, null]);
+      await tab.goto(`${at}/manga/guarded-1`);
+      await tab.waitForSelector('h1:has-text("guarded-1")');
+      for (let i = 0; i < 80 && (await latest()).includes(null); i++) await new Promise((r) => setTimeout(r, 200));
+      assert.deepEqual(await latest(), [3, 3], 'both, though only one of them was opened');
+      const { relerr = {} } = await sw.evaluate(() => chrome.storage.local.get('relerr'));
+      assert.deepEqual(ids.filter((i) => relerr[i]), []);
+    } finally {
+      await tab.close(); server.close();
+      await sw.evaluate(async ([x, cfg]) => { self.fetch = self.realFetch; for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); await chrome.storage.local.set({ cfg }); }, [ids, cfg]);
+    }
+  });
+
   await t.test('a check of one series (a pin, the series window) does not wait for a run of many', async () => {
     // after a big import the first run takes an hour (1.5 s between requests to a site): here 3 answers of 2.5 s
     await ctx.route('https://e2e-slow.example/**', async (r) => { await new Promise((res) => setTimeout(res, 2500)); await r.fulfill({ status: 503, contentType: 'text/html', body: '<title>Busy</title>' }); });

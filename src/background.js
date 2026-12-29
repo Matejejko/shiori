@@ -11,7 +11,7 @@ import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
-import { applyChapters, fetchChapters, dueEntries, canCheck, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
+import { applyChapters, fetchChapters, dueEntries, canCheck, isBlockedPage, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
@@ -683,6 +683,7 @@ api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
   if (/^https?:/.test(tab.url || '') && (change.status === 'complete' || (change.url && tab.status === 'complete'))) showIndicator(tabId, tab.url);
+  if (change.status === 'complete' && /^https?:/.test(tab.url || '')) checkWhileOpen(tab.url).catch((e) => console.warn('[shiori releases]', e));
 });
 
 // ---------------------------------------------------------------------------------------
@@ -723,6 +724,31 @@ async function readPage(res, host) {
  * (and that domain is noted for it); one that sends it anywhere else, or to a "we moved" page, failed.
  */
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
+const byTab = new Set(); // hosts that answered through a tab: asked that way first
+/**
+ * A page of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
+ * when you opened the site (it counts in that site's tabs only). Null without such a tab, or when it gave no answer.
+ */
+async function throughTab(url, siteId) {
+  const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
+  for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
+    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito);
+    // you may read on another of the site's domains: that one is asked
+    const tab = tabs.find((t) => at(t) === u.hostname) || (getAdapter(siteId)?.host === u.hostname ? tabs.find((t) => isFamily(siteId, at(t))) : null);
+    if (!tab) return null;
+    const asked = new URL(u.pathname + u.search, tab.url).href;
+    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, args: [asked, PAGE_MAX], func: async (url, max) => {
+      try {
+        const r = await fetch(url, { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
+        return { url: r.url, status: r.status, ok: r.ok, redirected: r.redirected, text: (await r.text()).slice(0, max) };
+      } catch { return null; }
+    } }).then((x) => x?.[0]?.result, () => null)]);
+    if (r) return { ...r, asked };
+    await sleep(1500);
+  }
+  return null;
+}
+
 async function fetchText(req, siteId = null, got = {}) { // got.url: the address that answered
   const host = new URL(req.url).host;
   // whatever built the address (a synced site domain, an imported series): never this machine or the home network
@@ -735,26 +761,32 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 25000);
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
+  const open = () => ((req.method || 'GET') === 'GET' ? throughTab(req.url, siteId) : null);
   try {
-    let res;
+    let res = byTab.has(host) ? await open() : null, text = res?.text;
     // no-store: pages Shiori only reads as text (a site's domain list, a series page) never land in the
     // browser's disk cache, where a virus scanner may flag a page it never showed you
-    try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
+    if (!res) try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
     // sent on to this machine or the home network: what answered there is not read (a page there is no series)
     if (res.url && privateUrl(res.url)) {
       res.body?.cancel().catch(() => {});
       throw fail(`${host} sends Shiori to this machine or the home network (${new URL(res.url).host}): Shiori doesn't read it`, 'error');
     }
-    const text = await readPage(res, host);
+    text ??= await readPage(res, host);
+    if (!res.asked && failKind({ requested: req.url, res, text }) === 'blocked') {
+      const own = await open();
+      if (own) { res = own; text = own.text; }
+    }
+    if (res.asked) { if (isBlockedPage(text)) byTab.delete(host); else byTab.add(host); }
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
     // another domain of the site itself is no move by itself, only noted; what it answered there is read like
     // any answer (a bot check, a 429 or a "we moved" page on it stop the run as they would here)
     const family = !!(to && res.redirected && to.host !== host && siteId && isFamily(siteId, to.hostname));
     if (family) movedTo.set(siteId, to.hostname);
-    const kind = failKind({ requested: family ? to.href : req.url, res, text });
+    const kind = failKind({ requested: res.asked || (family ? to.href : req.url), res, text });
     if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass — check this series on the site`, 'blocked');
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass. Open the site in a tab: Shiori then checks through it`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     got.url = res.url || req.url;
@@ -931,6 +963,21 @@ function noteVisit(siteId) {
   if (!getAdapter(siteId) || Date.now() - (visited.get(siteId) || 0) < 10 * 60e3) return;
   visited.set(siteId, Date.now());
   updateHealth((all) => { (all[siteId] ||= {}).visit = Date.now(); }).catch(() => {});
+}
+const openChecks = new Map(); // siteId -> when they last began: once a minute at most, one after the other
+/** A page of a site whose bot check stops Shiori has loaded: its series that wait for a check are checked through that tab (throughTab). */
+async function checkWhileOpen(url) {
+  const cfg = await store.getConfig(), host = new URL(url).hostname, health = await healthAll();
+  const siteId = Object.keys(health).find((id) => health[id].fail?.kind === 'blocked' && (id === host || isFamily(id, host)));
+  if (!cfg.releaseChecks || !siteId || Date.now() - (openChecks.get(siteId) ?? 0) < 60e3) return;
+  openChecks.set(siteId, Infinity);
+  try {
+    const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']), lib = await store.loadLibrary();
+    const due = (folder, interval) => dueEntries(lib, { folder, checked: relchk, interval });
+    const failed = [...lib.entries.values()].filter((e) => relerr[e.id] && canCheck(e));
+    const ids = [...failed, ...due(cfg.releaseFolder), ...(cfg.releaseFolder === HIATUS ? [] : due(HIATUS, HIATUS_INTERVAL_MS))].filter((e) => e.siteId === siteId).map((e) => e.id);
+    if (ids.length) await runReleaseChecks({ ids: [...new Set(ids)] });
+  } finally { openChecks.set(siteId, Date.now()); }
 }
 
 // Settings → Sites shows each site's own icon: fetched once (no cookies), kept a month, in storage.local.

@@ -21,7 +21,7 @@ const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 /**
  * Why a fetch failed, from the response (or none: not answering).
  * down: no answer (DNS, connection, timeout) · moved: sent to another domain or to a "we moved" page ·
- * blocked: a bot check (works in your browser) · busy: too many requests (429) · missing: 404/410 ·
+ * blocked: a bot check (works in your browser, and through a tab open there) · busy: too many requests (429) · missing: 404/410 ·
  * error: the site's own error (5xx).
  */
 export function failKind({ requested, res, text } = {}) {

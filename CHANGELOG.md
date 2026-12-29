@@ -64,6 +64,9 @@ themselves: if one closes right after an update, open it again.
 - **A chapter whose title comes late counts** (Weeb Central, MangaDex, MangaFire: a slow page, or a bot check
   first). Shiori looks again for a minute. A number inside the series' name (*Night Watch 2 - Chapter 14*) is
   not taken for the chapter any more.
+- **comix is checked again.** Its bot check (Cloudflare) now stops everything that has not passed it, so every check failed.
+  While you have the site open in a tab, Shiori asks through that tab, with the pass your browser got there. Open any
+  comix page, and its waiting series are checked. The same for every other site with such a check.
 - **Check releases** pressed while the automatic check runs now checks your folder too; it only waited for that one.
 - **Thunderscans, Arena Scans, King of Shojo:** chapters at unusual addresses (`/chapter-23/`,
   `…-chapter-120-end`) were missing from the list, so Continue jumped over them.

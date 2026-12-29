@@ -211,7 +211,9 @@ Shiori collects nothing. It only connects to the manga sites of your series and 
 (for chapters, covers and site icons), a site's own page that lists its new domains when the site stops
 answering (comix: mycomix.info), the cloud you set up, and, at most once a day, this repository's
 `sites.json`: the newest version of Shiori (for the update notice) and the domains manga sites have moved
-to. These requests carry no cookies and nothing from your library beyond the address being asked for;
+to. These requests carry no cookies and nothing from your library beyond the address being asked for, with one
+exception: when a site's bot check stops Shiori and you have that site open in a tab, the page is asked for through
+that tab, with your cookies for that site, as when you open it yourself (never a private window's);
 only your cloud receives your library.
 
 ## More
