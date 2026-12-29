@@ -37,7 +37,6 @@ function openPage(tab) {
   api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }).then(() => window.close()); // closing first can drop the new tab
 }
 
-let acted = -Infinity; // when you last pressed one: the next notice slides under your finger, and a double click must not press it too
 let shown = null; // the list on screen: every library change redraws the page, and the same notices must not be read out again
 const refused = new Map(); // nid -> why its fix was refused (the background keeps the notice): said until it goes
 export async function renderNotices() {
@@ -51,13 +50,12 @@ export async function renderNotices() {
   box.replaceChildren(...list.map((n) => {
     const t = noticeText(n);
     const act = (a) => async (ev) => {
-      if (performance.now() - acted < 600) return;
-      acted = performance.now();
+      if (ev.detail > 1) return; // the second press of a double click: the next notice has slid under it
       for (const b of ev.currentTarget.closest('.notice').querySelectorAll('button')) b.disabled = true;
       await send('notice', { nid: n.nid, act: a }).catch((e) => refused.set(n.nid, e.message));
       if (a === 'fix' && t.page) openPage(t.page);
       shown = null; // its buttons are disabled: draw it again even if it is still there
-      await renderNotices(); acted = performance.now();
+      await renderNotices();
     };
     return h('div', { class: 'notice', attrs: { role: 'status' } },
       h('div', { class: 'grow' },

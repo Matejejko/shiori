@@ -85,6 +85,7 @@ export function launchShiori(pw, profile, env = null) {
     // everything else: nowhere (no proxy either), but this machine and the WebDAV server of the sync tests. The
     // extension checks series and finds covers by itself: run with a real export, it would ask the real sites
     args: [`--disable-extensions-except=${dirname(here)}`, `--load-extension=${dirname(here)}`, '--no-proxy-server',
+      '--ignore-certificate-errors', // (an https site on this machine has a certificate made for the test)
       `--host-resolver-rules=MAP covers.e2e.example 127.0.0.1, MAP github.com 127.0.0.1, MAP e2e-drop.example 127.0.0.1, MAP e2e-big.example 127.0.0.1, MAP e2e-redirect.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1${env ? `, EXCLUDE ${new URL(env.url).hostname}` : ''}`],
   });
 }

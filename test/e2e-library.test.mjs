@@ -42,6 +42,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
         await store.saveLibrary(lib);
       });
     }, list);
+    await app.evaluate(() => localStorage.removeItem('shiori.tab')).catch(() => {}); // the page a step left open is not the next one's (the first time there is none)
     await app.goto(`${base}/src/app/app.html`);
     await app.waitForFunction((n) => document.querySelectorAll('#grid .tile').length === n, list.length);
   };

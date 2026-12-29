@@ -6,6 +6,8 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createServer as https } from 'node:https';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { exportFixtures, davEnv, loadPlaywright, launchShiori, backupContent, mangapinContent } from './helpers.mjs';
@@ -1668,7 +1670,10 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // as Cloudflare does: a page that sets a pass and loads again, after a while (was: Shiori asked during it, and then
     // not again for a minute); without the pass nothing else
     const challenge = readFileSync(join(SITE_FIXTURES, 'cf-challenge-asura-series-403.html'), 'utf8').replace(/<script[\s\S]*?<\/script>|<meta http-equiv[^>]*>/gi, '');
-    const server = createServer((req, res) => {
+    // (https: a tab on http is never asked, anyone on the way could answer there)
+    const dir = mkdtempSync(join(tmpdir(), 'shiori-cert-'));
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=e2e-redirect.example', '-keyout', join(dir, 'k'), '-out', join(dir, 'c')], { stdio: 'ignore' });
+    const server = https({ key: readFileSync(join(dir, 'k')), cert: readFileSync(join(dir, 'c')) }, (req, res) => {
       const html = (code, body, more = {}) => { res.writeHead(code, { 'Content-Type': 'text/html', ...more }); res.end(body); };
       if (req.url === '/pass') return html(302, '', { 'Set-Cookie': 'cf_clearance=1; Path=/; HttpOnly; SameSite=Lax', Location: '/manga/guarded-1' });
       if (!/cf_clearance=1/.test(req.headers.cookie || '')) return html(403, `${challenge}<script>window._cf_chl_opt = {}; setTimeout(() => { location.href = '/pass'; }, 2500);</script>`);
@@ -1677,7 +1682,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       html(200, `<title>${slug}</title><meta property="og:image" content="/cover.png"><h1>${slug}</h1>${[1, 2, 3].map((c) => `<a href="/manga/${slug}/chapter-${c}">Chapter ${c}</a>`).join('')}`);
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const at = `http://e2e-redirect.example:${server.address().port}`;
+    const at = `https://e2e-redirect.example:${server.address().port}`;
     const ids = await sw.evaluate(async (at) => self.shiori.store.withLock(async () => {
       const lib = await self.shiori.store.loadLibrary(), out = [];
       for (const n of [1, 2]) {
@@ -1783,11 +1788,14 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       await chrome.storage.session.set({ listed });
       await self.shiori.rememberListed('new', chaps(5, 'new'), []);
       await self.shiori.rememberListed('a5', chaps(1, 'a5-more'), []); // seen again: the newest now
-      const all = (await chrome.storage.session.get('listed')).listed;
-      await chrome.storage.session.remove('listed');
-      return all.map(([k, list]) => `${k}:${list.length}`);
+      const read = async () => { const l = (await chrome.storage.session.get('listed')).listed; await chrome.storage.session.remove('listed'); return l; }, all = await read();
+      // long addresses take their room: a page's megabytes left none for Undo
+      const long = (n, k, len) => chaps(n, k).map((c) => ({ ...c, url: c.url.padEnd(len, 'x') }));
+      for (let s = 0; s < 6; s++) await self.shiori.rememberListed(`l${s}`, long(3000, s, 900), []);
+      await self.shiori.rememberListed('huge', long(50, 'h', 200000), []);
+      return [...all, ...await read()].map(([k, list]) => `${k}:${list.length}`);
     });
-    assert.deepEqual(r, ['a3:3000', 'b4:3000', 'b6:3000', 'a7:3000', 'b8:3000', 'a9:3000', 'new:5', 'a5:3000'], 'the newest series, about 20,000 chapters in all');
+    assert.deepEqual(r, ['a3:3000', 'b4:3000', 'b6:3000', 'a7:3000', 'b8:3000', 'a9:3000', 'new:5', 'a5:3000', 'l4:3000', 'l5:3000'], 'the newest series, 4 MB in all');
   });
 
   await t.test('a big file goes in parts (one message holds at most 64 MiB): it arrives whole, or says it did not', async () => {
