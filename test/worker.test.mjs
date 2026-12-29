@@ -135,6 +135,44 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
   } finally { globalThis.setTimeout = setTimeout; globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
 });
 
+test('a site that stops Shiori half way: every series there says so, opening the site goes on with the rest, longest not asked first; none is asked twice', async () => {
+  const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
+  const ids = ['a1', 'b2', 'c3', 'd4'].map((c) => `ComixPart${c}`), errors = async () => Object.keys((await local.get('relerr')).relerr || {}).sort();
+  let open = [], answers = 2, meanwhile = null;
+  chrome.tabs.query = async () => open;
+  chrome.scripting.executeScript = async (o) => {
+    if (o.args?.length !== 3) return executeScript(o);
+    asked.push(/ab\d/.exec(o.args[0])[0]);
+    if (answers-- <= 0) return [{ result: { url: o.args[0], status: 403, ok: false, redirected: false, text: '<title>Just a moment...</title>' } }];
+    await meanwhile?.();
+    return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: `<h1>x</h1><a href="${new URL(o.args[0]).pathname}/77-chapter-9">Chapter 9</a>` } }];
+  };
+  globalThis.fetch = async (url) => Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  try {
+    await library(ids.map((id, i) => [id, 'comix', `ab${i}-solo-max`, 5]));
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+    await local.set({ siteHealth: {}, relerr: {}, relchk: { [ids[0]]: 9, [ids[1]]: 1 } });
+    open = [{ id: 10, url: 'https://comix.st/' }];
+    await runReleaseChecks({});
+    assert.deepEqual(asked, ['ab2', 'ab3', 'ab1'], 'never asked first; then the bot check is back');
+    assert.deepEqual(await errors(), [ids[0], ids[1]]);
+    assert.equal((await handlers.sites()).find((s) => s.siteId === 'comix').state, 'blocked');
+    // another run asks the next one while this one waits for the first
+    asked.length = 0; answers = 9;
+    meanwhile = async () => { meanwhile = null; const { relchk } = await local.get('relchk'); await local.set({ relchk: { ...relchk, [ids[1]]: Date.now() } }); };
+    on.updated.forEach((f) => f(10, { status: 'complete' }, { id: 10, url: 'https://comix.st/' }));
+    for (let i = 0; i < 100 && (await errors()).includes(ids[0]); i++) await wait(50);
+    await runReleaseChecks({ ids: [] });
+    assert.deepEqual(asked, ['ab0']);
+    assert.deepEqual(await errors(), [ids[1]]);
+    // an api.… host can't be asked through a tab of the site: no advice to open one
+    await library([['AsuraSolo1', 'asura', 'solo-max-0a1b2c3d', 5]]);
+    open = [{ id: 11, url: 'https://asurascans.com/' }];
+    const { errors: [e] } = await runReleaseChecks({ ids: ['AsuraSolo1'], force: true });
+    assert.match(e.error, /^api\.asurascans\.com answered with a bot check \(Cloudflare\), which Shiori can't pass$/);
+  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, relerr: {}, relchk: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+});
+
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
   const real = globalThis.fetch;
   const check = () => runReleaseChecks({ ids: ['ArenaSolo1'], force: true });

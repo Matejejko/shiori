@@ -725,6 +725,8 @@ async function readPage(res, host) {
  */
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
 const byTab = new Set(); // hosts that answered through a tab: asked that way first
+/** Can a tab of the site ask for this address? Only one on the site itself: a page may not read another host (api.…, an image server). */
+const tabCanAsk = (url, siteId) => { const h = new URL(url).hostname, bare = (x) => x.replace(/^www\./, ''); return !siteId || (getAdapter(siteId) ? isFamily(siteId, h) : bare(h) === bare(siteId)); };
 /**
  * A page (or with `image` a picture, as base64) of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
  * when you opened the site (it counts in that site's tabs only). Null without such a tab; { silent: why } when it gave no answer.
@@ -794,7 +796,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     if (family) movedTo.set(siteId, to.hostname);
     const kind = failKind({ requested: res.asked || (family ? to.href : req.url), res, text });
     if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), ${!own ? "which Shiori can't pass. Open the site in a tab: Shiori then checks through it" : own.silent ? `and your tab there gave Shiori no answer (${own.silent}). Reload that tab, then check again` : `also through your tab there (HTTP ${own.status}). Reload that tab, then check again`}`, 'blocked');
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), ${!own ? `which Shiori can't pass${tabCanAsk(req.url, siteId) ? '. Open the site in a tab: Shiori then checks through it' : ''}` : own.silent ? `and your tab there gave Shiori no answer (${own.silent}). Reload that tab, then check again` : `also through your tab there (HTTP ${own.status}). Reload that tab, then check again`}`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     got.url = res.url || req.url;
@@ -855,18 +857,24 @@ function releaseRun({ ids = null, force = false }) {
       ? ids.map((id) => lib.entries.get(id)).filter((e) => e && canCheck(e))
       : [...dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined }),
         ...(force ? [] : dueEntries(lib, { folder: HIATUS, checked: relchk, interval: HIATUS_INTERVAL_MS }).filter(weekly))];
-    const results = [];
-    const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
+    // longest not asked first: a site you have open only for minutes a day comes round to all of them
+    due.sort((a, b) => (relchk[a.id] || 0) - (relchk[b.id] || 0));
+    const results = [], waiting = [];
+    const sites = new Map(); // siteId -> {ok: when it last worked, gone, fail} in this run: whether the site itself works
     if (!ids) movedTo.clear();
     for (const e of due) {
       const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
-      if (st.stop) continue; // its series wait for the next run (no check time, no error: they stay due)
+      // its series wait for the next run: no check time, so they stay due. Why they have no news is said of each
+      // (not after a 429: the site works)
+      if (st.stop) { if (st.fail.kind !== 'busy') waiting.push(e.id); continue; }
+      // asked by another run since this one began (the timer's, while you open the site)
+      if (!force && (await api.storage.local.get('relchk')).relchk?.[e.id] !== relchk[e.id]) continue;
       // its check time goes first: a series whose check kills the worker must not come first in every later run
       await noteChecks((chk) => { chk[e.id] = Date.now(); });
       let r;
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
-      if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok++;
+      if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok = Date.now();
       st.inRow = r.error && (SITE_GONE.has(r.kind) || r.kind === 'error') ? st.inRow + 1 : 0;
       // a site that refuses Shiori (429, a bot check), has stopped answering or fails (5xx) 3 times in a row is
       // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
@@ -892,8 +900,13 @@ function releaseRun({ ids = null, force = false }) {
         const h = all[siteId] || (all[siteId] = {});
         if (SITE_GONE.has(h.fail?.kind)) goneBefore.add(siteId);
         if (h.fail && Date.now() - h.fail.at > FORGET_FAIL_MS) delete h.fail; // nothing there was asked since: this is a new failure
-        if (st.ok) { h.ok = Date.now(); delete h.fail; delete h.told; } else if (st.fail) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at, runs: (h.fail?.runs || 0) + (ids ? 0 : 1) };
+        if (st.ok) { h.ok = st.ok; delete h.fail; delete h.told; }
+        // (a bot check that came back in the middle of a run: opening the site must go on with the rest)
+        if (st.fail && (!st.ok || (st.stop && st.fail.kind === 'blocked'))) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at, runs: (h.fail?.runs || 0) + (ids ? 0 : 1) };
       }
+    });
+    if (waiting.length) await noteChecks((chk, errs) => {
+      for (const id of waiting) if (chk[id] === relchk[id]) { const { at, error } = sites.get(lib.entries.get(id).siteId).fail; errs[id] = { at, error }; }
     });
     // a site that answers again has not moved; one failure is no move (a single series' check, or the only one due, timed
     // out): looked for elsewhere after 3 in a row, or when it failed the run before too
@@ -930,7 +943,7 @@ async function tellQuiet(sites, checked, asked) {
       const h = all[siteId];
       if (h.told || !quiet(h) || moved.includes(siteId) || oneOnly(siteId, h.fail.kind)) continue;
       h.told = true;
-      tell.push({ kind: 'quiet', id: siteId, name: getAdapter(siteId)?.name || siteId, why: h.fail.kind, since: h.fail.since, series: on(siteId) });
+      tell.push({ kind: 'quiet', id: siteId, name: getAdapter(siteId)?.name || siteId, why: h.fail.kind, tab: /\btab\b/.test(h.fail.error) /* a tab there helps */, since: h.fail.since, series: on(siteId) });
     }
   });
   await addNotices(tell);
@@ -1120,7 +1133,7 @@ function setCover(id, cover, { ifMissing = false } = {}) {
 /** A cover's image; one the site refuses Shiori (a bot check guards its images too) is asked for through a tab open there. */
 async function coverImage(url, siteId) {
   try { return await fetchImage(url); } catch (e) {
-    if (e.status !== 403 && e.status !== 503) throw e;
+    if ((e.status !== 403 && e.status !== 503) || !tabCanAsk(url, siteId)) throw e;
     const r = await throughTab(url, siteId, true);
     if (r?.text) return new Blob([b64ToBytes(r.text)]);
     throw new Error(`${new URL(url).hostname} refused Shiori the cover (${r?.silent || `HTTP ${r?.status ?? e.status}`}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);
@@ -1810,7 +1823,6 @@ const handlers = {
       plan.summary.syncWarning = syncWarning;
       if (apply) {
         if (planId && planId !== plan.summary.planId) throw new Error('PLAN_CHANGED: your library changed since the dry run (a sync ran). Review the new summary.');
-        // the push after a replace overwrites the server's library: keep its current copy first
         // the push after an import overwrites the server's library (a backup's deletes too): keep its copy first
         await store.setSyncState({ snapNext: true });
         const before = await store.loadLibrary(); // planImport may share objects with `lib`

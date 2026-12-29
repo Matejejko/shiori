@@ -200,7 +200,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
         msg.textContent = 'Checking…';
         try {
           const r = await send('checkReleases', { ids: [id], force: true });
-          msg.textContent = r.errors.length ? 'Failed: ' + r.errors[0].error : r.changed ? 'Updated.' : 'No new chapters.';
+          msg.textContent = r.errors.length ? 'Failed: ' + r.errors[0].error : r.changed ? 'Updated.' : r.checked ? 'No new chapters.' : 'Shiori can\'t check this site for new chapters.';
           await load();
         } catch (err) { msg.textContent = err.message; }
       } } }),

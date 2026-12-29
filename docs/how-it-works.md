@@ -460,8 +460,11 @@ Some sites (comix since 2026-12) let no browser in before it passed a check (Clo
 requests carry no cookies, so they are stopped, and Shiori doesn't try to pass the check. Your browser passes it when you
 open the site. So when a site answers with a bot check, Shiori looks for a tab you have open there (any page of the site,
 also on another of its domains; no private windows) and asks for the series page through it: the same as opening it
-yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way. As soon as such a site lets you in, its waiting series are checked. Without a tab there
-its series wait, and the message says to open the site. When the check wants an answer from you again, reload that tab.
+yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way. As soon as such a site lets you in, its waiting series are checked, the one
+not asked for the longest first; closed half way, the site goes on with the rest the next time you open it. Without a tab
+there its series wait, and the message says to open the site. When the check wants an answer from you again, reload that
+tab. A tab can't help where the chapter list comes from another address than the site's own (Asura, Vortex, EZ Manga,
+MangaDex: `api.…`): there the message doesn't say so.
 
 ## Sites that move
 
@@ -486,7 +489,7 @@ Your series store the site and series, not the domain, so a move needs no change
   the old domain are rewritten. Nothing switches without you.
 
 **☰ → Sites** lists every site you have series on (except `my.mangapin.com`, MangaPin's own reader), as this device sees it: working, checks
-stopped by a bot check, not working since when (and why), or
+stopped by a bot check, not working since when (and why), no checks at all (a site whose chapters Shiori can't list), or
 moved to a domain that showed your series; the last check that worked; the last time the box showed
 there. **Check now** checks that site's series and looks for its other domains; for a built-in site
 you can pick the domain it is used on (its own domains, or ones that showed your series).
@@ -531,8 +534,8 @@ Release checks run for the folder chosen in ☰ → Sync settings (default: Read
 every 6 h, 1.5 s apart per host; and for the series in *Hiatus* (folder 2, also when renamed), each once a week.
 **Check releases** asks the release-check folder only. A site that answers with a bot challenge or "too many requests" (429),
 or 3 times in a row doesn't answer, cuts its page off or fails with its own error (5xx), is not asked again
-in that run: the series that failed says why ("check failed"), and the site's other series wait for the
-next run. Shiori reads at most 10 MB of a page (a series page is far smaller).
+in that run: its other series wait for the next run, and say why too ("check failed"; not after a 429: the site works).
+In each run the series not asked for the longest comes first. Shiori reads at most 10 MB of a page (a series page is far smaller).
 
 A check also keeps the stored next chapter right: on a site whose full chapter list Shiori reads, an address
 that is no longer in it is replaced (Thunderscans changes the number in its addresses). Where several groups

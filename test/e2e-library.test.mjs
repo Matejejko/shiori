@@ -687,7 +687,14 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
 
   await t.test('notices: a site and a sync that stopped working open the page that says more; a series in Hiatus goes to Reading; the popup counts failed checks', async () => {
     const ts = Date.now() - 5000, since = Date.now() - 5 * 864e5;
-    await library([{ id: 'HiatusOn01', name: 'On <b>Break</b>', folder: 2, progress: { chap: 50, ts }, latest: { chap: 51, ts } }, { id: 'CheckBad01', siteId: 'arena', progress: { chap: 1, ts }, latest: { chap: 1, ts } }]);
+    await library([{ id: 'FireSerie1', siteId: 'mangafire', slug: 'one-piece.dkw', progress: { chap: 1, ts } }, { id: 'HiatusOn01', name: 'On <b>Break</b>', folder: 2, progress: { chap: 50, ts }, latest: { chap: 51, ts } }, { id: 'CheckBad01', siteId: 'arena', progress: { chap: 1, ts }, latest: { chap: 1, ts } }]);
+    // a site whose chapters Shiori can't list: said so, not "No new chapters."
+    await app.click(tile('FireSerie1'));
+    await app.click('#edit button:has-text("Check releases")');
+    await app.waitForFunction(() => /Shiori can't check this site for new chapters/.test(document.querySelector('#edit').textContent));
+    await app.keyboard.press('Escape');
+    await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
+    await app.waitForFunction(() => /MangaFire[^]*No checks[^]*Shiori can't check this site/.test(document.querySelector('#tab-sites').textContent));
     const say = (list) => sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); }, list);
     const button = '#notices .notice button:not(.x)';
     await say([{ kind: 'quiet', id: 'arena', name: 'Arena Scans', why: 'layout', since, series: 1 }]);
@@ -695,6 +702,10 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     assert.match(await app.textContent('#notices'), /Arena Scans: checks for new chapters fail.*None has worked for 5 days: the site shows no chapter list.*your 1 series there.*Open Sites/);
     await app.click(button);
     await app.waitForSelector('#tab-sites:not([hidden])');
+    // a bot check: the way past it is named only where a tab can help
+    await say([{ kind: 'quiet', id: 'comix', name: 'Comix', why: 'blocked', tab: true, since, series: 1 }, { kind: 'quiet', id: 'asura', name: 'Asura', why: 'blocked', since, series: 1 }]);
+    await app.waitForSelector(button);
+    assert.deepEqual(await app.$$eval('#notices .notice', (l) => l.map((n) => /Open the site/.test(n.textContent))), [true, false]);
     await say([{ kind: 'sync', since, error: 'HTTP 507' }]);
     await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /Sync does not work.*failed for 5 days.*HTTP 507.*Open Sync settings/);

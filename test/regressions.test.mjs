@@ -621,6 +621,9 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.equal(failKind({ requested: series, res: res('https://comix.to/user/domain-move', 200, true), text: '' }), 'moved'); // comix, 2026-12
   assert.equal(failKind({ requested: series, res: res('https://elsewhere.example/', 200, true), text: '' }), 'moved');
   assert.equal(failKind({ requested: series, res: res(series, 403), text: '<title>Just a moment...</title>' }), 'blocked');
+  const cfPage = '<title>x.example | Connection timed out</title><div id="cf-error-details" class="p-0">';
+  assert.deepEqual([522, 530, 429, 403].map((s) => failKind({ requested: series, res: res(series, s), text: cfPage })), ['error', 'error', 'busy', 'blocked']);
+  assert.equal(failKind({ requested: series, res: res(series, 503), text: '<title>Just a moment...</title><script>window._cf_chl_opt={}</script>' }), 'blocked');
   assert.equal(failKind({ requested: series, res: res(series, 404), text: '' }), 'missing');
   assert.equal(failKind({ requested: series, res: res(series, 429), text: '' }), 'busy'); // too many requests: stop asking it this run
   assert.equal(failKind({ requested: series, res: res(series, 200), text: '<html>' }), null);
