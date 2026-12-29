@@ -346,7 +346,8 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   or a page's script); plain links only when they are one chapter on. On a series page **Start reading ch 1** (not started),
   **Continue ch 23** (the chapter after the one you reached), **Continue from ch 22** (no next chapter
   known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the
-  newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place.
+  newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place
+  (the shortcut can't work comix's own chapter list: when only another group has the next chapter, it opens the series page).
 - **pinned:** the series name, folder and *Chapter 22 of 40* (*+18* new). On a chapter page: *reading*,
   then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** and **No** for a
   skip ahead (see How reading is tracked). Reading a new chapter of a series outside the release-check folder offers **Move to
