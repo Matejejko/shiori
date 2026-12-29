@@ -69,7 +69,7 @@ export async function fetchImage(url, { fetchImpl = fetch, timeoutMs = 20000 } =
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(u.href, { credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
-    if (!res.ok) throw new Error(`cover fetch failed: HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`cover fetch failed: HTTP ${res.status}`), { status: res.status });
     if (res.url && PRIVATE_HOST.test(new URL(res.url).hostname)) throw new Error('cover URL redirected to a local or private address');
     const max = 15 * 1024 * 1024;
     if (Number(res.headers.get('content-length')) > max) throw new Error('cover image too large'); // before downloading it

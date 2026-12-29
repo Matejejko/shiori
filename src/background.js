@@ -726,10 +726,10 @@ async function readPage(res, host) {
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
 const byTab = new Set(); // hosts that answered through a tab: asked that way first
 /**
- * A page of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
+ * A page (or with `image` a picture, as base64) of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
  * when you opened the site (it counts in that site's tabs only). Null without such a tab, or when it gave no answer.
  */
-async function throughTab(url, siteId) {
+async function throughTab(url, siteId, image = false) {
   const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
   for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
     const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito);
@@ -737,10 +737,14 @@ async function throughTab(url, siteId) {
     const tab = tabs.find((t) => at(t) === u.hostname) || (getAdapter(siteId)?.host === u.hostname ? tabs.find((t) => isFamily(siteId, at(t))) : null);
     if (!tab) return null;
     const asked = new URL(u.pathname + u.search, tab.url).href;
-    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, args: [asked, PAGE_MAX], func: async (url, max) => {
+    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, args: [asked, PAGE_MAX, image], func: async (url, max, image) => {
       try {
         const r = await fetch(url, { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
-        return { url: r.url, status: r.status, ok: r.ok, redirected: r.redirected, text: (await r.text()).slice(0, max) };
+        const got = { url: r.url, status: r.status, ok: r.ok, redirected: r.redirected };
+        if (!image) return { ...got, text: (await r.text()).slice(0, max) };
+        const blob = await r.blob();
+        if (!r.ok || blob.size > max) return got;
+        return { ...got, text: await new Promise((done, fail) => { const f = new FileReader(); f.onload = () => done(f.result); f.onerror = fail; f.readAsDataURL(blob); }) };
       } catch { return null; }
     } }).then((x) => x?.[0]?.result, () => null)]);
     if (r) return { ...r, asked };
@@ -1105,6 +1109,16 @@ function setCover(id, cover, { ifMissing = false } = {}) {
   });
 }
 
+/** A cover's image; one the site refuses Shiori (a bot check guards its images too) is asked for through a tab open there. */
+async function coverImage(url, siteId) {
+  try { return await fetchImage(url); } catch (e) {
+    if (e.status !== 403 && e.status !== 503) throw e;
+    const r = await throughTab(url, siteId, true);
+    if (r?.text) return new Blob([b64ToBytes(r.text)]);
+    throw new Error(`${new URL(url).hostname} refused Shiori the cover (HTTP ${r?.status ?? e.status}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);
+  }
+}
+
 /** Look the cover up where the site shows it (see adapters.coverSource) and use it. */
 async function findCover(id, { ifMissing = false } = {}) {
   const e = (await store.loadLibrary()).entries.get(id);
@@ -1115,7 +1129,7 @@ async function findCover(id, { ifMissing = false } = {}) {
   if (privateUrl(src)) throw new Error('This series\' page is on this machine or the home network: no cover lookup there.');
   const img = coverFromResponse(e, await fetchText({ url: src }), src);
   if (!img) throw new Error('The site shows no cover for this series.');
-  return setCover(id, await makeCover(await fetchImage(img)), { ifMissing });
+  return setCover(id, await makeCover(await coverImage(img, e.siteId)), { ifMissing });
 }
 
 const COVER_RETRY_MS = 7 * 86400e3; // a site that had no cover for a series is asked again after a week
@@ -1261,7 +1275,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   let cover = null;
   for (const src of scraped.imgs || []) {
     // shortcut: CDNs that require the page as Referer give no cover (the background cannot send one); pin then has no cover
-    try { cover = await makeCover(await fetchImage(src)); break; } catch { /* try next */ }
+    try { cover = await makeCover(await coverImage(src, siteId)); break; } catch { /* try next */ }
   }
   const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
   // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off

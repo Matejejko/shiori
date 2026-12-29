@@ -1671,8 +1671,9 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       const html = (code, body, more = {}) => { res.writeHead(code, { 'Content-Type': 'text/html', ...more }); res.end(body); };
       if (req.url === '/pass') return html(302, '', { 'Set-Cookie': 'cf_clearance=1; Path=/; HttpOnly; SameSite=Lax', Location: '/manga/guarded-1' });
       if (!/cf_clearance=1/.test(req.headers.cookie || '')) return html(403, `${challenge}<script>window._cf_chl_opt = {}; setTimeout(() => { location.href = '/pass'; }, 300);</script>`);
+      if (req.url === '/cover.png') { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(readFileSync(join(root, 'icons/128.png'))); }
       const slug = req.url.split('/')[2];
-      html(200, `<title>${slug}</title><h1>${slug}</h1>${[1, 2, 3].map((c) => `<a href="/manga/${slug}/chapter-${c}">Chapter ${c}</a>`).join('')}`);
+      html(200, `<title>${slug}</title><meta property="og:image" content="/cover.png"><h1>${slug}</h1>${[1, 2, 3].map((c) => `<a href="/manga/${slug}/chapter-${c}">Chapter ${c}</a>`).join('')}`);
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const at = `http://e2e-redirect.example:${server.address().port}`;
@@ -1704,6 +1705,11 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
       assert.deepEqual(await latest(), [3, 3], 'both, though only one of them was opened');
       const { relerr = {} } = await sw.evaluate(() => chrome.storage.local.get('relerr'));
       assert.deepEqual(ids.filter((i) => relerr[i]), []);
+      // its images are behind the check as well (was: "cover fetch failed: HTTP 403")
+      const { key } = await sw.evaluate((i) => self.shiori.handlers.findCover({ id: i }), ids[1]);
+      assert.equal(await sw.evaluate(async ([i, k]) => (await self.shiori.store.getEntry(i)).img === k, [ids[1], key]), true);
+      await tab.goto('about:blank');
+      assert.match(await sw.evaluate((i) => self.shiori.handlers.findCover({ id: i }).then(() => 'found', (e) => e.message), ids[1]), /Open the site in a tab/);
     } finally {
       await tab.close(); server.close();
       await sw.evaluate(async ([x, cfg]) => { self.fetch = self.realFetch; for (const i of x) await self.shiori.handlers.remove({ id: i }).catch(() => {}); await chrome.storage.local.set({ cfg }); }, [ids, cfg]);

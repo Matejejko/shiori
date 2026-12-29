@@ -44,7 +44,8 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
     const to = /^\/manga\/to-(.+)$/.exec(q.url)?.[1];
     if (to) { s.writeHead(302, { location: `http://${to}:${names.includes(to) ? nas : home}/manga/secret` }); return s.end(); }
     if (q.url === '/pass') { s.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'cf_clearance=1; Path=/; Secure; HttpOnly; SameSite=None; Partitioned' }); return s.end('<title>Home</title>'); }
-    if (q.url === '/manga/guarded') return /cf_clearance=1/.test(q.headers.cookie || '') ? html(s, 'Guarded', [1, 2, 3].map((c) => `<a href="/manga/guarded/chapter-${c}">Chapter ${c}</a>`).join('')) : (s.writeHead(403, { 'content-type': 'text/html' }), s.end('<title>Just a moment...</title>'));
+    if (q.url === '/manga/guarded') return /cf_clearance=1/.test(q.headers.cookie || '') ? html(s, 'Guarded', [1, 2, 3].map((c) => `<a href="/manga/guarded/chapter-${c}">Chapter ${c}</a>`).join('') + '<meta property="og:image" content="/guarded.png">') : (s.writeHead(403, { 'content-type': 'text/html' }), s.end('<title>Just a moment...</title>'));
+    if (q.url === '/guarded.png') { const ok = /cf_clearance=1/.test(q.headers.cookie || ''); s.writeHead(ok ? 200 : 403, { 'content-type': ok ? 'image/png' : 'text/html' }); return s.end(ok ? readFileSync(join(ROOT, 'icons/128.png')) : '<title>Just a moment...</title>'); }
     const n = /moon-king\/chapter-(\d)/.exec(q.url)?.[1];
     html(s, n ? `Moon King Chapter ${n}` : 'Moon King', (n ? `<script>(${attack})()</script>` : '') + [1, 2, 3].map((c) => `<a href="/manga/moon-king/chapter-${c}">Chapter ${c}</a>`).join('') + '<a href="/manga/moon-king">Moon King</a>');
   }));
@@ -91,6 +92,7 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
   await f.front(reader); await f.go(`${at}/pass`); await f.front(app);
   const { id: g } = await ok('addByUrl', guarded);
   assert.equal((await ok('library')).entries.find((e) => e.id === g).name, 'Guarded', 'named from its page');
+  assert.ok((await ok('findCover', { id: g })).key, 'its cover too');
 
   // Shiori updated (reloaded): on the page's next step the old, dead box goes, not two of them
   await f.front(reader); await f.go(`${at}/manga/moon-king/chapter-1`);
