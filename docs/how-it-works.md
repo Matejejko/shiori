@@ -15,10 +15,11 @@ device wrote in between; Shiori then reads again and merges again). It runs 5 s 
   rewriting it.
 - `covers/<bytes>-<md5>.webp` — content-addressed covers, uploaded once, never deleted.
 - `backups/library-YYYY-MM-DD.json` — the server's `library.json` as it was before the first change of
-  each day, plus `library-…-before-import.json` before the push that follows a *replace* import; the
-  newest 14 are kept. **This is the undo** for a series deleted for good by mistake (*Delete now*, *Empty
-  trash*): download one from **before you deleted it** and Import → *Replace* with it (that also deletes
-  what you added since: the dry run lists it). Its covers come from the server. A backup from while the
+  each day (UTC), plus `library-…-before-import.json` before the push that follows an import; the
+  newest 14 of each kind are kept. **This is the undo** for a series deleted for good by mistake (*Delete now*, *Empty
+  trash*): Import / Export → **Backups in your cloud…**, pick one from **before you deleted it**, and *Replace* with
+  it (that also deletes what you added since: the dry run lists it). It is no undo for an edit or a chapter: also
+  *Replace* never rolls those back. Its covers come from the server. A backup from while the
   series sat in the trash can't bring it back: its trash item loses to the later *Delete now*, and the 30
   days still count from the delete.
 
@@ -64,18 +65,20 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
-- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series deleted in the
-  series window, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
+- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series you
+  deleted, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
   `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
   delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
   an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
   can't merge it back; it is refused when the series is in the library again. A chapter you read since the delete
   (noted as read before pinning) is taken if it is the next one; one further on may have been a look, so it waits
-  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only the
-  series window's Delete and a notice's **Delete it again** feed it, not sync, imports or Move. **Empty trash**
-  deletes the series the page listed: one a sync brings in while you confirm stays.
-  Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
+  in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only a
+  delete of yours feeds it (the series window, **Select** → Delete, Duplicates → **Keep this one**, a notice's
+  **Delete it again**), not sync, imports or Move. **Empty trash** deletes the series the page listed: one a sync brings in while you confirm stays.
+  Since 0.8.1 a series whose latest chapter you corrected also has `lm` (when) and `lw` (the wrong chapter) in its
+  merge metadata. The format stays 5: an older Shiori drops them and shows the wrong chapter until it is
+  updated (and the two upload the library at every sync until then); nothing is lost, and updated devices keep yours. Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
   updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).
 - Data from Shiori before 0.3 (`library.json`, snapshots or backups below format 3, browser storage
   without `v: 2`) is refused with a message, never misread. To move a device from 0.2: remove and
@@ -92,7 +95,7 @@ associative and idempotent (property-tested), and every device converges.
 | group | rule |
 |---|---|
 | `progress` | furthest chapter read **since the last manual correction** |
-| `latest` | max by (chap, ts) |
+| `latest` | max by (chap, ts) **since the last correction of it** (the copy that knows the latest correction wins) |
 | `next` | max by ts |
 | everything else | field by field: the side that edited *that field* last wins |
 | `ts` | max |
@@ -137,7 +140,7 @@ the library meanwhile):
 
 - **merge**: file entries merge in exactly like a sync. Series you deleted (on any device) are *not* re-added
   from a Shiori backup. A **MangaPin** export gives every series new ids each time it is made, so a series
-  you deleted in Shiori is listed under *Added* in the dry run and would come back: check that list
+  you deleted in Shiori is listed under *New* in the dry run and would come back: check that list
   before applying.
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).
@@ -158,7 +161,8 @@ the library meanwhile):
   meanwhile keeps its own name, folder and tags at the next sync. Export CSV writes Name, Address, Site,
   Folder, Chapter, Latest, Tags, Score, Started, Finished, Added, Last read; with a BOM (Excel shows
   accents), and a cell starting with `=` `+` `-` `@` gets a leading `'`, so a spreadsheet doesn't run a
-  site's series name as a formula (the import takes it off again).
+  site's series name as a formula; so does such a character after a `;` or a tab inside a cell, where some
+  spreadsheets start a new one (the import takes both off again).
 - **replace**: the file decides *which series exist*: everything not in the file is deleted on all devices,
   deleted series in the file come back, and the file's order becomes the library's. Shiori syncs first, so
   series that so far only exist on another device are included. Per entry it still merges like sync: it never
@@ -203,10 +207,10 @@ back with its next sync (it never discards its local data, and merges are repeat
 
 Library → ☰ → Stats. **Reading log**: chapters read today, in the last 7 days, this month and this year,
 your reading streak, and a chart by day (last 30 days), Monday-week or month (last 12 each; the choice
-is kept on this device) — counted on every device (pinned series, and unpinned ones on
+is kept on this device), counted on every device (pinned series, and unpinned ones on
 known sites) and synced, so it is your total. Stored as one number per device per day you read
-(`library.json` → `days`, ~20 bytes each); there is no per-chapter history. Counting starts with this
-version. Below it: totals from your library (chapters read, waiting, folders, sites, tags, scores).
+(`library.json` → `days`, ~20 bytes each); there is no per-chapter history. Counting
+starts with the version that added it. Below it: totals from your library (chapters read, waiting, folders, sites, tags, scores).
 Time is an estimate (2.5 min per chapter), not measured.
 
 Everything on the Stats page is the same on every synced device: the library, the reading log and the
@@ -222,6 +226,10 @@ opened in background tabs count when you switch to them; turning pages in a read
 in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
+A page that did not load counts nothing: on the browser's own error page Shiori does nothing (Chrome; Firefox
+can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip.
+Where only the page's title names the chapter (Weeb Central, MangaDex, MangaFire) and it isn't there yet, Shiori
+looks again every 5 seconds, for a minute.
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
 22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
 across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
@@ -246,7 +254,7 @@ could have set that address. The site's chapter list can't tell a peek from a re
 
 ## Notices
 
-When a sync or import changes something you may not expect, or your library has no backup, a notice appears
+When a sync or import changes something you may not expect, or something needs you, a notice appears
 at the top right of the library page and the popup, in your accent colour, and stays until you press × (keep
 the change) or its fix:
 
@@ -254,14 +262,25 @@ the change) or its fix:
   trash, as any delete).
 - **Older progress came back**: **Replace my library with the file** gave a series you pinned again its
   old chapter from the file (an old export or backup): **Set back to ch N**.
-
+- **A skip that is not saved**, where the box can't ask (see [How reading is tracked](#how-reading-is-tracked)):
+  **Save ch N**.
 - **A site moved?** a built-in site stopped working and another domain of it shows your series:
   **Switch to …** (see Sites that move). × means not now: no notice for that domain for a week.
+- **A site's checks fail**: none has worked for 3 days, in at least 3 runs (so not when the computer was just off for
+  a weekend). It says why, a bot check included, since either way new chapters there don't show: **Open Sites**. One
+  per site, not again until a check has worked; none when no site answers at all (that is your own connection), nor
+  while a *moved?* notice for that site stands.
+- **Sync does not work**: automatic sync has failed for a day, 4 times at least, or your cloud refused the password a
+  day ago: **Open Sync settings**. Gone once a sync works.
+- **New chapters in Hiatus**: series there that you had read to the end go on, found here or by another of your
+  computers. One notice for all: **Move to Reading** (your release-check folder). One you read or move goes from it.
 - **Back up your library**: without sync your series are only in this browser, and removing Shiori deletes
   them. A week after your first series, then 30 days after each export or reminder: **Open Import / Export**.
 - **Shiori X is out**: `latest` in this repository's `sites.json` (read at most daily) names a newer version
   than yours. It is set once that release is published. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
-  same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page.
+  same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page. After a browser restart instead of
+  ↻, Chrome runs the old background on under the new pages; from 0.8.1 the popup and the library page notice, and reload
+  Shiori themselves (they close once: open them again).
 
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
 
@@ -354,11 +373,13 @@ The chapter to continue with comes from what Shiori knows, else from the series 
 (and the chapter data some sites embed), at most one chapter on; a gap gives no Continue rather than a
 wrong one. × makes the box small; ☰ → **Settings** turns it off.
 
-It lives in a closed shadow root in the extension's isolated world: the page can't read your progress from
-it or restyle its inside (it can still hide or cover the box, which sits in the page; Shiori refuses to act
-while the box is made invisible), and its actions (Pin, Edit, Save ch N, Move) only ever act on the series
-of the tab it is on, checked again in the background. **Next: …** is opened by the background too, so the
-page never learns which series you read next.
+It lives in a closed shadow root in the extension's isolated world: the page can't restyle its inside (it can still
+hide or cover the box, which sits in the page; Shiori refuses to act while the box is made invisible), and a script
+can't press its buttons. In Chrome the page can't read it either. **In Firefox it can**, once your mouse passes over it
+(in Firefox 128 also without): your progress there, the name after *Next:*, and your folder names while Pin or Edit is
+open; turning the box off shows it nothing. The box's actions (Pin, Edit, Save ch N, Move) only ever act on the series of
+the tab it is on, checked again in the background. **Next: …** is opened by the background too, so the page doesn't
+learn its address.
 
 ## Appearance
 
@@ -388,13 +409,13 @@ Shiori never asks an address on this machine or your home network. A series, cov
 addresses, one-word names (`router`, `nas`) and endings no public site has (`.local`, `.lan`, `.internal`,
 `.home.arpa`, `fritz.box`…).
 
-A site can still redirect Shiori's request there. In Chromium, browser rules stop Shiori's own requests to
+A site can still redirect Shiori's request there. Browser rules stop Shiori's own requests to
 these addresses at every redirect, so the device at home never gets the request. Your sync server is the one
 address let through, also when it is on your home network; if it sends Shiori on to another address there
 (another port or name), sync says so: enter that address in Sync settings. The rules need the
-`declarativeNetRequestWithHostAccess` permission, which the browser installs without a warning. Firefox
-doesn't use the rules yet: they are untested there. In Firefox the request goes out, without your cookies.
-In every browser, Shiori doesn't read what answers there, so it never becomes a series name or a cover.
+`declarativeNetRequestWithHostAccess` permission, which the browser installs without a warning. They hold in
+Chromium and, since 0.8.1, in Firefox. Besides, Shiori doesn't read what answers there, so it never becomes a series
+name or a cover.
 
 What still gets through: a public name that your own DNS points into your home network. Extensions can't
 see where a name leads.
@@ -475,7 +496,8 @@ but its chapters can't be tracked (its addresses carry no chapter number).
 and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
-valir): a series shows them as new when they are free to read, and *next* never points at a paywall.
+valir): a series shows them as new when they are free to read, and *next* never points at a paywall. Open
+one anyway and the box asks before it counts, as for a skip.
 
 | siteId | chapter list (no JavaScript) | notes |
 |---|---|---|
@@ -496,7 +518,8 @@ valir): a series shows them as new when they are free to read, and *next* never 
 | hostnames (generic) | chapter links in the series page | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); never complete (no guessed next); not `my.mangapin.com` |
 
 Release checks run for the folder chosen in ☰ → Sync settings (default: Reading), each series at most
-every 6 h, 1.5 s apart per host. A site that answers with a bot challenge or "too many requests" (429),
+every 6 h, 1.5 s apart per host; and for the series in *Hiatus* (folder 2, also when renamed), each once a week.
+**Check releases** asks the release-check folder only. A site that answers with a bot challenge or "too many requests" (429),
 or 3 times in a row doesn't answer, cuts its page off or fails with its own error (5xx), is not asked again
 in that run: the series that failed says why ("check failed"), and the site's other series wait for the
 next run. Shiori reads at most 10 MB of a page (a series page is far smaller).
@@ -504,3 +527,8 @@ next run. Shiori reads at most 10 MB of a page (a series page is far smaller).
 A check also keeps the stored next chapter right: on a site whose full chapter list Shiori reads, an address
 that is no longer in it is replaced (Thunderscans changes the number in its addresses). Where several groups
 uploaded that chapter, the upload already linked stays.
+
+**A latest chapter you corrected** (*Edit details* → **Latest chapter**): a site often goes on listing its wrong
+number. Until it lists a chapter beyond that number, checks skip it and any chapter nearer to it than to the latest
+one you have; then the number is real and counts. For example, corrected from 1223 to 123: 124 counts, 1223 doesn't,
+and once 1224 is listed both do.

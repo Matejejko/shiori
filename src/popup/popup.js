@@ -1,4 +1,4 @@
-import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme } from '../ui/dom.js';
+import { api, h, clear, send, getCovers, fmtChap, coverUrl, syncSummary, folderName, safeHttpUrl, applyTheme, finishUpdate } from '../ui/dom.js';
 import { renderNotices } from '../ui/notices.js';
 import { folderChoices } from '../lib/labels.js';
 import { isUnread } from '../lib/library.js';
@@ -9,6 +9,7 @@ let said = ''; // "Saved", "Pinned.": the popup redraws right after, so the new 
 
 async function renderSync() {
   const st = await send('state');
+  finishUpdate(st);
   applyTheme(st.cfg); // in case it changed since theme-boot.js read the cache
   const s = syncSummary(st.sync, st.cfg, st.hasToken);
   const pill = $('sync');
@@ -29,11 +30,13 @@ async function renderCurrent(lib, cfg) {
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
   try { cur = await send('currentTab', { tabId }); } catch (e) { box.append(h('p', { class: 'muted', text: e.message })); return; }
+  clear(box); // Set pressed twice draws twice at once: only one card stays
   if (!cur.url || !/^https?:/.test(cur.url)) { box.append(h('p', { class: 'muted', text: 'Open a manga page to track or pin it.' })); return; }
 
   if (cur.entry) {
     const e = cur.entry;
     const covers = e.img ? await send('covers', { keys: [e.img] }) : {};
+    clear(box);
     const p = e.progress?.chap, l = e.latest?.chap;
     const chapHere = cur.match && cur.match.kind === 'chapter' ? cur.match.chap : null;
     const input = h('input', { type: 'number', step: 'any', min: 0, value: p ?? '', attrs: { 'aria-label': 'Chapter read' }, class: 'chap' });
@@ -123,6 +126,9 @@ async function renderUnread(lib, cfg) {
   }
   // Settings → New chapters: what is left out is said, or a set number looks like nothing came
   if (fewer) ul.append(h('li', { class: 'muted small', text: `${fewer} ${list.length ? 'more ' : ''}series ${fewer === 1 ? 'has' : 'have'} new chapters, but fewer than ${min} (Library → ☰ → Settings).` }));
+  // "nothing new" is not the same as "could not look"
+  const failed = cfg.releaseChecks ? lib.entries.filter((e) => lib.relerr[e.id]).length : 0;
+  if (failed) ul.append(h('li', { class: 'muted small', text: `${failed} series could not be checked for new chapters (Library → ☰ → Sites).` }));
   const keys = [...thumbs.keys()];
   for (let i = 0; i < keys.length; i += 200) {
     const part = keys.slice(i, i + 200);

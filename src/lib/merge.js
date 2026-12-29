@@ -13,7 +13,9 @@
 //              To stay associative the merge keeps the Pareto frontier of events (no other
 //              event has both a higher chapter and a later ts) in the sidecar (`pf`); with
 //              forward-only tracking it is almost always empty.
-//   latest   — max by (chap, ts)
+//   latest   — max by (chap, ts) since your last correction of it (sidecar `lm`): the copy with the later
+//              correction wins outright, also with a lower chapter; the next release check brings back what
+//              a device that had not seen the correction found meanwhile
 //   next     — max by (ts)
 //   rest     — every other field, one by one: the side with the newer edit time of that
 //              field wins (sidecar `f`, else `b`/`r`; defaults to entry.ts). Release checks and
@@ -26,10 +28,11 @@
 // Entries are never reshaped: the winner's object is copied with its own key order and only
 // the three group fields (+ts) are replaced in place (or inserted in MangaPin's field order).
 //
-// Sidecar meta per id: { r, f?, pm?, pf?, rs? } — base edit time of the rest fields (defaults to
+// Sidecar meta per id: { r, f?, pm?, pf?, rs?, lm?, lw? } — base edit time of the rest fields (defaults to
 // entry.ts), edit times of single rest fields that differ from it, manual-correction time, extra
-// progress frontier events, restore time (the only thing that beats an older tombstone). It lives
-// in Shiori's storage and library.json, next to the entries (never inside them).
+// progress frontier events, restore time (the only thing that beats an older tombstone), time of the
+// last correction of `latest` and the wrong chapter it replaced (release checks skip it, see
+// releases.applyChapters). It lives in Shiori's storage and library.json, next to the entries (never inside them).
 
 import { withField, usableEntry } from './mangapin.js';
 import { slugKey, getAdapter } from './adapters.js';
@@ -75,6 +78,10 @@ export function metaOf(entry, meta) {
   if (pm !== NEG) out.pm = pm;
   if (pf.length) out.pf = pf;
   if (rs !== NEG) out.rs = rs;
+  if (typeof meta?.lm === 'number' && isObj(entry?.latest)) { // (a correction always leaves a latest: the merge below counts on it)
+    out.lm = meta.lm;
+    if (typeof meta.lw === 'number') out.lw = meta.lw;
+  }
   return out;
 }
 
@@ -163,7 +170,7 @@ function cmpNext(x, y) {
 
 /**
  * Merge two versions of the same entry.
- * @returns {{entry: object, meta: {r:number, f?:object, pm?:number, pf?:array, rs?:number}}}
+ * @returns {{entry: object, meta: {r:number, f?:object, pm?:number, pf?:array, rs?:number, lm?:number, lw?:number}}}
  */
 export function mergeEntry(a, aMeta, b, bMeta) {
   if (!a) return { entry: b, meta: metaOf(b, bMeta) };
@@ -181,7 +188,8 @@ export function mergeEntry(a, aMeta, b, bMeta) {
 
   const { progress, pm, pf } = mergeProgress(a.progress, ma, b.progress, mb);
   // only objects compete
-  const latest = isObj(a.latest) || isObj(b.latest) ? (cmpLatest(a.latest, b.latest) >= 0 ? a.latest : b.latest) : undefined;
+  const lm = Math.max(ma.lm ?? NEG, mb.lm ?? NEG);
+  const latest = isObj(a.latest) || isObj(b.latest) ? ((cmp(ma.lm ?? NEG, mb.lm ?? NEG) || cmpLatest(a.latest, b.latest)) >= 0 ? a.latest : b.latest) : undefined;
   const next = isObj(a.next) || isObj(b.next) ? (cmpNext(a.next, b.next) >= 0 ? a.next : b.next) : undefined;
 
   for (const [k, v] of [['progress', progress], ['latest', latest], ['next', next]]) {
@@ -200,6 +208,11 @@ export function mergeEntry(a, aMeta, b, bMeta) {
   if (pf.length) meta.pf = pf;
   const rs = Math.max(ma.rs ?? NEG, mb.rs ?? NEG);
   if (rs !== NEG) meta.rs = rs;
+  if (lm !== NEG) {
+    meta.lm = lm;
+    const lw = Math.max(...[ma, mb].map((m) => (m.lm === lm ? m.lw ?? NEG : NEG))); // (one correction, one wrong chapter; the larger for a tie)
+    if (lw !== NEG) meta.lw = lw;
+  }
   return { entry: out, meta };
 }
 
@@ -207,7 +220,7 @@ export function mergeEntry(a, aMeta, b, bMeta) {
 // Library-level merge
 //
 // A library (in memory) is:
-//   { order: string[], entries: Map<id, object>, meta: Map<id, {r,f?,pm?,pf?,rs?}>,
+//   { order: string[], entries: Map<id, object>, meta: Map<id, {r,f?,pm?,pf?,rs?,lm?,lw?}>,
 //     tombs: Map<id, number>, folds: Set<id>, labels: {folder:{}}, days, seen, layoutTs }
 // Labels: folder key -> { name: string, ts: number }
 

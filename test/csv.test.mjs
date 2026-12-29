@@ -38,6 +38,17 @@ test('Export CSV: a header, one row per series in library order, a BOM for Excel
   assert.match(rows[1][10], /^\d{4}-\d{2}-\d{2}$/);
 });
 
+test('Export CSV: in a spreadsheet that splits at ; or tabs too, a site\'s name, tag or address starts no cell with a formula; import takes the \' off again', () => {
+  const lib = emptyLibrary(), add = (id, name, path, tags) => addEntry(lib, { siteId: 'x.example', slug: path, url: `https://x.example${path}`, name, id, folder: 1, tags, ts: NOW, createTs: NOW }, NOW);
+  add('AAAAAAAAA1', 'Re;=1+1;z', '/manga/a;=3+3;z', ['Action', 'Tag;=2+2;z', 'Tab\t=4+4']);
+  add('AAAAAAAAA2', '=Tab\t @SUM(1)', '/manga/b;v=1', []);
+  add('AAAAAAAAA3', "It's; 'fine'", '/manga/c', ['Quoted; "=5+5"']); // some programs take a quote there as an opening one
+  const text = libraryCsv(lib);
+  for (const cell of text.split(/[;\t\r\n]/)) assert.doesNotMatch(cell, /^[\s"]*[=+\-@]/);
+  const back = [...planCsv(emptyLibrary(), text, NOW).lib.entries.values()];
+  assert.deepEqual(back.map((e) => [e.name, e.url]), [['Re;=1+1;z', 'https://x.example/manga/a;=3+3;z'], ['=Tab @SUM(1)', 'https://x.example/manga/b;v=1'], ["It's; 'fine'", 'https://x.example/manga/c']]);
+});
+
 test('CSV import, a series you have: only a further chapter; its folder, name, tags, score and dates stay', () => {
   const csv = 'Title,URL,Status,Progress,Genres,Rating\n'
     + 'Renamed?,https://arenascan.com/manga/kept-series/,Dropped,9,Horror,1\n'; // further back: nothing changes
@@ -174,6 +185,14 @@ test('CSV import, a row without a Last read date: read at a time not known (0), 
   const [e] = [...lib.entries.values()];
   assert.equal(e.progress.ts, 0);
   assert.match(libraryCsv(lib), /\r\nA,https:\/\/d\.example\/manga\/a,d\.example,Reading,5,,,,,,2026-06-0[12],\r\n$/);
+});
+
+test('CSV import: a series on two rows is read when the row with the further chapter says, not "just now"', () => {
+  const at = (csv) => [...planCsv(emptyLibrary(), `URL,Chapter,Last read\n${csv}`, NOW).lib.entries.values()].map((e) => [e.progress.chap, e.progress.ts]);
+  const day = new Date(2024, 4, 31).getTime();
+  assert.deepEqual(at('https://d.example/manga/a,3,2023-01-01\nhttps://d.example/manga/a,7,2024-05-31\n'), [[7, day]]);
+  assert.deepEqual(at('https://d.example/manga/a,7,2024-05-31\nhttps://d.example/manga/a,3,2025-01-01\n'), [[7, day]]);
+  assert.deepEqual(at('https://d.example/manga/a,3,\nhttps://d.example/manga/a,7,\n'), [[7, 0]]);
 });
 
 test('CSV import: the dry run and the import agree (same ids); two rows of one series count once; a deleted id is not reused', () => {

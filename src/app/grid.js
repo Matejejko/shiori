@@ -30,6 +30,19 @@ export function fillCovers() {
   }
 }
 
+/** A redraw you did not ask for (a sync, a release check) keeps your place: the tile at the top of the screen stays there. Call the result after it. */
+export function holdPlace() {
+  const was = tiles(), i = scrollY > 0 ? was.findIndex((t) => t.getBoundingClientRect().bottom > 0) : -1;
+  if (i < 0) return () => {};
+  const id = was[i].dataset.id, top = was[i].getBoundingClientRect().top;
+  return () => {
+    const now = tiles(), at = now.findIndex((t) => t.dataset.id === id);
+    // gone, or moved to the other end of the list (the one you just edited): the tile in its place
+    const t = now[at < 0 || Math.abs(at - i) > 30 ? Math.min(i, now.length - 1) : at];
+    if (t) scrollBy({ top: t.getBoundingClientRect().top - top, behavior: 'instant' });
+  };
+}
+
 export function renderGrid() {
   const q = $('q').value.trim().toLowerCase(), inTag = tagSearch(q);
   const f = { folder: state.folder, type: $('fType').value, tags: pickedTags($('fTag')), site: $('fSite').value, unread: $('fUnread').checked };
@@ -58,13 +71,13 @@ export function renderGrid() {
   // re-rendering removes the focused tile: remember it, so the page keeps its place and focus
   const focusId = document.activeElement?.closest?.('#grid .tile')?.dataset.id;
   if (focusId) document.activeElement.blur();
-  const grid = clear($('grid'));
+  const drawn = new Map(tiles().map((t) => [t.dataset.id, t])), grid = clear($('grid'));
   grid.classList.toggle('list', view === 'list');
   grid.classList.toggle('picking', !!picked);
   for (const e of list) {
     const n = unreadBy(e);
     const err = state.lib.relerr?.[e.id];
-    grid.append(h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: (ev) => (picked ? pick(ev.currentTarget) : openEditor(e.id)) }, attrs: { title: e.name, 'aria-pressed': picked && String(picked.has(e.id)) } },
+    const t = h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: (ev) => (picked ? pick(ev.currentTarget) : openEditor(e.id)) }, attrs: { title: e.name, 'aria-pressed': picked && String(picked.has(e.id)) } },
       h('span', { class: 'spine' },
         art(e),
         n > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(n)}` }) : null),
@@ -77,7 +90,9 @@ export function renderGrid() {
         // the list view's own columns (hidden in the grid, where the badge sits on the cover)
         n > 0 ? h('span', { class: 'badge new unread', text: `+${fmtChap(n)}` }) : null,
         e.progress?.ts ? h('span', { class: 'small when', text: `Last read ${ago(e.progress.ts)}` }) : null,
-      )));
+      ));
+    const was = drawn.get(e.id); // one that looks the same stays: the browser knows its height, so the page does not shift
+    grid.append(was?.isEqualNode(t) ? was : t);
   }
   if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
   if (picked) showPicked();

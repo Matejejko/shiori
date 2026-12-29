@@ -1,8 +1,9 @@
 // The reading indicator on manga pages (bottom right or left). The background injects
 // renderPageIndicator(info) into the tab with scripting.executeScript, so the function must be
 // self-contained: no imports, no outside variables. It runs in the extension's isolated world,
-// renders into a closed shadow root (the page can't read your progress from it or restyle its
-// inside, though it can hide or cover the box, which sits in the page's DOM),
+// renders into a closed shadow root (the page can't restyle its inside, though it can hide or cover the box, which
+// sits in the page's DOM). In Firefox a page can still get at that inside, and read it: event.originalTarget (in 128 also
+// caretPositionFromPoint()) hands it out. So nothing here acts on an event a script made (isTrusted). It
 // sets text only (never HTML). Its actions — Pin (with name, folder, starting chapter), Edit (folder,
 // chapter) and Save ch N — only ask the background, which acts on this tab's own page.
 
@@ -27,7 +28,9 @@ export const DEFAULT_ACCENT = { light: '#c2410c', dark: '#f97316', darkInk: '#1b
  *   null or hide: remove the box. url: the page this is for (nothing happens on another page).
  */
 export function renderPageIndicator(info) {
-  const st = globalThis.__shioriIndicator || (globalThis.__shioriIndicator = {});
+  // its own property only: an element of the page with that id or name is a global too, and its children `host` and
+  // `root` would be the box, open for the page to read and press
+  const st = Object.hasOwn(globalThis, '__shioriIndicator') ? globalThis.__shioriIndicator : (globalThis.__shioriIndicator = {});
   const SHRINK_MS = 4000;
   const page = location.href.split('#')[0];
   // a slow render for the page before an in-page navigation must not land on this one
@@ -51,6 +54,9 @@ export function renderPageIndicator(info) {
   if (st.sig === sig && st.host && st.host.isConnected) return;
   st.sig = sig;
   if (!st.host || !st.host.isConnected) {
+    // Firefox, after Shiori was updated: the old one's box is still here, dead, its timer gone with it (only an extension
+    // can look into a closed root there; in Chrome the old box removes itself, see orphan)
+    for (const n of [...document.documentElement.children]) if (n.openOrClosedShadowRoot?.querySelector('style')?.textContent.includes('@keyframes shiori-in')) n.remove();
     st.host = document.createElement('div');
     st.root = st.host.attachShadow({ mode: 'closed' });
     document.documentElement.append(st.host);
@@ -61,7 +67,7 @@ export function renderPageIndicator(info) {
   // shadow roots, so a page could read your series, folders and next series letter by letter
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.dataset.t = text; return n; };
   const say = (n, text) => { n.dataset.t = text; };
-  const textOf = (n) => [...n.querySelectorAll('[data-t]')].map((x) => x.dataset.t).join('');
+  const textOf = (n, sep = '') => [...n.querySelectorAll('[data-t]')].map((x) => x.dataset.t).join(sep);
   const ch = (n) => String(n);
   const http = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 
@@ -85,7 +91,9 @@ export function renderPageIndicator(info) {
   const ac = accent || hex(dark ? def.dark : def.light);
   const style = el('style');
   style.textContent = `
-    :host { all: initial; }
+    /* !important here wins over the page's own styles for the box: with letter-spacing and the like it could
+       tell from the box's size which series "Next: …" names */
+    :host { all: initial !important; }
     [data-t]::before { content: attr(data-t); }
     .box, .tab { color-scheme: ${dark ? 'dark' : 'light'};
       ${dark ? '--bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);'
@@ -109,6 +117,8 @@ export function renderPageIndicator(info) {
       border-radius: .9em; box-sizing: border-box; }
     .tab { ${side}: 0; border-${side}: 0; border-radius: ${side === 'right' ? '.8em 0 0 .8em' : '0 .8em .8em 0'};
       display: flex; flex-direction: column; align-items: center; gap: .35em; padding: .55em .45em; }
+    .box.next { width: 17em; } /* the same size whatever the name (see :host) */
+    .next [data-act=nextup] { width: 100%; box-sizing: border-box; text-align: center; }
     .open-tab { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .3em; position: relative; padding: .1em .2em; border-radius: .4em; }
     .open-tab .num { font-weight: 700; font-size: .9em; font-variant-numeric: tabular-nums; }
     .go { all: unset; cursor: pointer; display: grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: .5em; background: var(--ac); color: var(--acink); font-weight: 700; }
@@ -119,7 +129,7 @@ export function renderPageIndicator(info) {
     .txt { display: flex; flex-direction: column; min-width: 0; }
     .lbl { font-size: .82em; color: var(--ink2); }
     .nm { font-size: .82em; font-weight: 650; max-width: 20em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .main { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .main { font-weight: 650; overflow-wrap: anywhere; }
     .of { font-weight: 500; color: var(--ink2); }
     .new { display: inline-block; margin-${'left'}: .4em; padding: 0 .45em; border-radius: 1em; background: var(--ac); color: var(--acink); font-size: .8em; font-weight: 700; vertical-align: .1em; }
     .btn { all: unset; cursor: pointer; padding: .4em .65em; border-radius: .55em; background: var(--ac); color: var(--acink); font-weight: 650; white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
@@ -141,7 +151,8 @@ export function renderPageIndicator(info) {
     /* narrow screens: the box wraps; × stays in its top corner instead of on a line of its own */
 `;
 
-  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', (e) => { st.mouse = e.detail > 0; onClick(e); }); return b; };
+  // b.press (seen by this script only, not by the page): the button's work, for this box's own use
+  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.press = (e) => { st.mouse = e?.detail > 0; if (!b.disabled) onClick(e); }; b.addEventListener('click', (e) => { if (e.isTrusted) b.press(e); }); return b; };
   const link = (text, cls, act, url) => {
     const a = el('a', cls, text); a.href = url; a.dataset.act = act;
     if (act === 'continue' || act === 'next') a.addEventListener('click', (e) => { if (panel) { e.preventDefault(); viaReader(); } });
@@ -262,7 +273,7 @@ export function renderPageIndicator(info) {
     const acts = el('div', 'acts');
     // back to the small box, with what the background sent meanwhile; focus back on Pin / Edit
     const cancel = button('Cancel', 'btn ghost', 'cancel', () => { st.form = null; st.sig = null; st.focusNext = kind; if (st.later) renderPageIndicator(st.later); else draw(); });
-    const x = button('×', 'x', 'close', () => cancel.click());
+    const x = button('×', 'x', 'close', () => cancel.press());
     x.setAttribute('aria-label', 'Close this form');
     head.append(el('span', 'mark'), el('div', 'title', kind === 'pin' ? 'Pin to Shiori' : 'Change in Shiori'), x);
     // only what you changed is sent: your progress can move on (the 5-s save) while this is open
@@ -298,7 +309,7 @@ export function renderPageIndicator(info) {
     });
     acts.append(cancel, ok);
     if (kind === 'pin') box.append(head, field('Name (from the page if empty)', name), row, acts); else box.append(head, row, acts);
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel.click(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); ok.click(); } });
+    box.addEventListener('keydown', (e) => { if (!e.isTrusted) return; if (e.key === 'Escape') { e.preventDefault(); cancel.press(); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); ok.press(); } });
     setTimeout(() => (kind === 'pin' ? name : folder).focus(), 0);
     return box;
   }
@@ -332,6 +343,7 @@ export function renderPageIndicator(info) {
       const b = button(`Next: ${nextUp.name}${has(nextUp.chap) ? ` ch ${ch(nextUp.chap)}` : ''} →`, 'btn', 'nextup', () => ask(b, { type: 'openNextUp', url: page }, 'Opening…', 'Open failed'));
       b.title = `Next series with new chapters: ${nextUp.name}`;
       acts.append(b);
+      box.classList.add('next');
     }
     if (moveTo && !held) {
       // release checks only look at one folder: reading this series means you want its new chapters
@@ -368,7 +380,7 @@ export function renderPageIndicator(info) {
     const at = has(info.here) ? info.here : info.read;
     o.append(mark(), el('span', 'num', has(at) ? ch(at) : '–'));
     if (asking || moveTo || nextUp) o.append(el('span', 'dot')); // something for you in the box
-    o.setAttribute('aria-label', `Shiori: ${textOf(summary())}. Open`);
+    o.setAttribute('aria-label', `Shiori: ${textOf(summary(), ' ')}. Open`);
     t.append(o);
     if (canContinue) { const g = link('›', 'go', 'next', go.url); g.setAttribute('aria-label', continueText); g.title = continueText; t.append(g); }
     return t;
@@ -448,7 +460,7 @@ export function renderPageIndicator(info) {
     if (want && !st.form) { const n = st.root.querySelector(`[data-act="${want}"]`); if (n) n.focus(); }
     // for the extension's own tests (this isolated world is invisible to the page)
     st.text = () => textOf(box);
-    st.click = (act) => { const n = st.root.querySelector(`[data-act="${act}"]`); if (n) n.click(); return !!n; };
+    st.click = (act) => { const n = st.root.querySelector(`[data-act="${act}"]`); if (n) (n.press || n.click).call(n); return !!n; };
     st.set = (name, value) => { const n = st.root.querySelector(`[name="${name}"]`); if (n) { n.value = value; } return !!n; };
   }
   draw();

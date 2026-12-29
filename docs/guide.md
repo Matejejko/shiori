@@ -11,7 +11,8 @@ for self-hosted servers.
 
 - **Pin a series:** open its page (or any chapter), point at or click Shiori's small tab at the
   bottom-right edge of the page (or bottom-left: ☰ → Settings → Reading indicator), and click **Pin** in
-  the box that opens; or click **Pin** in Shiori's popup. Choose the folder and the chapter you are at.
+  the box that opens, and choose the folder and the chapter you are at. Or pin it in Shiori's popup, with a name
+  and folder; it starts at the chapter page you are on, or further on if you had read further there.
 - **Read:** a chapter counts as read once its tab has been in front for 5 seconds (a chapter
   you open in a background tab counts when you switch to it). Progress only moves
   forward, and only to the next chapter by itself: a skip ahead (22 → 66, or chapter 103 of a series you
@@ -20,11 +21,21 @@ for self-hosted servers.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut: Library → ☰ → Settings → Reading indicator → *Choose keys…*.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by
-  default; change it in ☰ → Sync settings). **Check releases** checks now. Rather read several at once?
+  default; change it in ☰ → Sync settings). **Check releases** checks them now. Rather read several at once?
   ☰ → Settings → New chapters: a series then counts in the toolbar number, the popup's list and the box's next
   series only once that many chapters are waiting (each computer has its own number).
-- **The library** (popup → Library): folders across the top, search (names and tags; **/** goes
-  to it), tag and site filters, *Unread only*.
+- **Series in Hiatus** are checked once a week. When one you had read to the end gets a new chapter, a notice names
+  it: **Move to Reading** (your release-check folder) puts it back, × leaves it in Hiatus. One you paused with
+  chapters still to read is not announced: it had some waiting anyway.
+- **When Shiori can't look:** a series whose last check failed says *check failed*, and the popup says how many could
+  not be checked. When no check of a site has worked for 3 days, a notice says why, with a button to ☰ → Sites; when
+  automatic sync has failed for a day, one leads to the Sync settings. Each comes once, until it works again.
+- **A wrong latest chapter** (the site listed 1223 for 123, so the cover says +1100): the series → *Edit details* →
+  **Latest chapter**. Yours counts on all your computers, and checks skip the wrong one until the site lists a newer
+  chapter than it. (Is that number real later on, as the last chapter? Put it in yourself.) Shiori forgets the correction when you delete the series and restore it, or move it to another
+  site: correct it again if the wrong number returns. A computer with a Shiori older than 0.8.1 goes on showing the wrong one until you update it.
+- **The library** (popup → Library): folders across the top, search (names, tags, site and address; **/**
+  goes to it), tag and site filters, *Unread only*.
   **Grid / List** switches between covers and rows (each computer keeps its own choice); a row shows the
   new chapters and when you last read it. Sort: recently updated, name, most unread, recently added, latest
   release, or **Last read**.
@@ -57,10 +68,22 @@ for self-hosted servers.
   on. From Excel, save as *CSV UTF-8*: its plain *CSV* turns accented letters into �.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.
   Without sync, a notice reminds you every 30 days.
+- **Backups in your cloud:** with sync, your cloud keeps your library as it was before the first change of each day,
+  and before an import (the newest 14 of each). ☰ → Import / Export → **Backups in your cloud…** lists them. Pick
+  one and you see what would change, as with a file. **Replace** brings back series deleted since and deletes the
+  ones added since; **Merge** brings back no series you deleted. Neither turns back what you read or edited since.
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*. For all of a site's series: ☰ → Sites → **Move all…** (see
   [Moving all series of a site](how-it-works.md#moving-all-series-of-a-site)).
+- **The box on manga pages:** ☰ → Settings → Reading indicator turns it off, keeps it always full, puts it left or
+  right, and sets whether the small tab opens when the mouse comes near or only on a click. After a new chapter of a
+  series in another folder it offers **Move to Reading**; when you are caught up, the next series with new chapters
+  (that too can be turned off). See [Reading indicator](how-it-works.md#reading-indicator-on-manga-pages).
+- **Folders:** ☰ → Settings → Folder names renames them and adds your own, on all your computers. Hiatus, Planned and
+  Completed keep their meaning when renamed. A series' *Type* (Comic, Novel, Anime) is in *Edit details*.
+- **Something is wrong?** ☰ → Sync settings → Status → **Copy diagnostics** and **Report a problem**. The text has no
+  series names, addresses, server or password.
 - **Look:** ☰ → Settings → Appearance: dark, light or follow the system, and an accent colour.
 - **Stats:** ☰ → Stats: chapters read today, in the last 7 days, this month and this year, your reading streak, a
   chart by day (30 days), week or month (12 each), and totals. The reading log counts from the version that added it
@@ -74,6 +97,12 @@ Edition / Nightly with `xpinstall.signatures.required` set to `false`.
 
 Firefox also asks for site access separately: if it is missing, Library → ☰ → Sync settings shows a
 **Grant access** button.
+
+Apart from that Shiori works there as in Chromium: the tests run it in Firefox 128 and a recent version (import,
+covers, Add series, a chapter that counts, the popup, and the rules for [your home
+network](how-it-works.md#your-home-network)). One difference: on the browser's own error page (no connection)
+Shiori does nothing in Chromium, but can't tell it apart in Firefox. Another: Firefox asks every site over https, so
+*Add series* and the release checks don't work there for a site that has only http.
 
 ## Certificates (self-hosted servers)
 

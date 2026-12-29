@@ -121,6 +121,11 @@
         <p id="csvNote" class="muted small" hidden>A CSV needs a column with each series' address on the site you read it on (Address, URL or Link; a tracker's page, such as MyAnimeList's, is left out); Name, Chapter, Folder (or Status), Tags, Score, Started and Finished are read too. It only adds: a series you already have moves on only to a further chapter, and nothing else of it changes.</p>
         <p class="muted small">You get a dry-run summary first; nothing changes until you confirm.</p>
         <input id="file" type="file" accept=".json,application/json,.csv,text/csv">
+        <div id="cloud" class="stack" hidden>
+          <div><button id="cloudOpen" type="button" class="ghost">Backups in your cloud…</button> <span id="cloudMsg" class="muted small" aria-live="polite"></span></div>
+          <label id="cloudPick" hidden>Backup <select id="cloudList"></select></label>
+          <p id="cloudNote" class="muted small" hidden>Each is your library as it was before that day's first change, or just before an import. <em>Replace</em> brings back series deleted since, and deletes the ones added since; what you read or edited since stays.</p>
+        </div>
         <div class="row tight">
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
@@ -152,6 +157,7 @@
         <label class="check"><input name="autoSync" type="checkbox"> Sync automatically (5 s after a change, every 15 min)</label>
         <label class="check"><input name="releaseChecks" type="checkbox"> Check for new chapters every 6 h</label>
         <label>Release-check folder <select name="releaseFolder"></select></label>
+        <p class="muted small">Series in Hiatus are checked too, once a week: a notice tells you when one you had read to the end goes on.</p>
         <div class="row tight">
           <button type="submit">Save</button>
           <button id="test" type="button" class="ghost">Test connection</button>
@@ -285,7 +291,7 @@
         <ul>
           <li><code>library.json</code>: your series, progress, folders, tags and settings that sync.</li>
           <li><code>covers/</code>: the cover images, uploaded once.</li>
-          <li><code>backups/</code>: a copy of <code>library.json</code> from each of the last 14 days you changed something. <strong>This is your undo:</strong> download one and use Import → <em>Replace</em>.</li>
+          <li><code>backups/</code>: a copy of <code>library.json</code> from each of the last 14 days you changed something. <strong>This is your undo for a delete or an import:</strong> Import / Export → <em>Backups in your cloud</em> → <em>Replace</em>. (What you read or edited since stays: use it for series that are gone, not to turn back an edit.)</li>
         </ul>
         <p>Don't edit these files by hand. Deleting the folder doesn't delete your library: the next sync uploads it again from this browser.</p>
       </section>
@@ -340,7 +346,7 @@
           <dt>401 / 403, "The server refused this username and app password"</dt><dd>Wrong username or app password, or the app password was revoked. Make a new one. Automatic sync pauses until you Save or press Sync now, so Shiori doesn't get your connection locked out.</dd>
           <dt>404, "WebDAV folder not found"</dt><dd>The address points nowhere. Try just <code>https://your-server</code>, or copy the WebDAV address from your cloud.</dd>
           <dt>405, "not a WebDAV folder"</dt><dd>That address is a web page, not WebDAV. Use the WebDAV address (see Set it up).</dd>
-          <dt>429, "too many requests"</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>
+          <dt>429 (too many requests)</dt><dd>The server blocks logins for a while after wrong passwords (Nextcloud does). Wait a few minutes, fix the password, then Test connection once.</dd>
           <dt>No connection / certificate error</dt><dd>The server is unreachable from this computer, or its certificate isn't trusted (see Safety).</dd>
           <dt>"This computer's clock is … ahead / behind"</dt><dd>Sync waits until the clock is right, because merges compare times. Turn on automatic time in your system settings.</dd>
           <dt>"written by a newer Shiori"</dt><dd>Another device has a newer Shiori. Update this one; until then it doesn't sync, so it can't damage anything.</dd>

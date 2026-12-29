@@ -3,7 +3,9 @@
 //
 // health (storage.local 'siteHealth', this device only): { [siteId]: {
 //   ok?: ts                       last release check that worked
-//   fail?: {at, kind, error, to?} last one that didn't (kind: see failKind)
+//   fail?: {at, since, runs, kind, error, to?}  last one that didn't (kind: see failKind), the first since one
+//                                 worked, and in how many runs; gone once a check works
+//   told?: true                   a notice said so (quiet): not again until a check works
 //   visit?: ts                    last time the reading box showed on its pages (it works in your browser)
 //   looked?: ts                   last time Shiori looked for its other domains
 //   found?: [{host, at, checked, of}]  domains that showed your series (checked of `of`)
@@ -40,6 +42,18 @@ export function failKind({ requested, res, text } = {}) {
 
 /** Failure kinds that say the site itself is gone or elsewhere (not one series, not a bot check). */
 export const SITE_GONE = new Set(['down', 'moved']);
+
+/** What a site that fails does, after its name (the Sites page, the notice). */
+export const FAIL_TEXT = {
+  down: 'is not answering', moved: 'sends Shiori elsewhere (a "we moved" page or another site)',
+  blocked: 'answers new-chapter checks with a bot check', missing: 'says your series are not there (404)',
+  error: 'answers with an error', layout: 'shows no chapter list Shiori can read (its page changed?)',
+  busy: 'asks Shiori to slow down (too many requests)',
+};
+
+const QUIET_MS = 3 * 86400e3;
+/** Checks have failed for days, not only before and after the computer was off for them: "nothing new" may not be true. */
+export const quiet = (h = {}, now = Date.now()) => !!h.fail && h.fail.runs >= 3 && now - h.fail.since >= QUIET_MS;
 
 export const isFamily = isSiteDomain; // a domain that is this site (adapters.isSiteDomain)
 
@@ -95,10 +109,11 @@ export const verified = (checked, of) => of > 0 && checked >= Math.min(2, of);
  */
 export function siteState(h = {}, now = Date.now()) {
   const fail = h.fail && (!h.ok || h.fail.at > h.ok) ? h.fail : null;
+  const since = fail?.since || fail?.at; // the first failed check since one worked
   const best = (h.found || []).filter((f) => verified(f.checked, f.of)).sort((x, y) => y.checked - x.checked || y.at - x.at)[0];
-  if (fail && SITE_GONE.has(fail.kind)) return { state: best ? 'moved' : 'gone', since: fail.at, to: best?.host, found: best };
-  if (fail && fail.kind === 'blocked') return { state: 'blocked', since: fail.at };
-  if (fail) return { state: 'layout', since: fail.at };
+  if (fail && SITE_GONE.has(fail.kind)) return { state: best ? 'moved' : 'gone', since, to: best?.host, found: best };
+  if (fail && fail.kind === 'blocked') return { state: 'blocked', since };
+  if (fail) return { state: 'layout', since };
   if (h.ok || h.visit) return { state: 'ok' };
   return { state: 'unknown' };
 }

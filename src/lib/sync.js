@@ -49,6 +49,22 @@ export function docOf(lib, now = Date.now()) {
   };
 }
 export const toDoc = (lib, now) => JSON.stringify(docOf(lib, now));
+/** The copies on the server, newest first: {name, size, day | at (the moment of an import)}. */
+export async function listBackups(dav, dir = REMOTE_DIR) {
+  const list = (await dav.propfind(pathsFor(dir).BACKUPS + '/', 1)) || []; // (null: none yet)
+  return list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map(({ name, size }) => {
+    const [, day, hh, mm, ss] = /^library-(\d{4}-\d\d-\d\d)(?:T(\d\d)[:-](\d\d)[:-](\d\d))?/.exec(name) || [];
+    return { name, size, day, ...(hh ? { at: Date.parse(`${day}T${hh}:${mm}:${ss}Z`) } : {}) };
+  }).sort((a, b) => (a.name < b.name ? 1 : -1));
+}
+/** One of them, as text (library.planImport reads it). The name comes from a message: only ever a file of that folder. */
+export async function readBackup(dav, name, size, dir = REMOTE_DIR) {
+  if (!SNAP_RE.test(name)) throw new Error('Not a backup of Shiori.');
+  const got = await dav.getText(`${pathsFor(dir).BACKUPS}/${name}`, { size: Number(size) || 0 });
+  if (!got) throw new Error('That backup is not on your server any more: open the list again.');
+  return got.text;
+}
+
 const FIX_DOC = ' Delete it on your server and the next sync writes it again from this device (the backups folder next to it keeps its last good copies).';
 
 export function fromDoc(text) {

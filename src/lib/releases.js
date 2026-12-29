@@ -6,6 +6,7 @@ import { locate, seriesOf, freshNext } from './tracker.js';
 import { privateUrl } from './cover.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
+export const HIATUS_INTERVAL_MS = 7 * 86400e3; // series in Hiatus: does one go on?
 
 /** Cloudflare (and similar) interstitials served with 200/403 instead of the real page. */
 export function isBlockedPage(text) {
@@ -20,9 +21,13 @@ const linkOf = (e, ch) => { try { return chapterUrl(e, ch); } catch { return nul
  * Apply a fetched chapter list to an entry. Returns the new entry, or null if nothing changed.
  * Only `latest`, `next` and `ts` are touched (never the "rest" fields — see merge.js).
  * @param {Array<{chap:number, slug?:string, id?:string}>} chapters
+ * `wrong`: the latest chapter you corrected (library.setLatest). A site may go on listing it: it, and any chapter nearer to
+ * it than to the latest you know, are skipped until the site lists a newer one.
  */
-export function applyChapters(entry, chapters, now = Date.now(), { complete = true } = {}) {
-  const valid = chapters.filter((c) => typeof c.chap === 'number' && Number.isFinite(c.chap) && c.chap >= 0);
+export function applyChapters(entry, chapters, now = Date.now(), { complete = true, wrong } = {}) {
+  let valid = chapters.filter((c) => typeof c.chap === 'number' && Number.isFinite(c.chap) && c.chap >= 0);
+  const known = entry.latest?.chap;
+  if (wrong > known && !valid.some((c) => c.chap > wrong)) valid = valid.filter((c) => c.chap - known <= wrong - c.chap);
   if (!valid.length) return null;
   let out = entry;
   let changed = false;
@@ -98,30 +103,32 @@ export function genericChapterLinks(entry, text, baseUrl) {
 
 /**
  * Fetch + parse one series. `fetchText(req)` performs a request ({url, method, headers}).
- * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean}>}
+ * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean, locked: number[]}>}
+ *   locked: chapters the site lists but still sells (paid early access): not out for you yet
  */
 export async function fetchChapters(entry, fetchText) {
   const page = genericSeriesPage(entry);
   // a page may list only some chapters (manganato: the newest 50): never complete (see applyChapters)
-  if (page) return { chapters: genericChapterLinks(entry, await fetchText({ url: page }), page), complete: false };
+  if (page) return { chapters: genericChapterLinks(entry, await fetchText({ url: page }), page), complete: false, locked: [] };
   const reqs = listRequest(entry);
   if (!reqs) throw new Error(`${entry.siteId}: release checks not supported for this site`);
   const all = new Map();
   let ctx = {};
-  let complete = false;
+  let complete = false, locked = [];
   for (const req of reqs) {
     const r = typeof req === 'function' ? req(ctx) : req;
     if (!r) continue;
     const text = await fetchText(r);
     const res = extractChapters(entry, text, r, ctx);
     if (res.ctx) ctx = { ...ctx, ...res.ctx };
+    locked = [...locked, ...res.locked];
     for (const c of res.chapters) {
       const had = all.get(c.chap); // of several uploads of the next chapter, the one already linked stays
       if (!had || (res.complete && !(entry.next?.chap === c.chap && linkOf(entry, had) === linkOf(entry, entry.next)))) all.set(c.chap, c);
     }
     if (res.complete && res.chapters.length) complete = true;
   }
-  return { chapters: [...all.values()], complete };
+  return { chapters: [...all.values()], complete, locked };
 }
 
 /** Which entries are due for a check. `checked` = {id: lastCheckTs}. */

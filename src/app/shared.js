@@ -39,8 +39,8 @@ document.addEventListener('keydown', (ev) => {
 export function fillTagPicker(el, keys, selected, empty) {
   const opts = el.querySelector('.opts');
   const byName = [...keys].sort((a, b) => labelFor('tag', a).localeCompare(labelFor('tag', b)));
-  clear(opts).append(...byName.map((v) => h('label', { class: 'check' },
-    h('input', { type: 'checkbox', value: v, checked: selected.has(v) }), labelFor('tag', v))));
+  keepFocus(opts, () => clear(opts).append(...byName.map((v) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', value: v, checked: selected.has(v) }), labelFor('tag', v)))));
   const summary = () => {
     const p = pickedTags(el);
     const s = el.querySelector('summary');
@@ -53,7 +53,21 @@ export function fillTagPicker(el, keys, selected, empty) {
 
 export const unreadBy = (e) => (typeof e.latest?.chap === 'number' && typeof e.progress?.chap === 'number' ? Math.max(0, e.latest.chap - e.progress.chap) : 0);
 
-$('confirm').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); });
+/** A click outside a window closes it; not a text selection dragged out of it, nor the second click of the double click that opened it. */
+export function closeOutside(d, close = () => d.close()) {
+  let from = null;
+  d.addEventListener('pointerdown', (ev) => { from = ev.target; });
+  d.addEventListener('click', (ev) => { if (ev.target === d && from === d && ev.detail < 2) close(); });
+}
+closeOutside($('confirm'));
+
+/** Draws `box` again; the keyboard focus stays on the same control. */
+export function keepFocus(box, draw) {
+  const key = (x) => x.dataset.folder ?? x.getAttribute('aria-label') ?? x.value;
+  const was = box.contains(document.activeElement) ? key(document.activeElement) : null;
+  draw();
+  if (was !== null) [...box.querySelectorAll('button, input')].find((x) => key(x) === was)?.focus({ preventScroll: true });
+}
 /** Styled confirmation in the middle of the screen; resolves true only on the confirm button. */
 export function confirmBox(title, body, okText, cancelText = 'Cancel') {
   const d = $('confirm');
