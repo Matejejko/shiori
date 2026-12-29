@@ -82,8 +82,8 @@ export function finishUpdate(state) {
 
 export async function send(type, payload = {}) {
   const res = await api.runtime.sendMessage({ type, ...payload }).catch((e) => {
-    // the background was stopped before it answered (Chrome: "…message channel closed…", Firefox: "…went out of scope")
-    throw /message channel closed|went out of scope/i.test(String(e && e.message)) ? new Error('Interrupted: try again.') : e;
+    // the background was stopped before it answered (Chrome: "…message channel closed…", Firefox: "…went out of scope", "…Receiving end does not exist")
+    throw /message channel closed|went out of scope|receiving end does not exist/i.test(String(e && e.message)) ? new Error('Interrupted: try again.') : e;
   });
   if (!res) throw new Error('no response from background');
   if (!res.ok) throw new Error(res.error || 'background error');

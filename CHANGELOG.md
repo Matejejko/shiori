@@ -99,6 +99,12 @@ themselves: if one closes right after an update, open it again.
   older backup later.
 - A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
 - A damaged file list from the sync server can't stall Shiori.
+- **A series you deleted and pinned again keeps its new chapter.** When two computers had pinned it on their own before
+  they synced, and one was off since, that one could bring its old chapter back.
+- **Next no longer sticks to an old chapter** after a check that ran while the computer's clock was ahead.
+- **Deleting the Shiori folder in your cloud** no longer makes the next sync fail: it puts everything back at once.
+- **Firefox: Test connection, Save and the list of backups** with a server that doesn't answer said "Receiving end does
+  not exist" and could save nothing. Firefox stopped Shiori while it waited.
 
 ### Fixes: the library and the box
 

@@ -209,7 +209,7 @@ async function davFromSettings() {
   return new WebDav({ url: cfg.davUrl, user: cfg.user, token });
 }
 
-// Chrome stops a worker that has called no extension API for 30 s, and waiting on a fetch doesn't count: long
+// Chrome and Firefox stop a background that has called no extension API for 30 s, and waiting on a fetch doesn't count: long
 // network work calls one every 20 s
 function keepingAlive(work) {
   const t = setInterval(() => api.runtime.getPlatformInfo().catch(() => {}), 20e3);
@@ -733,12 +733,13 @@ const tabCanAsk = (url, siteId) => { const h = new URL(url).hostname, bare = (x)
  */
 async function throughTab(url, siteId, image = false) {
   const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
+  const closed = SITES[siteId]?.legacyHosts || []; // (a tab left there only leads to its "we moved" page)
   let silent = null;
   for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
     // the one you used last first: an old one may be asleep, and never answer
     const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
     let there = tabs.filter((t) => at(t) === u.hostname);
-    if (!there.length && getAdapter(siteId)?.host === u.hostname) there = tabs.filter((t) => isFamily(siteId, at(t))); // you may read on another of the site's domains: that one is asked
+    if (!there.length && getAdapter(siteId)?.host === u.hostname) there = tabs.filter((t) => isFamily(siteId, at(t)) && !closed.includes(at(t).replace(/^www\./, ''))); // you may read on another of the site's domains: that one is asked
     const tab = there[i] ?? there[0];
     if (!tab) return silent && { silent };
     const asked = new URL(tab.url).origin + u.pathname + u.search;
@@ -771,7 +772,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
   const ctrl = new AbortController();
   let t;
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
-  const open = () => ((req.method || 'GET') === 'GET' ? throughTab(req.url, siteId) : null);
+  const get = (req.method || 'GET') === 'GET', open = () => (get ? throughTab(req.url, siteId) : null);
   try {
     let own = byTab.has(host) ? await open() : null, res = own?.asked ? own : null, text = res?.text;
     // no-store: pages Shiori only reads as text (a site's domain list, a series page) never land in the
@@ -796,7 +797,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     if (family) movedTo.set(siteId, to.hostname);
     const kind = failKind({ requested: res.asked || (family ? to.href : req.url), res, text });
     if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), ${!own ? `which Shiori can't pass${tabCanAsk(req.url, siteId) ? '. Open the site in a tab: Shiori then checks through it' : ''}` : own.silent ? `and your tab there gave Shiori no answer (${own.silent}). Reload that tab, then check again` : `also through your tab there (HTTP ${own.status}). Reload that tab, then check again`}`, 'blocked');
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), ${!own ? `which Shiori can't pass${get && tabCanAsk(req.url, siteId) ? '. Open the site in a tab: Shiori then checks through it' : ''}` : own.silent ? `and your tab there gave Shiori no answer (${own.silent}). Reload that tab, then check again` : `also through your tab there (HTTP ${own.status}). Reload that tab, then check again`}`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     got.url = res.url || req.url;
@@ -2032,7 +2033,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!ext) return false;
   const h = msg && handlers[msg.type];
   if (!h) return false;
-  sitesReady.then(() => h(msg)).then(
+  // (Firefox stops the background after 30 s without an extension API call, an answer still owed or not)
+  keepingAlive(() => sitesReady.then(() => h(msg))).then(
     (r) => sendResponse({ ok: true, result: r }),
     (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }),
   );

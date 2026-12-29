@@ -108,7 +108,8 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     await library([['ComixSolo1', 'comix', 'ab12-solo-max', 5]]);
     const check = async () => { asked.length = 0; const r = await runReleaseChecks({ ids: ['ComixSolo1'], force: true }); return [r.errors.map((e) => e.kind), asked.length]; };
     assert.deepEqual(await check(), [['blocked'], 0]);
-    open = [{ id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
+    // (comix.to is closed: a tab left there shows its "we moved" page)
+    open = [{ id: 6, url: 'https://comix.to/title/zz-other' }, { id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
     assert.deepEqual(await check(), [['blocked'], 0]);
     open.push({ id: 10, url: 'https://comix.st/title/zz-other' });
     await check();
@@ -171,6 +172,22 @@ test('a site that stops Shiori half way: every series there says so, opening the
     const { errors: [e] } = await runReleaseChecks({ ids: ['AsuraSolo1'], force: true });
     assert.match(e.error, /^api\.asurascans\.com answered with a bot check \(Cloudflare\), which Shiori can't pass$/);
   } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, relerr: {}, relchk: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+});
+
+test('a page of Shiori that waits for an answer keeps the background awake until it has it (Firefox stops one that is quiet for 30 s)', async () => {
+  const real = globalThis.fetch, { setInterval, clearInterval } = globalThis, on20 = new Set();
+  let answer;
+  globalThis.setInterval = (f, ms) => { const t = setInterval(f, ms); if (ms <= 20e3) on20.add(t); return t; };
+  globalThis.clearInterval = (t) => { on20.delete(t); clearInterval(t); };
+  globalThis.fetch = () => new Promise((done) => { answer = () => done(new Response('', { status: 404 })); });
+  try {
+    const said = new Promise((done) => on.message[0]({ type: 'testConnection', cfg: { davUrl: 'https://cloud.example/dav/', user: 'u' }, token: 't' }, { id: 'shiori', url: chrome.runtime.getURL('src/app/app.html') }, done));
+    while (!answer) await wait(5);
+    assert.equal(on20.size, 1);
+    answer();
+    assert.equal((await said).ok, true);
+    assert.equal(on20.size, 0);
+  } finally { Object.assign(globalThis, { fetch: real, setInterval, clearInterval }); }
 });
 
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
