@@ -1372,6 +1372,16 @@ test('a page that sets a huge address of its own (replaceState) can\'t freeze th
   for (let i = 0; i < 200; i++) addEntry(lib, { siteId: 'arena', slug: `some-series-title-${i}`, name: 'x', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: `Arena${String(i).padStart(5, '0')}` }, 1);
   const t1 = performance.now();
   assert.deepEqual(locate(lib, 'https://arenascan.com/' + '-ch1'.repeat(256000)), { entry: null, match: null });
+  // on a site Shiori knows too: such an address is not remembered (it syncs)
+  const seen = {}, { noteSeen, genericPage, seriesChapters } = await import('../src/lib/tracker.js');
+  assert.equal(noteSeen(seen, `https://arenascan.com/${'x'.repeat(1e6)}-chapter-1/`), false);
+  assert.deepEqual(seen, {});
+  // thousands of links just short enough (11 s each before); a real page's 5,000 chapters are all read
+  const long = Array.from({ length: 5000 }, (_, i) => `https://ads.example/manga/story${i}${'-ch1'.repeat(505)}/x`), at = 'https://ads.example/manga/story/chapter-3', t2 = performance.now();
+  genericPage(at, { links: long, text: 'read manga online' });
+  seriesChapters(lib, at, long);
+  assert.ok(performance.now() - t2 < 5000, 'made-up links');
+  assert.equal(seriesChapters(lib, at, Array.from({ length: 5000 }, (_, i) => `https://ads.example/manga/story/chapter-${i + 1}/${'%E3%81%82'.repeat(20)}/`)).length, 5000);
   assert.ok(performance.now() - t1 < 500, `took ${Math.round(performance.now() - t1)} ms`); // was ~1.5 s per address
   assert.equal(locate(lib, 'https://arenascan.com/some-series-title-7-12/').entry.id, 'Arena00007');
 });

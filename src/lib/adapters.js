@@ -91,6 +91,11 @@ export function chapToString(chap, sep = '-') {
   return s.replace('.', sep);
 }
 
+// no manga address has a path this long: a page sets its own (replaceState), and a megabyte of "-ch1"
+// froze the background (the chapter-tail pattern takes the square of the length, and a site's address is
+// parsed again for each of its pinned series), or filled the reading history that syncs
+export const MAX_PATH = 2048;
+
 /**
  * Parse a URL. Returns null for unknown hosts, otherwise
  * {siteId, slug, kind:'series'|'chapter'|null, chap?, chapSlug?, cid?}.
@@ -99,6 +104,7 @@ export function chapToString(chap, sep = '-') {
 export function matchUrl(url) {
   let u;
   try { u = new URL(url); } catch { return null; }
+  if (u.pathname.length > MAX_PATH) return null;
   const a = adapterForHost(u.hostname);
   if (!a) return null;
   const c = compiled(a.id);

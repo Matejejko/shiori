@@ -49,7 +49,7 @@ export function applyChapters(entry, chapters, now = Date.now(), { complete = tr
     const moved = complete && link && link !== linkOf(entry, entry.next);
     if (!entry.next || entry.next.chap !== n.chap || moved || (!freshNext(entry) && now > entry.progress.ts)) {
       const next = { chap: n.chap };
-      if (n.slug) next.slug = n.slug;
+      if (n.slug && typeof n.slug === 'string') next.slug = n.slug; // (a site's JSON may say anything: a list nested deep enough stopped every sync)
       if (n.id) next.id = String(n.id);
       next.ts = Math.max(now, (entry.next?.ts || 0) + 1); // (one found while the clock ran ahead would win every sync until then)
       out = withField(out, 'next', next);

@@ -1,6 +1,6 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn } from './adapters.js';
+import { MAX_PATH, matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
@@ -8,10 +8,8 @@ import { withField } from './mangapin.js';
 const CHAP_IN_PATH = /(?:^|[/_-])(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)(\d{1,5}(?:[.-]\d{1,2})?)(?=$|[/?#_.-])/i;
 
 const bareHost = (h) => h.replace(/^www\./, '');
-// no manga address has a path this long: a page sets its own (replaceState), and a megabyte of "-ch1"
-// froze the background (the chapter-tail pattern takes the square of the length, and a site's address is
-// parsed again for each of its pinned series). seriesOf and locate both refuse it
-const MAX_PATH = 2048;
+/** A page's links, up to what takes about half a second to read (see MAX_PATH): thousands of long made-up ones froze the background. */
+const readable = (links) => { let left = 1e9; return (links || []).filter((l) => (left -= String(l).length ** 2) > 0); };
 
 /** Chapter number from a URL path for generic sites ("chapter-10-5" -> 10.5). */
 export function genericChapter(path) {
@@ -235,9 +233,7 @@ export function chapterSeries(s, html, url) {
  */
 export function readingKey(url) {
   const [bare] = String(url).split('#');
-  let long = true;
-  try { long = new URL(bare).pathname.length > MAX_PATH; } catch { /* not an address */ }
-  const m = long ? null : matchUrl(bare);
+  const m = matchUrl(bare);
   return m?.kind === 'chapter' ? [m.siteId, m.cid ?? `${m.slug}|${m.chapSlug ?? m.chap}`].join('|') : bare;
 }
 
@@ -270,7 +266,7 @@ export function genericPage(url, page) {
   if (!MANGA_WORDS.test(`${page.text || ''} ${new URL(url).hostname}`)) return false;
   let series = 0;
   const chaps = new Set();
-  for (const l of page.links || []) {
+  for (const l of readable(page.links)) {
     const o = seriesOf(l);
     if (!o || o.siteId !== s.siteId || o.slug !== s.slug) continue;
     if (typeof o.chap === 'number') chaps.add(o.chap); else series++;
@@ -355,7 +351,7 @@ export function seriesChapters(lib, pageUrl, candidates) {
   const page = entry ? null : seriesOf(pageUrl);
   const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
   const out = [];
-  for (const u of candidates) {
+  for (const u of readable(candidates)) {
     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
     let chap = null;
     if (entry) { const l = its(u).entry && find(u); if (l && l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }

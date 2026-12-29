@@ -134,3 +134,10 @@ test('applyChapters: a next chapter found while the clock ran ahead does not com
   assert.ok(later.ts >= later.next.ts);
   assert.equal(mergeEntry(ahead, { r: 10 }, later, { r: 10 }).entry.next.chap, 7);
 });
+
+test('applyChapters: a chapter address that is no text (a site\'s JSON may say anything) is left out: nested deep, it stopped every sync', () => {
+  let slug = 'x';
+  for (let i = 0; i < 5000; i++) slug = [slug];
+  const out = applyChapters(E(), [{ chap: 11, slug }], 500);
+  assert.deepEqual([out.latest.chap, out.next], [11, { chap: 11, ts: 500 }]);
+});
