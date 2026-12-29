@@ -76,7 +76,7 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only a
   delete of yours feeds it (the series window, **Select** → Delete, Duplicates → **Keep this one**, a notice's
   **Delete it again**), not sync, imports or Move. **Empty trash** deletes the series the page listed: one a sync brings in while you confirm stays.
-  Since 0.9.0 a series whose latest chapter you corrected also has `lm` (when) and `lw` (the wrong chapter) in its
+  Since 0.8.1 a series whose latest chapter you corrected also has `lm` (when) and `lw` (the wrong chapter) in its
   merge metadata. The format stays 5: an older Shiori drops them and shows the wrong chapter until it is
   updated (and the two upload the library at every sync until then); nothing is lost, and updated devices keep yours. Format 3 and 4 files still read; a Shiori before 0.7.0 refuses format 5 and stops syncing until it is
   updated (format 4, since 0.5.0, added `sites`: the domain each built-in site is used on).
@@ -279,7 +279,7 @@ the change) or its fix:
 - **Shiori X is out**: `latest` in this repository's `sites.json` (read at most daily) names a newer version
   than yours. It is set once that release is published. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
   same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page. After a browser restart instead of
-  ↻, Chrome runs the old background on under the new pages; from 0.9.0 the popup and the library page notice, and reload
+  ↻, Chrome runs the old background on under the new pages; from 0.8.1 the popup and the library page notice, and reload
   Shiori themselves (they close once: open them again).
 
 Reading on your other device is not a notice. Notices are kept on this device only (the newest 20).
@@ -414,7 +414,7 @@ these addresses at every redirect, so the device at home never gets the request.
 address let through, also when it is on your home network; if it sends Shiori on to another address there
 (another port or name), sync says so: enter that address in Sync settings. The rules need the
 `declarativeNetRequestWithHostAccess` permission, which the browser installs without a warning. They hold in
-Chromium and, since 0.9.0, in Firefox. Besides, Shiori doesn't read what answers there, so it never becomes a series
+Chromium and, since 0.8.1, in Firefox. Besides, Shiori doesn't read what answers there, so it never becomes a series
 name or a cover.
 
 What still gets through: a public name that your own DNS points into your home network. Extensions can't

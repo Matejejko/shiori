@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.9.0
+## 0.8.1
 
-Shiori now says when it can't look, watches your paused series, and brings back a backup by itself. It includes all
-fixes of 0.8.1 (below), which close a hole that 0.8.0 has.
+Fixes from three audits of the whole app after 0.8.0, and a few new things: Shiori now says when it can't look, watches
+your paused series, and brings back a backup by itself. **Update soon:** the first two fixes under *Security* close holes
+that 0.8.0 has.
 
-**Update every computer,** in any order. It syncs with 0.7 and 0.8 meanwhile; one that isn't updated yet goes on
+Update every computer, in any order. It syncs with 0.7 and 0.8 meanwhile; one that isn't updated yet goes on
 showing the wrong number for a latest chapter you corrected.
 
 **How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
@@ -28,38 +29,18 @@ themselves: if one closes right after an update, open it again.
 - **A wrong latest chapter can be corrected** (*Edit details* → **Latest chapter**). When a site listed chapter 1223
   for 123, the +1100 stayed for good. Yours now counts on every computer, and checks skip the wrong number.
 
-### Fixes
-
-- **Check releases** pressed while the automatic check runs now checks your folder too; it only waited for that one.
-- A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
-- A damaged file list from the sync server can't stall Shiori.
-
-### Firefox
-
-- **Shiori's own requests can no longer be sent to your home network by a redirect in Firefox either.** The browser
-  rules for it worked in Chrome only.
-  Names such as `nas.lan.`, with a dot at the end, are covered too.
-- **A manga page can no longer press the reading box's buttons in Firefox.** 0.8.1 closed one way in; Firefox has
-  another: when your mouse passed over the box, a script on the page could change the chapter and folder of the series
-  of that page. A script can still *read* the box in Firefox: your progress there, the series *Next: …* names, and your
-  folder names while Pin or Edit is open. The box turned off (☰ → Settings → Reading indicator) shows a page nothing.
-- After an update a tab that was open no longer shows two reading boxes, one of them dead.
-- Every change is now tested in Firefox 128 and a recent version too.
-
-## 0.8.1
-
-Fixes only, found in two audits of the whole app after 0.8.0. It syncs with 0.7 and 0.8: update your
-computers in any order, and soon: the first fix closes a hole that 0.8.0 has.
-
-**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in
-`chrome://extensions`.
-
 ### Security
 
 - **A manga page can no longer operate the reading box.** A script on a page could make the browser draw the
   box where the page can reach it, read it and press its buttons without a click of yours: change the chapter
   or folder of the series you have pinned on that site, and pin others. It could not change series on other
   sites, and could not reach your password or the sync server.
+- **In Firefox a page could press the box's buttons in another way too:** when your mouse passed over the box, a script
+  could change the chapter and folder of the series of that page. The box now acts only on your own clicks and keys. A
+  script can still *read* the box in Firefox: your progress there, the series *Next: …* names, and your folder names
+  while Pin or Edit is open. The box turned off (☰ → Settings → Reading indicator) shows a page nothing.
+- **Firefox: Shiori's own requests can no longer be sent to your home network by a redirect.** The browser rules for it
+  worked in Chrome only.
 - **The box's size no longer gives away your next series.** A page could work out from it which series
   *Next: …* names.
 - **Import and sync leave out a series of the site `__proto__`.** Only a tampered file could hold one. Checking
@@ -83,19 +64,22 @@ computers in any order, and soon: the first fix closes a hole that 0.8.0 has.
 - **A chapter whose title comes late counts** (Weeb Central, MangaDex, MangaFire: a slow page, or a bot check
   first). Shiori looks again for a minute. A number inside the series' name (*Night Watch 2 - Chapter 14*) is
   not taken for the chapter any more.
+- **Check releases** pressed while the automatic check runs now checks your folder too; it only waited for that one.
 - **Thunderscans, Arena Scans, King of Shojo:** chapters at unusual addresses (`/chapter-23/`,
   `…-chapter-120-end`) were missing from the list, so Continue jumped over them.
 - **Pin on a reader page** (`/episode-5/viewer`, `/chapter-5/p/2/`, `/volume-2/chapter-12/`) of a site Shiori
   doesn't know pinned that one chapter. It pins the series now. Pin also cut titles at a hyphen: *The Well-Read
   Princess* became *The Well*.
 
-### Fixes: import and trash
+### Fixes: sync, import and trash
 
 - **Importing a newer MangaPin file keeps what you did in Shiori.** A file can write a series' address another
   way (with `www.`, a slash at the end, or the old name of a site). It was taken for another series: **Replace**
   put your chapter and score back to the file's, and Merge added the series a second time.
 - **Delete and Restore keep a chapter you set back and a score or date you cleared,** also when you import an
   older backup later.
+- A new app password saved while a sync was still trying the old one could be paused by the old one's refusal.
+- A damaged file list from the sync server can't stall Shiori.
 
 ### Fixes: the library and the box
 
@@ -129,6 +113,8 @@ computers in any order, and soon: the first fix closes a hole that 0.8.0 has.
 - **CSV import:** a new series on two rows of the file is read on the day its row says. It counted as read
   just now, and came first under *Last read*.
 - The question before a delete says where the trash is: ☰ → Trash.
+- Firefox: after an update a tab that was open no longer shows two reading boxes, one of them dead.
+- Every change is now tested in Firefox 128 and a recent version too.
 
 ## 0.8.0
 

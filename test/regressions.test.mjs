@@ -1632,7 +1632,7 @@ test('the background says its own version, the one of the manifest: pages reload
   const localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
   const finishUpdate = new Function('api', 'localStorage', `return ${src}`)({ runtime: { getManifest: () => ({ version }), reload: () => { reloads++; } } }, localStorage);
   finishUpdate({ version }); assert.equal(reloads, 0);
-  finishUpdate({}); assert.equal(reloads, 1, 'a background from before 0.9.0');
+  finishUpdate({}); assert.equal(reloads, 1, 'a background from before 0.8.1');
   finishUpdate({}); assert.equal(reloads, 1, 'not again and again');
   finishUpdate({ version }); finishUpdate({ version: '0.8.9' }); assert.equal(reloads, 2, 'the next time it happens');
 });

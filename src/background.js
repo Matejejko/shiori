@@ -24,7 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.9.0'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '0.8.1'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -239,7 +239,7 @@ function runSync(reason) {
     // servers lock out the whole address after repeated failed logins (Nextcloud: your phone app too)
     const was = await store.getSyncState();
     if (reason !== 'manual' && was.authPaused) {
-      if (!was.failSince) await store.setSyncState({ failSince: Date.now() }); // refused before 0.9.0, which began to note it: remindSync waits for it
+      if (!was.failSince) await store.setSyncState({ failSince: Date.now() }); // refused before 0.8.1, which began to note it: remindSync waits for it
       return { skipped: 'password refused' };
     }
     let dav;
