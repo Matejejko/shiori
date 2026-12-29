@@ -231,7 +231,8 @@ A page that did not load counts nothing: on the browser's own error page Shiori 
 can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip
 (an old Firefox, 128 for one, doesn't tell Shiori about the error: such a page counts there).
 Where only the page's title names the chapter (Weeb Central, MangaDex, MangaFire) and it isn't there yet, Shiori
-looks again every 5 seconds, for a minute.
+looks again every 5 seconds, for a minute. A title that still names the chapter before (*next* inside the site's
+reader) is not believed for the first 20 seconds.
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
 22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
 across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
@@ -529,7 +530,7 @@ one anyway and the box asks before it counts, as for a skip.
 | mangareadorg | chapter links in page, else Madara `POST …/ajax/chapters/` | |
 | kagane | — | Cloudflare everywhere; reader URLs carry opaque ids, so chapters can't be tracked from the URL |
 | manganato | its JSON API `/api/manga/{slug}/chapters` | one site on manganato.gg, natomanga.com, mangakakalot.gg, nelomanga.net, saiyanmanga.com (any domain of that name pattern counts) |
-| weebcentral | `/series/{id}/full-chapter-list` | chapter addresses are ids only: which series and chapter is learnt from the chapter page (title, series link) and the list; bot check from datacenters, fine in your browser |
+| weebcentral | `/series/{id}/full-chapter-list` | chapter addresses are ids only: which series and chapter is learnt from the chapter page (title, series link), its series page and the list, never from a page that lists many series; bot check from datacenters, fine in your browser |
 | mangadex | public API `api.mangadex.org`, English | chapter addresses are ids (learnt like Weeb Central); not testable from here (bot check): built to its documented API |
 | mangafire | — | chapter numbers from the page title (addresses carry an id); its list comes from a signed, scrambled API, so no new-chapter checks |
 | hostnames (generic) | chapter links in the series page | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); never complete (no guessed next); not `my.mangapin.com` |
