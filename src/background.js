@@ -414,7 +414,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
 // chapter (comix: none at the end of one group's run, even when another group has it); Next comes from
-// here then. The newest LISTED_MAX series are kept, and about 4 million characters in all: session storage
+// here then. The newest LISTED_MAX series are kept, and 4 MB in all (some 20,000 chapters): session storage
 // holds 10 MB, and Undo and the background tabs keep theirs there too. A list of [key, chapters], newest
 // last: storage keeps a list's order, but Chromium hands an object back with its keys sorted.
 const LISTED_MAX = 30;
@@ -427,15 +427,15 @@ const listedKey = (url) => { const s = seriesOf(url); return s && s.slug !== '/'
 /** Add this page's chapters of the series to what is remembered (`had`); no write when nothing is new. */
 async function rememberListed(key, mine, had) {
   const known = new Set(had.map((c) => c.url));
-  const add = [...new Map(mine.filter((c) => !known.has(c.url)).map((c) => [c.url, c])).values()];
+  const add = [...new Map(mine.filter((c) => !known.has(c.url) && c.url.length <= 1000 /* (longer: a page made to fill it) */).map((c) => [c.url, c])).values()];
   if (!key || !add.length) return;
   await inTurn(async () => {
     const all = await listedAll(), now = new Set(add.map((c) => c.url)); // (another tab of the series may have added them since)
     const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : []).filter((c) => !now.has(c.url))].slice(0, 3000);
     all.delete(key); all.set(key, merged);
     const keep = [];
-    let room = 4e6;
-    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= JSON.stringify(list).length; }
+    let room = 4e6; // bytes, as Chrome counts them: each chapter its address and 168
+    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.reduce((n, c) => n + c.url.length + 168, 0); }
     await api.storage.session.set({ listed: keep }).catch(() => {});
   });
 }
