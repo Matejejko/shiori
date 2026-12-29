@@ -42,6 +42,7 @@ export function locator(lib) {
         if (!keys.has(k)) keys.set(k, e);
         list.push({ e, slug });
       }
+      list.sort((a, b) => b.slug.length - a.slug.length); // ("/hero-2-5/": of hero-2, when you have both)
       sites.set(id, { keys, list: getAdapter(id)?.chapterForSlug ? list : [] });
     }
     return sites.get(id);
@@ -76,8 +77,9 @@ export function locator(lib) {
         const hit = matchChapterForSeries(url, e.siteId, slug);
         if (hit) return { entry: e, match: hit };
       }
-      // a chapter whose address names no series ("/chapter-23/", as its series page lists it): one Shiori sent you to, or you read last
-      const at = !match.slug && list.length ? new URL(url).pathname.replace(/^\/|\/$/g, '') : null;
+      // a chapter whose address names no series ("/chapter-23/"), or another spelling of it ("/heroo-chapter-6/"), as its series page
+      // lists it: one Shiori sent you to, or you read last
+      const at = list.length ? new URL(url).pathname.replace(/^\/|\/$/g, '') : null;
       if (at) for (const { e } of list) for (const c of [e.next, e.progress]) if (c?.slug === at && isNum(c.chap)) return { entry: e, match: { siteId: e.siteId, slug: e.slug, kind: 'chapter', chap: c.chap, chapSlug: at } };
       return { entry: null, match };
     }

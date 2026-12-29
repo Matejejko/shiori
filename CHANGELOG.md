@@ -74,6 +74,11 @@ themselves: if one closes right after an update, open it again.
   series (the home page, the latest updates), one of them could count for the first series on that page, and yours stayed
   where it was. If you read there, look once whether a series jumped ahead; opening a chapter puts what Shiori had learnt
   right. *Next* inside the site's own reader counts too when the page's title comes late.
+- **Chapters you had open while Shiori was updated** count and get their box again. They did only after a reload.
+- **Thunderscans, Arena Scans, King of Shojo:** with a series and its sequel pinned (*Hero*, *Hero 2*), some chapters of
+  the sequel were taken for the first part's. And a chapter the site lists under another spelling of the title was
+  offered as **Next**, but then not counted.
+- **Undo stays when Chrome puts a tab to sleep.** The chapter you had taken back was counted again when you came back.
 - **Every series Shiori could not check says so.** When a site stopped it, only the first ones were marked and counted in
   the popup; the other series there looked up to date. The ones not asked for the longest now go first, so with a site
   you have open only for a moment all get their turn.

@@ -197,6 +197,17 @@ test('thunderscans: a dash-less chapter path resolves against the pinned series'
   assert.equal(matchUrl('https://en-thunderscans.com/0086250808-kaiju-no-8-12/').chap, 12); // integer-only alone
 });
 
+test('Thunder, Arena, King of Shojo: the sequel\'s chapters are not the first part\'s; a chapter listed under another spelling is of the series that listed it', () => {
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'thunder', slug: 'hero', name: 'Hero', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'HeroOne001', next: { chap: 6, slug: 'heroo-chapter-6', ts: 1 } });
+  addEntry(lib, { siteId: 'thunder', slug: 'hero-2', name: 'Hero 2', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'HeroTwo002' });
+  const at = (p) => { const { entry, match } = locate(lib, `https://en-thunderscans.com/${p}/`); return [entry?.id, match?.chap]; };
+  assert.deepEqual(at('hero-2-5'), ['HeroTwo002', 5]);
+  assert.deepEqual(at('hero-3'), ['HeroOne001', 3]);
+  assert.deepEqual(at('heroo-chapter-6'), ['HeroOne001', 6]);
+  assert.equal(at('heroo-chapter-7')[0], undefined); // only the one its list named
+});
+
 
 test('a real page with Cloudflare\'s normal script is not mistaken for a challenge', () => {
   assert.equal(isBlockedPage(readFileSync(join(FIXTURES, 'sites/comix-chapter.html'), 'utf8')), false);

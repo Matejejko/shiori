@@ -64,7 +64,7 @@ async function ensureAlarms() {
     if (!a || a.periodInMinutes !== period || a.scheduledTime > Date.now() + period * 60e3) api.alarms.create(name, { periodInMinutes: period, delayInMinutes: 1 });
   }
 }
-api.runtime.onInstalled.addListener(() => { ensureAlarms(); updateBadge(); });
+api.runtime.onInstalled.addListener(({ reason }) => { ensureAlarms(); updateBadge(); if (reason === 'update') openChapters().catch(() => {}); });
 api.runtime.onStartup.addListener(() => { ensureAlarms(); updateBadge(); scheduleSync(SYNC_DEBOUNCE_MS); });
 ensureAlarms();
 // a worker killed mid-sync must not leave "Syncing…" forever: not in storage, not on a page open meanwhile
@@ -585,6 +585,18 @@ api.tabs.onActivated.addListener(({ tabId }) => {
   api.storage.session.get(waitKey(tabId)).then((r) => { if (r[waitKey(tabId)]) startDwell(tabId, r[waitKey(tabId)]); }, () => {});
 });
 
+/** After an update: the chapters already open count and get their box like any other. Their pages don't load again. */
+async function openChapters() {
+  const got = await boxData().catch(() => undefined);
+  for (const t of await api.tabs.query({})) {
+    if (t.discarded || t.status !== 'complete' || !/^https?:/.test(t.url || '') || lastSeen.has(t.id)) continue;
+    lastSeen.set(t.id, t.url);
+    setWaiting(t.id, t.url);
+    if (t.active) startDwell(t.id, t.url);
+    showIndicator(t.id, t.url, true, got);
+  }
+}
+
 /** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
 // Undo of an automatic save, one key per tab: {url, id, prev, prevSlug, chap, undone?} in session storage
 // (the worker sleeps after ~30 s idle; an in-memory map would be gone by the time you press Undo)
@@ -691,6 +703,11 @@ async function noteSkip(far, url, why) {
   });
 }
 api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); since.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
+// Chrome gives a tab it puts to sleep another id: its Undo and its question go along, or a chapter you took back counts again
+api.tabs.onReplaced?.addListener(async (now, was) => {
+  const [undo, held] = [await getUndo(was), await getHeld(was)];
+  setUndo(now, undo); setHeld(now, held); setUndo(was, null); setHeld(was, null);
+});
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address

@@ -25,7 +25,7 @@ globalThis.chrome = {
   storage: { local, session, onChanged: event('changed') },
   alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: event('alarm') },
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
-  tabs: { get: async (id) => { if (!tabs.has(id)) throw new Error('no such tab'); return tabs.get(id); }, query: async () => [], onUpdated: event('updated'), onActivated: event('activated'), onRemoved: event('removed') },
+  tabs: { get: async (id) => { if (!tabs.has(id)) throw new Error('no such tab'); return tabs.get(id); }, query: async () => [], onUpdated: event('updated'), onActivated: event('activated'), onRemoved: event('removed'), onReplaced: event('replaced') },
   // what a page answers: `shown.get(tabId)`: the status it was sent with, or 'error page' (the browser's own); nothing else is read from it
   scripting: { executeScript: async ({ target, func }) => {
     const v = shown.get(target.tabId);
@@ -65,6 +65,25 @@ test('Undo stays in every tab when two tabs save, or one closes, at the same mom
   assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [6, 8]);
   assert.deepEqual([await box(2, { type: 'undoRead' }), await box(3, { type: 'undoRead' })], [{ ok: true }, { ok: true }]);
   assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [5, 7]);
+});
+
+test('chapters open while Shiori is updated count and get their box; a tab Chrome put to sleep keeps its Undo', async () => {
+  const query = chrome.tabs.query, open = [{ id: 21, url: arena(6), status: 'complete', active: true }, { id: 22, url: arena(7), status: 'complete', active: false }];
+  for (const t of open) tabs.set(t.id, t);
+  try {
+    chrome.tabs.query = async () => open;
+    for (const f of on.installed) f({ reason: 'update' });
+    await wait(5400);
+    assert.equal(await progress('ArenaSolo1'), 6);
+    assert.equal((await session.get('waiting:22'))['waiting:22'], arena(7)); // counts once you look at it
+    // 6 taken back; the tab sleeps, and comes back with another id
+    assert.deepEqual(await box(21, { type: 'undoRead' }), { ok: true });
+    for (const f of on.replaced) await f(23, 21);
+    await wait(60);
+    tabs.set(23, { ...open[0], id: 23 });
+    await trackTab(23, arena(6));
+    assert.equal(await progress('ArenaSolo1'), 5);
+  } finally { chrome.tabs.query = query; for (const id of [21, 22, 23]) { tabs.delete(id); for (const f of on.removed) f(id); } }
 });
 
 test('several tabs loading at the same moment: the chapters and the skipped number each one saw are all remembered', async () => {
