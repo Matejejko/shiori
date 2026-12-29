@@ -30,7 +30,7 @@ async function dryRun() {
   clear(box).append(h('div', { class: 'summary' },
     h('h2', { text: `Dry run — ${mode === 'replace' ? 'replace' : 'merge'}` }),
     h('p', { class: 'muted small', text: mode === 'replace'
-      ? 'Series not in the file are deleted on all devices; series in the file are kept and merged like sync (newer reading and edits are never rolled back).'
+      ? 'Series not in the file are deleted on all devices; series in the file are kept and merged like sync (newer reading and edits are never rolled back). One you moved to another site since the file was made goes back to the old site.'
       : s.kind === 'csv' ? 'A series from the file that you don\'t have is added; one you have only moves on to a further chapter (its name, folder, tags and dates stay yours).'
         : 'Series from the file are merged in like sync (newer reading and edits win).' }),
     s.syncWarning ? h('p', { class: 'err-text small', text: s.syncWarning }) : null,
@@ -53,6 +53,7 @@ async function dryRun() {
     ),
     s.added.length ? h('details', {}, h('summary', { text: 'New entries' }), names(s.added)) : null,
     s.updated.length ? h('details', {}, h('summary', { text: 'Updated entries' }), names(s.updated)) : null,
+    s.restored.length ? h('details', {}, h('summary', { text: 'Restored entries' }), names(s.restored)) : null,
     s.removed.length ? h('details', { attrs: { open: true } }, h('summary', { text: 'Entries that will be deleted' }), names(s.removed)) : null,
     s.problems.length ? h('details', {}, h('summary', { text: 'Warnings' }), h('ul', {}, s.problems.map((p) => h('li', { text: p })))) : null,
     h('div', { class: 'row tight' },
