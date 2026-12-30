@@ -66,7 +66,8 @@ for self-hosted servers.
   series. To import one, choose *CSV*: each row needs the series' address (a column named Address, URL or
   Link); name, folder or status, chapter or progress, tags or genres, score or rating and the dates are read
   when they are there. A CSV only adds: new series come in with their row, and a series you have only moves
-  to a further chapter, never back, keeping its own folder, name and tags. A row whose address is a
+  to a further chapter, never back, keeping its own folder, name and tags. A list of bookmarks works too:
+  a row without a chapter takes the one in its address (`…/solo-leveling-chapter-5/`). A row whose address is a
   tracker's page (MyAnimeList, AniList…) is left out: Shiori needs the series' page on the site you read it
   on. From Excel, save as *CSV UTF-8*: its plain *CSV* turns accented letters into �.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.

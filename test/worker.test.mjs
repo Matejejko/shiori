@@ -48,7 +48,8 @@ globalThis.chrome = {
   });
   await local.set({ chapterIds: [[`weebcentral|${chapter}`, { slug: series, chap: 5 }]] });
 }
-const { cleanName } = await import('../src/background.js');
+const { cleanName } = await import('../src/lib/adapters.js');
+await import('../src/background.js');
 const { store, trackTab, runReleaseChecks, handlers } = globalThis.shiori;
 /** A click in the reading box of that tab. */
 const box = (tabId, msg) => new Promise((done) => on.message[0]({ url: tabs.get(tabId).url, ...msg }, { id: 'shiori', url: tabs.get(tabId).url, tab: tabs.get(tabId) }, done));

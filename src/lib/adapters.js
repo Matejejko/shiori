@@ -393,6 +393,22 @@ function itemImage(html) {
 // in a name, from a page, a file or typed: control characters show as boxes, and U+202E turns the text after it around
 export const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g; // (\t…\r: spaces)
 
+/** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
+export function cleanName(s, hostname = '', chapterPage = false) {
+  let n = String(s || '').replace(CONTROLS, '').replace(/\s+/g, ' ').trim();
+  n = n.replace(/^read\s+/i, '').replace(/(?:\s*[|–—]|\s+-)\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
+  n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
+  const label = hostname.toLowerCase().replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/g, '');
+  const m = /^(.*\S)\s+[|–—-]\s+([^|–—-]+)$/.exec(n);
+  if (m && label.length >= 4) {
+    const suffix = m[2].toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (suffix && (suffix.startsWith(label) || label.startsWith(suffix))) n = m[1];
+  }
+  // pinned from a chapter page: "Title Chapter 12" is the series "Title"
+  if (chapterPage) n = n.replace(/\s*(?:[-–—|·:]\s*)?\b(?:chapter|ch\.?|episode|ep\.?)\s*\d+(?:\.\d+)?\s*$/i, '');
+  return n.trim().slice(0, 300);
+}
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
 const decodeHtml = (t) => t.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (m, k) => {
   if (k[0] !== '#') return ENTITIES[k.toLowerCase()] ?? m;

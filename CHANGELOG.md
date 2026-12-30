@@ -12,8 +12,10 @@ It syncs with 0.7 and 0.8, so you can update your computers in any order.
 
 ### Fixes
 
-- **CSV: a row named after a chapter's page** (*Solo Leveling Chapter 5*, as a bookmark is) counts as that chapter of the series
-  again. 0.8.3 made it a series of its own, which never got new chapters. If you have such series from a CSV, delete them.
+- **CSV: a row named after a chapter's page** (*Solo Leveling Chapter 5*, as a bookmark is) belongs to its series again. 0.8.3
+  made it a series of its own, which never got new chapters. If you have such series from a CSV, delete them.
+- **CSV: a list of bookmarks keeps its chapters.** A row without a chapter takes the one in its address, and the series is named
+  without it (*Solo Leveling*, on chapter 5). Such a series came in as *Solo Leveling Chapter 5*, not started, with no warning.
 
 ## 0.8.3
 
