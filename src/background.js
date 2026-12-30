@@ -24,7 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.8.2'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '0.8.3'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.

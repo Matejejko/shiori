@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.8.3
 
 Fixes from an audit of 0.8.2. **Update soon:** the first fix under *Security* closes a hole that 0.8.2 has. It syncs with
 0.7 and 0.8, so you can update your computers in any order.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in `chrome://extensions`.
 
 ### Security
 
