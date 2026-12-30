@@ -1,7 +1,7 @@
 // Release checks: fetch a series' chapter list, update latest/next.
 
 import { withField } from './mangapin.js';
-import { getAdapter, listRequest, extractChapters, urlsIn, chapterUrl } from './adapters.js';
+import { getAdapter, listRequest, extractChapters, urlsIn, chapterUrl, originOf } from './adapters.js';
 import { locate, seriesOf, freshNext } from './tracker.js';
 import { privateUrl } from './cover.js';
 
@@ -77,7 +77,7 @@ function genericSeriesPage(e) {
   if (getAdapter(e.siteId) || /^(www\.)?my\.mangapin\.com$/i.test(String(e.siteId))) return null;
   const s = String(e.slug ?? '');
   const url = /^https?:\/\//i.test(s) ? s
-    : s.startsWith('/') && s !== '/' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(e.siteId)) ? listPage(e, s) ?? `https://${e.siteId}${s}`
+    : s.startsWith('/') && s !== '/' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(e.siteId)) ? listPage(e, s) ?? originOf(e) + s
       : typeof e.url === 'string' && /^https?:\/\//i.test(e.url) ? e.url : null;
   // the address comes from a sync or an imported file: never this machine or the home network (as covers)
   return url && !privateUrl(url) ? url : null;

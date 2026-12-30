@@ -1715,3 +1715,56 @@ test('a backup from before Shiori knew a site is the series you have; a dry run 
     assert.deepEqual([summary.added.length, summary.removed.length, summary.newCovers, covers.size], [0, 0, 0, 0], mode);
   }
 });
+
+test('an entry or a folder name no text can be made of (a crafted file) is left out: it stopped the library page on every synced computer', async () => {
+  const { usableEntry } = await import('../src/lib/mangapin.js');
+  const { mergeLabels } = await import('../src/lib/merge.js');
+  const { freshNext } = await import('../src/lib/tracker.js');
+  const e = { id: 'AAAAAAAAA1', siteId: 'arena', slug: 'solo', name: 'Solo' }, bad = JSON.parse('{"toString": 1}');
+  assert.equal(usableEntry({ ...e, tags: ['Action'], progress: { chap: 3, ts: 1 } }), true);
+  for (const more of [{ folder: bad }, { tags: [bad] }, { img: bad }, { next: { chap: 9, id: bad } }]) assert.equal(usableEntry({ ...e, ...more }), false, JSON.stringify(more));
+  const labels = { folder: { 1: { name: 'Mine', ts: 5 }, 2: { name: bad, ts: 9 }, 3: null, 4: { name: '', ts: 5 } } };
+  for (const m of [mergeLabels(labels, undefined), mergeLabels({ folder: { 1: { name: { x: 1 }, ts: 9 } } }, labels)]) assert.deepEqual(m, { folder: { 1: { name: 'Mine', ts: 5 }, 4: { name: '', ts: 5 } } });
+  assert.equal(freshNext({ next: { chap: 1, ts: -5 } }), false, 'no chapter read, and a next one dated before any time');
+});
+
+test('a page can\'t freeze Shiori with the domains it names, nor stop the icons with a list of sizes', async () => {
+  const { candidates, iconLinks } = await import('../src/lib/sitehealth.js');
+  const hosts = Array.from({ length: 200_000 }, (_, i) => `https://comix.a${[...i.toString(26)].map((c) => String.fromCharCode(97 + parseInt(c, 26))).join('')}/`).join(' ');
+  const t = performance.now();
+  assert.equal(candidates('comix', { pages: [hosts] }).length, 6);
+  assert.ok(performance.now() - t < 2000, `${Math.round(performance.now() - t)} ms`);
+  assert.deepEqual(iconLinks(`<link rel="icon" sizes="${'1x1 '.repeat(300_000)}" href="/a.png">`, 'https://comix.ws/'), ['https://comix.ws/a.png', 'https://comix.ws/favicon.ico']);
+});
+
+test('a chapter noted by a computer whose clock ran a month ahead does not wipe the others you read before pinning', async () => {
+  const { mergeSeen } = await import('../src/lib/merge.js');
+  const now = Date.now(), mine = { 'arena|solo': { chap: 5, ts: now - 86400e3 }, 'arena|today': { chap: 1, ts: now + 60e3 } };
+  for (const m of [mergeSeen(mine, { 'arena|ahead': { chap: 9, ts: now + 40 * 86400e3 } }), mergeSeen({ 'arena|ahead': { chap: 9, ts: now + 40 * 86400e3 } }, mine)]) assert.deepEqual(m, mine);
+});
+
+test('a site Shiori doesn\'t know, on http:// or a port of its own: its series page is asked for there, as its chapters are opened there', async () => {
+  const { fetchChapters } = await import('../src/lib/releases.js');
+  for (const origin of ['http://scans.example', 'https://scans.example:8443']) {
+    const asked = [], e = { id: 'a', siteId: 'scans.example', slug: '/manga/x', url: `${origin}/manga/x` };
+    const { chapters } = await fetchChapters(e, async ({ url }) => { asked.push(url); return '<a href="/manga/x/chapter-7">7</a>'; });
+    assert.deepEqual([asked, chapters.map((c) => c.chap), adapters.seriesUrl(e)], [[`${origin}/manga/x`], [7], `${origin}/manga/x/`]);
+  }
+  assert.equal(adapters.seriesUrl({ siteId: 'scans.example', slug: '/manga/x', url: 'http://other.example/manga/x' }), 'https://scans.example/manga/x/');
+});
+
+test('a server address with a password in it is refused with the reason: it has a field of its own', () => {
+  for (const url of ['https://me:secret@cloud.example/dav/', 'https://me@cloud.example/dav/']) assert.throws(() => new WebDav({ url, user: 'me', token: 't' }), (e) => /fields of their own/.test(e.message) && !e.message.includes('secret'));
+});
+
+test('a title with "Episode 1" or "Chapter 3" in it, on a site Shiori doesn\'t know, is a series where chapters are under its whole address', async () => {
+  const { chapterSeries } = await import('../src/lib/tracker.js');
+  const at = (path, ...links) => { const url = `https://toons.example${path}`; return chapterSeries(seriesOf(url), links.map((l) => `<a href="${l}">x</a><img src="${path}/ch-001.jpg">`).join(''), url); };
+  const title = '/manga/umineko-episode-1-legend';
+  assert.equal(at(title, `${title}/chapter-1`, `${title}/chapter-2`), title);
+  assert.equal(at(`${title}/`, `${title}-chapter-2/`), title);
+  assert.equal(at('/manga/umineko-episode-2', '/manga/umineko-episode-2/chapter-9'), '/manga/umineko-episode-2');
+  // a chapter's own page is still a chapter: its links go to others of its series, its pictures may lie under it
+  assert.equal(at('/manga/x/chapter-12-the-end', '/manga/x', '/manga/x/chapter-11', '/manga/x/chapter-13'), '/manga/x');
+  assert.equal(at('/x-chapter-12', '/x-chapter-11/', '/x-chapter-13/', '/other-chapter-3/'), '/x');
+});

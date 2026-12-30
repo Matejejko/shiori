@@ -53,7 +53,7 @@ for self-hosted servers.
   does, unless you pick another. A series you already have opens instead. A tracker's page (MyAnimeList,
   AniList, MangaUpdates…) is no series to read, here or for Pin: use the series' page on the site you read it on.
 - **Trash:** a series you delete waits in ☰ → Trash for 30 days, on all your synced computers.
-  **Restore** brings it back with its chapter (or the one you read on to meanwhile), folder, tags, score,
+  **Restore** brings it back with its chapter (or the one you read on to meanwhile, also on another computer), folder, tags, score,
   dates and cover; **Delete now** and
   **Empty trash** delete for good, on every computer.
 - **Started and finished dates** fill in by themselves: *Started* is the day you pin a series (or the day

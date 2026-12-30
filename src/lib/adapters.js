@@ -269,13 +269,20 @@ export function seriesUrl(entry, { link = false } = {}) {
   if (!a) {
     const host = String(entry.siteId || '');
     if (isAbs(s)) return s;
-    if (s.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return `https://${host}${s}${s.endsWith('/') ? '' : '/'}`;
+    if (s.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return `${originOf(entry)}${s}${s.endsWith('/') ? '' : '/'}`;
     return null;
   }
   if (isAbs(s)) return resolveMangaPinUrl(a, s, 'series');
   if (s.startsWith('/')) return `https://${a.host}${s}`;
   const slug = link && a.linkSlug === 'base' && a.slugBase ? a.slugBase(s) : s;
   try { return `https://${a.host}${fill(a.seriesUrl, { slug })}`; } catch { return null; }
+}
+
+/** Where a series of a site without an adapter is: its own address says it for a site on http only, or on a port of its own. */
+export function originOf(entry) {
+  let u = null;
+  try { u = new URL(entry.url); } catch { /* none */ }
+  return u && u.hostname === entry.siteId && /^https?:$/.test(u.protocol) ? u.origin : `https://${entry.siteId}`;
 }
 
 /**
@@ -289,12 +296,7 @@ export function chapterUrl(entry, ch) {
   const cs = ch.slug !== undefined && ch.slug !== null ? String(ch.slug) : '';
   if (!a) {
     if (isAbs(cs)) return cs;
-    if (cs.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(entry.siteId))) {
-      let u = null; // (a site on http only, or on a port of its own)
-      try { u = new URL(entry.url); } catch { /* none */ }
-      return `${u && u.hostname === entry.siteId && /^https?:$/.test(u.protocol) ? u.origin : `https://${entry.siteId}`}${cs}`;
-    }
-    return null;
+    return cs.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(entry.siteId)) ? originOf(entry) + cs : null;
   }
   if (isAbs(cs)) return resolveMangaPinUrl(a, cs, 'chapter');
   if (cs.startsWith('/')) return `https://${a.host}${cs}`;

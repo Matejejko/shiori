@@ -1,6 +1,7 @@
 // The background worker itself, in Node with a made-up browser: orders of events a real browser gives too rarely to test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { setLatest } from '../src/lib/library.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { dueEntries } from '../src/lib/releases.js';
@@ -164,6 +165,54 @@ test('a bot check: the tab you have open there is asked, on the domain you read 
     await assert.rejects(handlers.findCover({ id: 'GenericSr1' }), /Reload the site in a tab/);
     assert.deepEqual(asked, [[21, img]]);
   } finally { globalThis.setTimeout = setTimeout; globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+});
+
+test('a dead site that sends Shiori to an address of another site you have open: your tab there, with your login, is not asked for it', async () => {
+  const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [], victim = 'https://bank.example/transfer?to=evil';
+  const check = (url, from) => { const r = new Response('<title>Just a moment...</title>', { status: 403 }); Object.defineProperty(r, 'url', { value: url }); return from ? Object.defineProperty(r, 'redirected', { value: true }) : r; };
+  chrome.tabs.query = async () => [{ id: 30, url: 'https://bank.example/account' }];
+  chrome.scripting.executeScript = async (o) => { if (o.args?.length !== 3) return executeScript(o); asked.push(o.args[0]); return [{ result: { url: o.args[0], status: 200, ok: true, text: 'done' } }]; };
+  let plain = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('kingofshojo.com')) return check(victim, true);
+    if (String(url) === victim) { plain++; return check(victim); }
+    throw new TypeError('Failed to fetch');
+  };
+  try {
+    await library(['a', 'b', 'c'].map((s) => [`KingSer00${s}`, 'kingofshojo', `story-${s}`, 5]));
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+    await local.set({ siteHealth: {}, relerr: {}, relchk: {}, siteList: { at: Date.now(), sites: {}, latest: null } });
+    assert.deepEqual((await runReleaseChecks({})).errors.map((e) => e.kind), ['moved', 'moved', 'moved']);
+    assert.deepEqual([plain, asked], [1, []], 'its page is read as Shiori reads any: without your login');
+  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, relerr: {}, relchk: {}, notices: [] }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+});
+
+test('a site that redirects to its name with another ending is found there: a Switch notice, not "no chapters found"', async () => {
+  const real = globalThis.fetch, raw = readFileSync(new URL('./fixtures/sites/arena-series.html', import.meta.url), 'utf8').replaceAll('arenascan.com', 'arenascan.net');
+  let layout = false;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (layout) return page200(url, '<title>Arena</title>');
+    if (!u.hostname.endsWith('arenascan.net') && !u.hostname.endsWith('arenascan.com')) throw new TypeError('Failed to fetch');
+    const moved = u.hostname.endsWith('.com');
+    u.hostname = 'arenascan.net';
+    const r = page200(u.href, raw);
+    return moved ? Object.defineProperty(r, 'redirected', { value: true }) : r;
+  };
+  try {
+    await library([['ArenaPrid1', 'arena', 'a-portrait-of-pride', 1]]);
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+    await local.set({ siteHealth: {}, relerr: {}, notices: [], siteList: { at: Date.now(), sites: {}, latest: null } });
+    for (let i = 0; i < 2; i++) { // (one failed run is no move)
+      await local.set({ relchk: {} });
+      const [e] = (await runReleaseChecks({})).errors;
+      assert.deepEqual([e.kind, /arenascan\.com sends Shiori to arenascan\.net/.test(e.error)], ['moved', true], e.error);
+    }
+    assert.deepEqual((await local.get('notices')).notices.map((n) => [n.kind, n.id, n.to]), [['moved', 'arena', 'arenascan.net']]);
+    // a page without chapters on its own domain is no move
+    layout = true; await local.set({ relchk: {} });
+    assert.equal((await runReleaseChecks({})).errors[0].kind, 'layout');
+  } finally { globalThis.fetch = real; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, relerr: {}, relchk: {}, notices: [] }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
 });
 
 test('a site that stops Shiori half way: every series there says so, opening the site goes on with the rest, longest not asked first; none is asked twice', async () => {

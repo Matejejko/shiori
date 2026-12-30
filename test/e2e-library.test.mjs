@@ -664,6 +664,43 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
   });
 
+  await t.test('the series window: a Move that fails after it saved your other edits: put back and saved, they are back', async () => {
+    const ts = Date.now() - 5000, now = async () => { const e = await entry('MoveFail01'); return [e.folder, e.progress.chap, e.latest.chap]; };
+    await library([{ id: 'MoveFail01', name: 'Mover', progress: { chap: 5, ts }, latest: { chap: 9, ts } }]);
+    await ctx.route('https://gone.example/**', (r) => r.fulfill({ status: 404, contentType: 'text/html', body: 'gone' }));
+    try {
+      await app.click(tile('MoveFail01')); await app.click('#edit .edit-toggle');
+      const folder = app.locator('#edit label:has-text("Folder") select'), read = app.locator('#edit label:has-text("Progress (chapter)") input'), latest = app.locator('#edit label:has-text("Latest") input');
+      await folder.selectOption('5'); await read.fill('2'); await latest.fill('8');
+      await app.click('#edit .move-open'); await app.fill('#edit .move-panel input', 'https://gone.example/manga/mover');
+      await app.locator('#edit .move-panel button', { hasText: 'Move' }).click();
+      await app.waitForFunction(() => /doesn't exist/.test(document.querySelector('#edit .ed-foot [role=status]').textContent));
+      assert.deepEqual(await now(), [5, 2, 8]);
+      await app.locator('#edit .move-panel button', { hasText: 'Cancel' }).click();
+      assert.equal(await app.evaluate(() => document.querySelector('#edit').isDirty()), false, 'saved: nothing to lose');
+      await folder.selectOption('1'); await read.fill('5'); await latest.fill('9');
+      await app.click('#edit button[type=submit]'); await app.waitForSelector('dialog#edit[open]', { state: 'detached' });
+      assert.deepEqual(await now(), [1, 5, 9]);
+    } finally { await ctx.unroute('https://gone.example/**'); }
+  });
+
+  await t.test('Import: a library that changed since the dry run says so, imports nothing yet and shows the new dry run', async () => {
+    await library([{ id: 'PlanChang1', name: 'One', progress: { chap: 5, ts: Date.now() - 5000 } }]);
+    await app.evaluate(() => document.querySelector('#menu [data-tab=io]').click());
+    await app.check('input[name=source][value=csv]');
+    await app.setInputFiles('#file', { name: 'two.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Address,Chapter\nTwo,https://old.example/manga/two,3\nOne,https://old.example/manga/planchang1,7\n') });
+    const merge = () => app.locator('#summary button', { hasText: /^Merge/ });
+    await merge().filter({ hasText: 'Merge 2 changes' }).waitFor();
+    await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'PlanChang1', chap: 8, manual: false }));
+    await merge().click();
+    await merge().filter({ hasText: 'Merge 1 changes' }).waitFor();
+    await app.waitForFunction(() => /^Nothing is imported yet: your library changed/.test(document.querySelector('#summary').textContent));
+    assert.equal(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).entries.size), 1);
+    await merge().click();
+    await app.waitForFunction(() => document.querySelector('#summary').textContent === 'Imported. Library now has 2 entries.');
+    await app.check('input[name=source][value=shiori]');
+  });
+
   await t.test('the series window: a wrong latest chapter is put right in Edit details; the +N goes, on the other computer too', async () => {
     const ts = Date.now() - 5000;
     await library([{ id: 'WrongTop01', siteId: 'arena', slug: 'wrong-top', progress: { chap: 123, ts }, next: { chap: 1223, ts }, latest: { chap: 1223, ts } }]);
@@ -806,6 +843,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.fill('#settings [name=davUrl]', ''); await app.click('#settings button[type=submit]');
     await app.waitForFunction(() => document.querySelector('#settingsMsg').textContent === 'Saved.');
     await app.waitForFunction(() => document.querySelector('#sync').textContent === 'Sync not set up');
+    assert.equal(await sw.evaluate(() => self.shiori.store.getToken()), '', 'no server: its password is not kept either');
     await app.click('#folderTabs button[data-folder=""]');
   });
 

@@ -24,7 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.8.2'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '0.8.3'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -840,7 +840,12 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
 async function checkOne(entry) {
   const { chapters, complete, locked } = await fetchChapters(entry, (r) => fetchText(r, entry.siteId));
   if (getAdapter(entry.siteId)?.fromPage && learnChapters(entry.siteId, chapters.map((c) => ({ id: c.id, slug: entry.slug, chap: c.chap })))) await saveLearnt();
-  if (!chapters.length) throw Object.assign(new Error('no chapters found (site layout changed or page blocked?)'), { kind: 'layout' });
+  if (!chapters.length) {
+    // sent to another domain of the site: the chapters there have that domain's addresses, which count as this site only once you Switch
+    const to = movedTo.get(entry.siteId), host = getAdapter(entry.siteId)?.host;
+    if (to && host && bareHost(to) !== bareHost(host)) throw Object.assign(new Error(`${host} sends Shiori to ${to}: the site may have moved`), { kind: 'moved' });
+    throw Object.assign(new Error('no chapters found (site layout changed or page blocked?)'), { kind: 'layout' });
+  }
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const cur = lib.entries.get(entry.id);
@@ -1320,8 +1325,9 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     if (!s || s.slug === '/') throw new Error('Open a series or chapter page of a manga site to pin it.');
     if (trackerHost(s.siteId)) throw new Error(`${s.siteId} is a tracker, not a site you read on: pin the series on the site you read it on.`);
     ({ siteId, slug } = s);
-    // a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series, as in Add series
-    if (typeof s.chap !== 'number') slug = chapterSeries(s, ((await scanPage(tabId).catch(() => null))?.links || []).join('\n'), tab.url);
+    // a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series, as in Add series (and
+    // a title with "Episode 1" in it is no chapter)
+    slug = chapterSeries(s, ((await scanPage(tabId).catch(() => null))?.links || []).join('\n'), tab.url);
     elsewhere = slug !== s.slug;
   }
   let scraped = { h1: '', ogTitle: '', title: tab.title || '', imgs: [] };
@@ -1346,7 +1352,7 @@ const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').tr
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
 function startAt(lib, url, siteId, slug, chap) {
   const here = seriesOf(url);
-  const page = here && typeof here.chap === 'number' ? { chap: here.chap, slug: here.chapSlug } : null;
+  const page = here && typeof here.chap === 'number' && here.slug === slug /* (else its title has a number: chapterSeries) */ ? { chap: here.chap, slug: here.chapSlug } : null;
   let read = [page, seenFor(lib.seen, siteId, slug)].filter(Boolean).sort((a, b) => b.chap - a.chap)[0] || null;
   if (chap === null) read = null;
   else if (typeof chap === 'number' && Number.isFinite(chap) && chap >= 0 && chap < 1e6 && chap !== read?.chap) read = { chap };
@@ -1404,7 +1410,7 @@ async function addByUrl({ url, name: typed, folder, chap, again = false }) {
     const at = typeof s.chap === 'number' ? Math.max(s.chap, seenFor(lib0.seen, siteId, to.slug)?.chap ?? 0) : undefined;
     return addByUrl({ url: got.url, name: typed, folder, chap: chap !== undefined ? chap : at, again: true });
   }
-  const slug = html && !getAdapter(siteId) && typeof s.chap !== 'number' ? chapterSeries(s, html, u.href) : s.slug;
+  const slug = html && !getAdapter(siteId) ? chapterSeries(s, html, u.href) : s.slug;
   const { read, chapterPage } = startAt(lib0, u.href, siteId, slug, chap);
   if (!name) {
     try { if (html) name = pageName(htmlTitles(html), siteId, u.href, chapterPage); } catch (e) { why = e.message; }
@@ -1438,11 +1444,12 @@ async function newHome(url) {
     if (e.kind === 'missing') throw Object.assign(new Error(`That page doesn't exist (${e.message}): check the address.`), { kind: e.kind });
     err = e.kind === 'busy' ? Object.assign(new Error(`${u.host} asks Shiori to slow down (HTTP 429)`), { kind: e.kind }) : e; // (its own words are for release checks)
   }
-  return { ...homeAt(u.href, s, html), chapter: typeof s.chap === 'number', html, err, sentTo: got.url };
+  const home = homeAt(u.href, s, html);
+  return { ...home, chapter: typeof s.chap === 'number' && home.slug === s.slug, html, err, sentTo: got.url };
 }
 /** The series of the page `html` at `href`: on a site Shiori doesn't know, where the page links its chapters says it. */
 function homeAt(href, s, html) {
-  const slug = !getAdapter(s.siteId) && typeof s.chap !== 'number' ? chapterSeries(s, html, href) : s.slug;
+  const slug = !getAdapter(s.siteId) ? chapterSeries(s, html, href) : s.slug;
   return { siteId: s.siteId, slug, url: slug === s.slug ? keepUrl(s.siteId, slug, matchUrl(href), href) : href.split('#')[0] };
 }
 /** The names a page gives itself (heading, link preview, title), cleaned as Pin does. */

@@ -232,14 +232,15 @@ export function emptyLabels() { return { folder: {} }; }
  * Series read but not pinned ({ seriesKey: {chap, slug?, ts} }, see tracker.noteSeen), synced so
  * pinning on another device starts at the right chapter and stats agree. Per series: the furthest
  * chapter (with its slug) and the latest time. Then, deterministically from the merged set alone:
- * entries older than SEEN_TTL before its newest one go, and only the newest SEEN_MAX stay.
+ * entries older than SEEN_TTL before its newest one go, and only the newest SEEN_MAX stay. One dated ahead of this
+ * clock (by a computer whose clock was wrong) does not count: it made every other one too old.
  */
 export function mergeSeen(a, b) {
   const out = new Map();
   for (const src of [a, b]) {
     if (!isObj(src)) continue;
     for (const [k, r] of Object.entries(src)) {
-      if (!isObj(r) || typeof r.chap !== 'number' || typeof r.ts !== 'number') continue;
+      if (!isObj(r) || typeof r.chap !== 'number' || typeof r.ts !== 'number' || r.ts > Date.now() + 86400e3) continue;
       if (!getAdapter(k.split('|')[0])) continue; // known manga sites only (see background tracking)
       const o = out.get(k);
       if (!o) { out.set(k, r); continue; }
@@ -298,8 +299,9 @@ export function mergeSites(a, b) {
  * restored or deleted for good becomes {at, gone}, so a device that has not heard of that yet can't bring
  * it back. Per id the latest event wins: a delete at `at`, a restore or a delete for good at `gone` (a tie:
  * gone), so a series deleted again after a replace import brought its id back stays in the trash. A marker is
- * written at its event's time (at = gone), so the winner is also the last to expire. Every device drops what
- * is 30 days old by its own clock.
+ * written at its event's time (at = gone), so the winner is also the last to expire. Of one delete, the copy with the
+ * furthest chapter wins (see mergeLibraries: chapters read elsewhere join it). Every device drops what is 30 days old by
+ * its own clock.
  */
 export const TRASH_MS = 30 * 86400e3;
 export function mergeTrash(a, b, now = Date.now()) {
@@ -312,7 +314,7 @@ export function mergeTrash(a, b, now = Date.now()) {
       if (gone === null && !(usableEntry(v.e) && v.e.id === id)) continue; // crafted: neither a series nor a marker
       const item = gone === null ? { at: v.at, e: v.e } : { at: v.at, gone };
       const o = out.get(id);
-      if (!o || (cmp(item.gone ?? item.at, o.gone ?? o.at) || cmp(item.gone !== undefined, o.gone !== undefined) || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
+      if (!o || (cmp(item.gone ?? item.at, o.gone ?? o.at) || cmp(item.gone !== undefined, o.gone !== undefined) || cmpEvent(item.e?.progress ?? {}, o.e?.progress ?? {}) || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
     }
   }
   return Object.fromEntries([...out].sort((x, y) => cmp(x[0], y[0])));
@@ -321,7 +323,8 @@ export function mergeTrash(a, b, now = Date.now()) {
 export function mergeLabels(a = emptyLabels(), b = emptyLabels()) {
   const out = emptyLabels();
   for (const kind of ['folder']) {
-    const x = (a && a[kind]) || {}, y = (b && b[kind]) || {};
+    // (only names that are text: a crafted one stopped the library page)
+    const [x, y] = [a, b].map((l) => Object.fromEntries(Object.entries((l && l[kind]) || {}).filter(([, v]) => typeof v?.name === 'string')));
     const o = {};
     for (const k of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
       const p = x[k], q = y[k];
@@ -361,11 +364,18 @@ export function mergeLibraries(base, other) {
   }
   const folds = new Set([...(base.folds || []), ...(other.folds || [])]);
   const trash = mergeTrash(base.trash, other.trash);
+  // read on, on a device that had not heard of the delete yet: those chapters go to the trash with it, for Restore
+  for (const [id, { entry: { progress: p } }] of dead) {
+    const t = trash[id], was = t?.e?.progress;
+    if (t?.e && num(p?.chap) > num(was?.chap) && num(p.ts) > num(was?.ts)) trash[id] = { at: t.at, e: withField(t.e, 'progress', p) };
+  }
   // you deleted the series after a folded copy was last read or edited (on a device that was off since): that copy stays
   // deleted too, also when you have pinned the series again (merged into the new pin, its old chapter came back)
   const deleted = new Map();
   for (const { e, at } of Object.values(trash)) if (e) deleted.set(seriesKey(e), Math.max(at, num(deleted.get(seriesKey(e)))));
-  for (const [id, { entry: e }] of dead) if (Math.max(num(e.ts), num(e.progress?.ts)) < num(deleted.get(seriesKey(e)))) dead.delete(id);
+  // (e.ts is no measure of that: a release check raises it too)
+  const touched = ({ entry: e, meta: m }) => Object.values(m.f ?? {}).reduce((t, x) => Math.max(t, x), Math.max(m.r, num(e.progress?.ts)));
+  for (const [id, m] of dead) if (touched(m) < num(deleted.get(seriesKey(m.entry)))) dead.delete(id);
   dedupeSeries(entries, meta, tombs, dead, folds);
   for (const [id, v] of Object.entries(trash)) if (v.e && entries.has(id)) trash[id] = { at: v.at, gone: v.at }; // live again (a replace import): not in the trash
   const [first, second] = num(other.layoutTs) > num(base.layoutTs) ? [other, base] : [base, other];
@@ -391,8 +401,9 @@ export const seriesKey = (e) => { const k = slugKey(e.siteId, e.slug); return k 
  * under another id): the smallest live id survives — every device picks the same one — the
  * others are merged into it field by field, tombstoned and recorded in `folds`. Stale copies of
  * a folded id (`dead`: a device that was offline at the fold still reads on it) are merged into
- * the survivor too, so those reads are not lost. A copy you deleted yourself is not in `folds`:
- * its data stays deleted, even if you pin the series again. Mutates the maps and the set.
+ * the survivor too, so those reads are not lost; so are those of an id you restored under a new one
+ * (library.restoreEntry). A copy you deleted and did not restore is not in `folds`: its data stays
+ * deleted, even if you pin the series again. Mutates the maps and the set.
  */
 export function dedupeSeries(entries, meta, tombs, dead = new Map(), folds = new Set()) {
   const groups = new Map();

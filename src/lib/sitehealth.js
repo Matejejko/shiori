@@ -69,7 +69,7 @@ export function hostsIn(siteId, html) {
   return [...out];
 }
 
-/** The domains a site may have gone to, best sources first, without the one in use. */
+/** The domains a site may have gone to (6 at most: each is asked), best sources first, without the one in use. */
 export function candidates(siteId, { pages = [], listed = [] } = {}) {
   const a = getAdapter(siteId);
   if (!a) return [];
@@ -77,6 +77,7 @@ export function candidates(siteId, { pages = [], listed = [] } = {}) {
   const all = [...(a.mirrors || []), ...pages.flatMap((p) => hostsIn(siteId, p)), ...listed.filter((h) => isFamily(siteId, String(h).toLowerCase()))];
   const out = [];
   for (const h of all.map((x) => String(x).toLowerCase())) {
+    if (out.length >= 6) break; // (a page can name thousands)
     if (bare(h) === bare(a.host) || out.some((o) => bare(o) === bare(h))) continue;
     if (HOST_RE.test(h) && !privateUrl(`https://${h}/`)) out.push(h);
   }
@@ -138,13 +139,13 @@ export function moveNotice(siteId, h = {}, now = Date.now()) {
 export async function findDomains(siteId, { entries, pages = [], listed = [], fetchText, now = Date.now }) {
   const texts = [];
   for (const url of pages) {
-    try { texts.push(await fetchText({ url })); } catch (err) { if (typeof err.text === 'string') texts.push(err.text); }
+    try { texts.push(await fetchText({ url }, siteId)); } catch (err) { if (typeof err.text === 'string') texts.push(err.text); }
   }
   // the ones you read most recently: alive there, and named as the site names them (an old one may be gone from it)
   const mine = entries.filter((e) => e.siteId === siteId && typeof e.name === 'string')
     .sort((a, b) => (Number(b.progress?.ts) || 0) - (Number(a.progress?.ts) || 0)).slice(0, 3);
   const found = [];
-  for (const host of candidates(siteId, { pages: texts, listed }).slice(0, 6)) {
+  for (const host of candidates(siteId, { pages: texts, listed })) {
     let checked = 0;
     for (const e of mine) {
       const url = onHost(seriesUrl(e, { link: true }), host);
@@ -169,7 +170,7 @@ export function iconLinks(html, base) {
     let url;
     try { url = new URL(attr('href') || '', base); } catch { continue; }
     if (!/^https?:$/.test(url.protocol) || /\.svg$/i.test(url.pathname) || /svg/i.test(attr('type') || '')) continue;
-    const size = Math.max(0, ...(attr('sizes') || '').split(/\s+/).map((s) => parseInt(s, 10) || 0));
+    const size = Math.max(0, ...(attr('sizes') || '').split(/\s+/).slice(0, 20).map((s) => parseInt(s, 10) || 0));
     found.push({ href: url.href, size: size || (rel.includes('apple-touch-icon') ? 180 : 16) });
   }
   const fallback = new URL('/favicon.ico', base).href;

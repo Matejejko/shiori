@@ -215,8 +215,16 @@ export function seriesOf(url) {
  * its own path (/manga/x/chapter-3), it is `s`; only elsewhere under the same name (/x-chapter-3/, as the
  * MangaThemesia theme does; /read/x/ch3-…), it is that path, as pinning one of those chapters makes it:
  * else reading them would never count, and Pin would add the series a second time.
+ * An address read as a chapter ("/manga/x-episode-1-the-legend") is a series where chapters are under all of it: a title
+ * can have "Episode 1" in it.
  */
 export function chapterSeries(s, html, url) {
+  if (typeof s.chap === 'number') {
+    const whole = new URL(url).pathname.replace(/\/+$/, '');
+    // (not the pictures of a chapter: /x/chapter-1/ch-001.jpg)
+    const under = (u) => u.hostname === s.siteId && !/\.(?:jpe?g|png|webp|avif|gif)$/i.test(u.pathname) && genericChapter(seriesRest(u.pathname, whole) ?? '') !== null;
+    return urlsIn(html, url).some(under) ? whole : s.slug;
+  }
   const tail = s.slug.slice(s.slug.lastIndexOf('/'));
   let other = null;
   for (const u of urlsIn(html, url)) {
@@ -238,6 +246,9 @@ export function readingKey(url) {
   const m = matchUrl(bare);
   return m?.kind === 'chapter' ? [m.siteId, m.cid ?? `${m.slug}|${m.chapSlug ?? m.chap}`].join('|') : bare;
 }
+
+/** The "episode-1" of "/manga/x-episode-1-the-legend", as words: where the series' name has it too, it is part of its title. Else null. */
+export const chapterWords = (path) => /-((?:chapter|chap|ch|episode|ep)[-_]?\d+)(?=[-_/]|$)[^/]*\/?$/i.exec(path)?.[1].replace(/[-_]/g, ' ').toLowerCase() ?? null;
 
 const MANGA_WORDS = /manga|manhwa|manhua|webtoon|comic|scans?\b|toon/i;
 
@@ -310,7 +321,7 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 // the stored next chapter was found for the progress at the last release check: after progress moved
 // back (Edit, Undo) it can skip chapters, unless it is the very next one. Past the latest chapter: the wrong one you corrected
 // (library.setLatest), found again by a device that did not know of it yet
-export const freshNext = (e) => !(e.next.chap > e.latest?.chap) && ((e.next.ts || 0) >= (e.progress?.ts || 0) || e.next.chap <= Math.floor(e.progress.chap) + 1);
+export const freshNext = (e) => !(e.next.chap > e.latest?.chap) && ((e.next.ts || 0) >= (e.progress?.ts || 0) || e.next.chap <= Math.floor(e.progress?.chap) + 1);
 
 /**
  * What the indicator on a manga page shows, or null where it shows nothing (pages that are not a
