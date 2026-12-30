@@ -769,25 +769,25 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
     await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
     await app.waitForFunction(() => /MangaFire[^]*No checks[^]*Shiori can't check this site/.test(document.querySelector('#tab-sites').textContent));
-    const say = (list) => sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); }, list);
+    // back once the page shows them: a button is there already, of the notices before (a slow page was read too early)
+    const say = async (list) => {
+      const nids = await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); return (await chrome.storage.local.get('notices')).notices.map((n) => n.nid).join(); }, list);
+      await app.waitForFunction((x) => [...document.querySelectorAll('#notices .notice')].map((n) => n.dataset.nid).join() === x, nids);
+    };
     const button = '#notices .notice button:not(.x)';
     await say([{ kind: 'quiet', id: 'arena', name: 'Arena Scans', why: 'layout', since, series: 1 }]);
-    await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /Arena Scans: checks for new chapters fail.*None has worked for 5 days: the site shows no chapter list.*your 1 series there.*Open Sites/);
     await app.click(button);
     await app.waitForSelector('#tab-sites:not([hidden])');
     // a bot check: the way past it is named only where a tab can help
     await say([{ kind: 'quiet', id: 'comix', name: 'Comix', why: 'blocked', tab: true, since, series: 1 }, { kind: 'quiet', id: 'asura', name: 'Asura', why: 'blocked', since, series: 1 }]);
-    await app.waitForSelector(button);
     assert.deepEqual(await app.$$eval('#notices .notice', (l) => l.map((n) => /Open the site/.test(n.textContent))), [true, false]);
     await say([{ kind: 'sync', since, error: 'HTTP 507' }]);
-    await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /Sync does not work.*failed for 5 days.*HTTP 507.*Open Sync settings/);
     await app.click(button);
     await app.waitForSelector('#tab-settings:not([hidden])');
     await app.click('#folderTabs button[data-folder=""]');
     await say([{ kind: 'hiatus', ids: ['HiatusOn01', 'NotHere001'] }]);
-    await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /New chapters of a series in Hiatus.*On <b>Break<\/b>: ch 51, you are on 50.*Move to Reading/);
     await app.click(button);
     await app.waitForFunction((s) => document.querySelector(s).querySelector('.folder').textContent === 'Reading', tile('HiatusOn01'));
