@@ -10,7 +10,7 @@ Look here before building something: it may exist. Details in `docs/how-it-works
 `docs/guide.md`; `CHANGELOG.md` says when it came.
 
 - **Reading:** a chapter counts after 5 s in front, forward only, one at a time; a skip asks. The box on manga pages
-  (pin, edit, next, undo, next series), the popup, a next-chapter shortcut.
+  (pin, edit, next, undo, next series), the popup, a next-chapter shortcut. Not in private windows (manifest).
 - **New chapters:** release-check folder every 6 h, Hiatus weekly; locked (paid) chapters don't count; badge from N
   chapters on; *Latest chapter* can be corrected (merge metadata `lm`, `lw`).
 - **Library:** folders, tags, score, dates, search, filters, sorts, grid/list, Select (several at once), Add series,
@@ -47,8 +47,14 @@ message (its `handlers`). `src/lib/` holds the logic, testable in Node. Module b
 - **Don't touch** the owner's server, k3s or OpenCloud config.
 - **Private data:** `test/fixtures/private/` holds the owner's real exports. It stays on this machine:
   never commit it, never send it to any service or agent outside this session.
-- **Versions:** bump `version` in manifest.json for a release. The next stable release is 1.0.0. Set `latest` in
-  sites.json to it only after the owner says the GitHub release is published: every install reads it.
+- **Versions:** bump `version` in manifest.json for a release. The next stable release is 1.0.0.
+- **Update notice, check it every time you work on this repository:** `latest` in sites.json has to be the newest
+  *published* GitHub release. Every install reads it from `main` and tells its user to update. See what is published
+  (no drafts; pre-releases count):
+  `gh api repos/Matejejko/shiori/releases --jq '[.[] | select(.draft | not) | .tag_name][0]'`.
+  If `latest` is behind, set it to that version (without the `v`) with your other changes and say so to the owner; no need
+  to ask. Never set it to a version that is not published yet, such as the one you are preparing: the notice would send
+  people to a download that isn't there.
 
 ## Tests
 
