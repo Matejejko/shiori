@@ -44,7 +44,8 @@ for self-hosted servers.
   Click a series to see it, continue where you were, edit it, find or upload a cover, or delete it.
 - **Several series at once:** **Select** in the library, tick the series (or *Select all shown*), then move them
   to a folder, add or remove a tag, or delete them. A filter or search that hides a ticked series unticks it.
-- **Duplicates:** ☰ → Duplicates lists series with the same title, on two sites or on one. **Keep this one** takes
+- **Duplicates:** ☰ → Duplicates lists series with the same title, on two sites or on one. Below them, pairs that may
+  be the same: a title that differs by a word or a letter or two, or nearly the same cover. **Keep this one** takes
   the furthest chapter of them and keeps its own folder, tags, score and dates; the others go to the Trash. Do it on
   one computer: if two that are offline each keep a different one, both end up in the Trash (**Restore** one).
 - **Add series:** in the library, paste the address of a series or chapter page, on any manga site. Shiori
@@ -65,7 +66,8 @@ for self-hosted servers.
   series. To import one, choose *CSV*: each row needs the series' address (a column named Address, URL or
   Link); name, folder or status, chapter or progress, tags or genres, score or rating and the dates are read
   when they are there. A CSV only adds: new series come in with their row, and a series you have only moves
-  to a further chapter, never back, keeping its own folder, name and tags. A row whose address is a
+  to a further chapter, never back, keeping its own folder, name and tags. A list of bookmarks works too:
+  a row without a chapter takes the one in its address (`…/solo-leveling-chapter-5/`). A row whose address is a
   tracker's page (MyAnimeList, AniList…) is left out: Shiori needs the series' page on the site you read it
   on. From Excel, save as *CSV UTF-8*: its plain *CSV* turns accented letters into �.
 - **Back up:** ☰ → Import / Export → **Export backup** saves your whole library, covers included, to one file.

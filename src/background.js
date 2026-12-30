@@ -12,7 +12,7 @@ import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck, isBlockedPage, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS, cleanName } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, quiet, SITE_GONE, iconLinks } from './lib/sitehealth.js';
@@ -24,7 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.8.3'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '0.8.4'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -1265,22 +1265,6 @@ function scrapePage() {
   return { h1, ogTitle: meta('meta[property="og:title"]'), title: document.title, imgs: [...new Set(imgs)].slice(0, 6), genres: [...new Set(genres)].slice(0, 80) }; // a page can't flood your tags
 }
 
-/** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
-export function cleanName(s, hostname = '', chapterPage = false) {
-  let n = String(s || '').replace(CONTROLS, '').replace(/\s+/g, ' ').trim();
-  n = n.replace(/^read\s+/i, '').replace(/(?:\s*[|–—]|\s+-)\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
-  n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
-  const label = hostname.toLowerCase().replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/g, '');
-  const m = /^(.*\S)\s+[|–—-]\s+([^|–—-]+)$/.exec(n);
-  if (m && label.length >= 4) {
-    const suffix = m[2].toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (suffix && (suffix.startsWith(label) || label.startsWith(suffix))) n = m[1];
-  }
-  // pinned from a chapter page: "Title Chapter 12" is the series "Title"
-  if (chapterPage) n = n.replace(/\s*(?:[-–—|·:]\s*)?\b(?:chapter|ch\.?|episode|ep\.?)\s*\d+(?:\.\d+)?\s*$/i, '');
-  return n.trim().slice(0, 300);
-}
-
 /** The series' name from the page: its heading, link preview or title, whichever is not just the site's own name (MangaFire's preview title is "MangaFire"). */
 function pageName(scraped, siteId, url, chapterPage) {
   const host = new URL(url).hostname;
@@ -1682,11 +1666,11 @@ const handlers = {
     });
   },
   // Duplicates: this one stays, the others go to the trash
-  async keepOne({ id, others }) {
+  async keepOne({ id, shown }) {
     await syncFirst(); // kept on your other computer already: with another one kept here, both would be in the trash
     const moved = await store.withLock(async () => {
       const lib = await store.loadLibrary(), was = lib.entries.get(id)?.progress?.chap;
-      keepOne(lib, id, others);
+      keepOne(lib, id, shown);
       await store.saveLibrary(lib);
       return lib.entries.get(id).progress?.chap !== was && canCheck(lib.entries.get(id));
     });

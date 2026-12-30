@@ -65,7 +65,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     };
     await both();
     return { there, both, read: (id, chap) => there.withLock(async () => { const lib = await there.loadLibrary(); setProgress(lib, id, chap); await there.saveLibrary(lib); }),
-      keep: (id, others) => there.withLock(async () => { const lib = await there.loadLibrary(); keepOne(lib, id, others); await there.saveLibrary(lib); }),
+      keep: (id, shown) => there.withLock(async () => { const lib = await there.loadLibrary(); keepOne(lib, id, shown); await there.saveLibrary(lib); }),
       push: () => syncOnce({ store: there, dav: client }), // it synced; this computer has not yet
       auto: () => sw.evaluate(() => self.shiori.store.setConfig({ autoSync: true })) };
   };
@@ -262,6 +262,42 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#folderTabs button[data-folder=""]');
   });
 
+  await t.test('☰ → Duplicates: two that may be the same, by nearly the same title or cover; keeping one leaves the other pairs', async () => {
+    // one picture in two sizes and qualities, as two sites have it, and another one
+    const covers = await app.evaluate(async () => {
+      const { makeCover } = await import('/src/lib/cover.js'), out = [];
+      for (const [seed, w, quality] of [[7, 300, 0.9], [7, 700, 0.4], [8, 300, 0.9]]) {
+        const c = new OffscreenCanvas(w, w * 1.4), g = c.getContext('2d');
+        let n = seed;
+        const r = () => (n = (n * 48271) % 2147483647) / 2147483647;
+        for (let i = 0; i < 60; i++) { g.fillStyle = `rgb(${r() * 255} ${r() * 255} ${r() * 255})`; g.fillRect(r() * w * 0.9, r() * w * 1.3, r() * w * 0.4, r() * w * 0.4); }
+        out.push(await makeCover(await c.convertToBlob({ type: 'image/jpeg', quality })));
+      }
+      return out.map((x) => [x.key, x.b64]);
+    });
+    const ts = Date.now() - 5000, [[one], [again], [other]] = covers;
+    await library([
+      { id: 'MayArena01', siteId: 'arena', name: 'You\u2019re the Last Lamp I Can Carry', img: other, progress: { chap: 21, ts } },
+      { id: 'MayFire001', siteId: 'mangafire', name: "You're the Last Lamp I Carry", score: 8, progress: { chap: 12, ts } },
+      { id: 'MayKorean1', siteId: 'vortex', name: 'Neo Man Boindan', img: one }, { id: 'MayEnglis1', siteId: 'asura', name: 'I See Only You', img: again },
+      { id: 'MayAlone01', name: 'Once' },
+    ]);
+    await sw.evaluate((covers) => self.shiori.store.putCovers(covers), covers);
+    await app.reload();
+    await app.click('#openSettings'); await app.click('#menu [data-tab=duplicates]');
+    await app.waitForFunction(() => document.querySelectorAll('#duplicates .card').length === 2); // (the covers are compared after it is drawn)
+    assert.deepEqual(await app.$$eval('#duplicates .card', (l) => l.map((c) => [c.querySelector('h2').textContent, ...[...c.querySelectorAll('strong')].map((x) => x.textContent)])),
+      [['Nearly the same cover', 'Neo Man Boindan', 'I See Only You'], ['Nearly the same title', 'You\u2019re the Last Lamp I Can Carry', "You're the Last Lamp I Carry"]]);
+    await app.click('#duplicates [aria-label^="Keep You\'re the Last Lamp I Carry"]');
+    assert.match(await app.textContent('#confirm .c-body'), /^“You\u2019re the Last Lamp I Can Carry” on arena goes to the trash for 30 days\. This one goes on to chapter 21/);
+    await app.click('#confirm .c-ok');
+    await app.waitForFunction(() => document.querySelectorAll('#duplicates .card').length === 1);
+    const kept = await entry('MayFire001');
+    assert.deepEqual([kept.progress.chap, kept.score, await entry('MayArena01'), (await entry('MayKorean1')).name], [21, 8, null, 'Neo Man Boindan']);
+    assert.equal(await app.evaluate(() => document.activeElement?.closest('.card')?.querySelector('h2').textContent), 'Nearly the same cover', 'the keyboard focus goes on to the next pair');
+    await app.click('#folderTabs button[data-folder=""]');
+  });
+
   await t.test('Sites → Move all: the others are found from one address, checked by title, listed, and only the ticked ones move', async () => {
     const asked = [];
     const page = (title) => `<!doctype html><title>${title} | New Scans</title><h1>${title}</h1>`;
@@ -447,9 +483,9 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     let pc = await twoComputers();
     await app.click('#openSettings'); await app.click('#menu [data-tab=duplicates]');
     await app.click('#duplicates [data-key="keep BothVortex"]');
-    await pc.keep('BothArena1', ['BothVortex']); await pc.push(); await pc.auto();
+    await pc.keep('BothArena1', { BothArena1: 'Solo Max', BothVortex: 'Solo Max' }); await pc.push(); await pc.auto();
     await app.click('#confirm .c-ok');
-    await app.waitForFunction(() => /no longer the same title/.test(document.querySelector('#dupMsg').textContent));
+    await app.waitForFunction(() => /have changed in your library/.test(document.querySelector('#dupMsg').textContent));
     await app.waitForFunction(() => document.activeElement.id === 'duplicates'); // (the list is drawn again without them)
     await pc.both();
     assert.deepEqual([await names(), [...(await pc.there.loadLibrary()).entries.keys()]], [['arena 12'], ['BothArena1']]);
@@ -486,6 +522,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     // narrow, as rows: the last one can scroll clear of the bar, and the keyboard never goes to one behind it
     await app.click('#viewList');
     await app.setViewportSize({ width: 400, height: 800 });
+    await app.waitForFunction(() => document.documentElement.style.getPropertyValue('--pickbar') === `${document.querySelector('#pickBar').offsetHeight}px`); // the bar is higher now: known a frame later
     const behind = () => app.evaluate(() => { const t = document.activeElement.closest('.tile') ?? document.querySelector('#grid .tile:last-child'); return Math.round(t.getBoundingClientRect().bottom - document.querySelector('#pickBar').getBoundingClientRect().top); });
     await app.focus('#pickDone');
     for (let i = 0; i < 20; i++) { await app.keyboard.press('Tab'); assert.ok(await behind() <= 0, `row ${i} is ${await behind()} px behind the bar`); }
@@ -733,25 +770,25 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
     await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
     await app.waitForFunction(() => /MangaFire[^]*No checks[^]*Shiori can't check this site/.test(document.querySelector('#tab-sites').textContent));
-    const say = (list) => sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); }, list);
+    // back once the page shows them: a button is there already, of the notices before
+    const say = async (list) => {
+      const nids = await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); return (await chrome.storage.local.get('notices')).notices.map((n) => n.nid).join(); }, list);
+      await app.waitForFunction((x) => [...document.querySelectorAll('#notices .notice')].map((n) => n.dataset.nid).join() === x, nids);
+    };
     const button = '#notices .notice button:not(.x)';
     await say([{ kind: 'quiet', id: 'arena', name: 'Arena Scans', why: 'layout', since, series: 1 }]);
-    await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /Arena Scans: checks for new chapters fail.*None has worked for 5 days: the site shows no chapter list.*your 1 series there.*Open Sites/);
     await app.click(button);
     await app.waitForSelector('#tab-sites:not([hidden])');
     // a bot check: the way past it is named only where a tab can help
     await say([{ kind: 'quiet', id: 'comix', name: 'Comix', why: 'blocked', tab: true, since, series: 1 }, { kind: 'quiet', id: 'asura', name: 'Asura', why: 'blocked', since, series: 1 }]);
-    await app.waitForSelector(button);
     assert.deepEqual(await app.$$eval('#notices .notice', (l) => l.map((n) => /Open the site/.test(n.textContent))), [true, false]);
     await say([{ kind: 'sync', since, error: 'HTTP 507' }]);
-    await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /Sync does not work.*failed for 5 days.*HTTP 507.*Open Sync settings/);
     await app.click(button);
     await app.waitForSelector('#tab-settings:not([hidden])');
     await app.click('#folderTabs button[data-folder=""]');
     await say([{ kind: 'hiatus', ids: ['HiatusOn01', 'NotHere001'] }]);
-    await app.waitForSelector(button);
     assert.match(await app.textContent('#notices'), /New chapters of a series in Hiatus.*On <b>Break<\/b>: ch 51, you are on 50.*Move to Reading/);
     await app.click(button);
     await app.waitForFunction((s) => document.querySelector(s).querySelector('.folder').textContent === 'Reading', tile('HiatusOn01'));
@@ -866,7 +903,12 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
   await t.test('a double click on a notice or in the Trash does not press the button that slides under it; the open popup shows a chapter that counts', async () => {
     const ts = Date.now() - 5000, ids = ['DoubleClk1', 'DoubleClk2', 'DoubleClk3'];
     await library(ids.map((id) => ({ id, progress: { chap: 10, ts }, latest: { chap: 90, ts } })));
-    const twice = async (sel) => { await app.waitForTimeout(300); const b = await app.locator(sel).first().boundingBox(); await app.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: 2, delay: 80 }); await app.waitForTimeout(500); };
+    // until nothing on the page has changed for 0.6 s: it is drawn again 0.3 s after a change, and a button replaced just then has no place
+    const quiet = () => app.evaluate(() => new Promise((res) => {
+      let t; const o = new MutationObserver(() => wait()), wait = () => { clearTimeout(t); t = setTimeout(() => { o.disconnect(); res(); }, 600); };
+      o.observe(document.body, { childList: true, subtree: true }); wait();
+    }));
+    const twice = async (sel) => { await quiet(); const b = await app.locator(sel).first().boundingBox(); await app.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: 2, delay: 80 }); await quiet(); };
     await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l.map((id) => ({ kind: 'restored', id, name: id }))); }, ids);
     await app.waitForFunction(() => document.querySelectorAll('#notices .notice').length === 3);
     await twice('#notices .notice button.x');

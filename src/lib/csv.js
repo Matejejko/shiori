@@ -3,7 +3,7 @@
 // chapter (its name, folder, tags, score and dates stay yours).
 import { md5 } from './md5.js';
 import { seriesOf, locator, trackerHost, chapterWords } from './tracker.js';
-import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS } from './adapters.js';
+import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS, cleanName } from './adapters.js';
 import { folderChoices, normalizeTags } from './labels.js';
 import { ENTRY_FIELD_ORDER, withField } from './mangapin.js';
 import { addEntry, setProgress, planId } from './library.js';
@@ -118,6 +118,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
   const lines = rows.map((r, i) => [r, i + 1]).filter(([r]) => r.some((c) => c.trim() !== '')); // [cells, row number]
   if (!lines.length) throw new Error('this file is empty');
   const head = lines.shift()[0].map(norm);
+  const own = head.join() === COLUMNS.map(norm).join(); // Shiori's own export: every address there is a series'
   const col = {};
   for (const [field, names] of Object.entries(ALIASES)) for (const n of names) { const i = head.indexOf(n); if (i >= 0) { col[field] = i; break; } }
   if (col.url === undefined) throw new Error('this CSV has no Address column (or URL, Link): Shiori finds each series by its address');
@@ -171,13 +172,19 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     }
     summary.fileEntries++;
     // /manga/x-episode-1-the-legend: "X Episode 1: The Legend" is the series itself, no chapter of "x" (Pin sees that on its page)
-    const words = s.generic && typeof s.chap === 'number' ? chapterWords(new URL(u).pathname) : null, named = norm(cell('name')), title = words && named.includes(words);
-    if (title) s = { ...s, slug: new URL(u).pathname.replace(/\/+$/, ''), chap: null };
+    // (/solo-leveling-chapter-5 is a chapter also when the row is named "Solo Leveling Chapter 5": that page's title, from a bookmark, say)
+    const path = new URL(u).pathname, page = !own && /-(?:chapter|chap|ch)[-_]?\d+(?:[-_]\d+)?\/?$/i.test(path);
+    const words = s.generic && typeof s.chap === 'number' && !page ? chapterWords(path) : null, named = norm(cell('name')), title = words && named.includes(words);
+    if (title) s = { ...s, slug: path.replace(/\/+$/, ''), chap: null };
     const key = keyOf(s.siteId, s.slug);
-    const chap = number('chap', 'Chapter');
     const at = s.generic && !bySeries.has(key) ? find(u) : null;
     const have = bySeries.get(key) ?? (title && at.match?.kind === 'chapter' ? undefined : at?.entry?.id);
-    if (have && words && named && inFile.get(have) === null && named !== norm(lib.entries.get(have).name)) {
+    // a chapter's page whose row has no chapter (a bookmark): the one in its address, as Add series does, and not in the name
+    const here = own ? null : have && have === at?.entry?.id ? at.match.chap : s.chap, onPage = Number.isFinite(here);
+    const chap = onPage && !cell('chap') ? here : number('chap', 'Chapter');
+    const typed = cell('name'), says = onPage && [...typed.matchAll(/\b(?:chapter|ch\.?|episode|ep\.?)\s*(\d+(?:\.\d+)?)/gi)].some((m) => Number(m[1]) === here);
+    const name = says ? cleanName(typed, new URL(u).hostname, true) : typed.replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (have && words && name && inFile.get(have) === null && norm(name) !== norm(lib.entries.get(have).name)) {
       summary.fileEntries--; summary.dropped++;
       warn(`Row ${line}: "${href.slice(0, 80)}" looks like a chapter of “${String(lib.entries.get(have).name).slice(0, 80)}”, another row of this file: left out. If it is a series of its own, add it with Add series`);
       continue;
@@ -202,7 +209,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     const score = number('score', 'Score');
     const fields = {
       siteId: s.siteId, slug: s.slug, url: keepUrl(s.siteId, s.slug, matchUrl(u), u),
-      name: cell('name').replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300) || nameFromSlug(s.slug),
+      name: name || nameFromSlug(s.slug),
       // when you read it, if the file says: else not known (0), not "just now" (the Last read sort and column, Stats)
       progress: chap !== undefined ? { chap, ts: time('readTs', 'Last read') ?? 0 } : undefined,
       cLang: 'en', folder, tags: normalizeTags(cell('tags').split(/[,;|]/)).slice(0, 80) /* as Pin: a cell can't flood your tags */, score,
