@@ -522,6 +522,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     // narrow, as rows: the last one can scroll clear of the bar, and the keyboard never goes to one behind it
     await app.click('#viewList');
     await app.setViewportSize({ width: 400, height: 800 });
+    await app.waitForFunction(() => document.documentElement.style.getPropertyValue('--pickbar') === `${document.querySelector('#pickBar').offsetHeight}px`); // the bar is higher now: known a frame later
     const behind = () => app.evaluate(() => { const t = document.activeElement.closest('.tile') ?? document.querySelector('#grid .tile:last-child'); return Math.round(t.getBoundingClientRect().bottom - document.querySelector('#pickBar').getBoundingClientRect().top); });
     await app.focus('#pickDone');
     for (let i = 0; i < 20; i++) { await app.keyboard.press('Tab'); assert.ok(await behind() <= 0, `row ${i} is ${await behind()} px behind the bar`); }
