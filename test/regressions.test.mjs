@@ -8,7 +8,7 @@ import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpe
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
 import { syncOnce } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, keepOne } from '../src/lib/library.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, maybeSame, keepOne } from '../src/lib/library.js';
 import { locate, seriesOf, trackVisit, pageInfo, nextUp } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
@@ -135,14 +135,34 @@ test('the same title twice: found in any spelling, not across kinds or scripts; 
   mk('KeepOne004', 'Cafe Solo Leveling', 90, { type: 2 }); // the novel
   mk('KeepOne005', 'バス', 1); mk('KeepOne006', 'ハス', 1); mk('KeepOne007', '!!', 1); mk('KeepOne008', '…', 1);
   assert.deepEqual(sameTitles(lib.entries.values()).map((g) => g.map((e) => e.id)), [['KeepOne001', 'KeepOne002', 'KeepOne003']]);
-  assert.throws(() => keepOne(lib, 'KeepOne001', ['KeepOne004', 'KeepOne005']), /no longer the same title/); // renamed or deleted since the list was drawn
+  const saw = (...ids) => Object.fromEntries(ids.map((id) => [id, lib.entries.get(id)?.name ?? 'Gone']));
+  for (const seen of [{ ...saw('KeepOne001'), KeepOne002: 'Another' }, saw('KeepOne001', 'KeepOne009'), { ...saw('KeepOne002'), KeepOne001: 'Another' }]) assert.throws(() => keepOne(lib, 'KeepOne001', seen), /have changed in your library/); // renamed or deleted since the list was drawn
   assert.equal(lib.entries.size, 8);
-  assert.equal(keepOne(lib, 'KeepOne001', ['KeepOne002', 'KeepOne004']), 1);
+  assert.equal(keepOne(lib, 'KeepOne001', saw('KeepOne001', 'KeepOne002')), 1);
   const e = lib.entries.get('KeepOne001');
   assert.deepEqual([e.progress.chap, e.progress.slug, e.score, e.folder, e.tags], [12.5, undefined, 7, 2, ['TKeepOne001']]);
   assert.deepEqual([Object.keys(lib.trash), lib.entries.has('KeepOne003'), lib.entries.has('KeepOne004')], [['KeepOne002'], true, true]);
-  keepOne(lib, 'KeepOne001', ['KeepOne003']); // not started: nothing to take over, and no step back
+  keepOne(lib, 'KeepOne001', saw('KeepOne001', 'KeepOne003')); // not started: nothing to take over, and no step back
   assert.equal(lib.entries.get('KeepOne001').progress.chap, 12.5);
+});
+
+test('maybe the same series: a title one word or two letters off, or nearly the same cover; not another number, kind or a picture many share', () => {
+  const e = (id, name, extra = {}) => ({ id, name, ...extra }), pairs = (list, looks) => maybeSame(list, looks).map(({ pair, title, cover }) => [pair.map((x) => x.id).join(), title, cover]);
+  const alike = (a, b, extra) => pairs([e('a', a), e('b', b, extra)]).length === 1;
+  for (const [a, b] of [['You\u2019re the Last Lamp I Can Carry', "You're the Last Lamp I Carry"], ['The Beginning After the End', 'Beginning After the End'], ['The Blind Regressor', 'The Blind Regresser'], ['Musket Girls Go', 'Muskett Girls Go!!']]) assert.ok(alike(a, b) && alike(b, a), `${a} / ${b}`);
+  for (const [a, b] of [['Solo Leveling', 'Solo Leveling: Ragnarok'], ['Overgeared Part 1', 'Overgeared Part 2'], ['Tower of God', 'Tower of God Season 2'], ['Return of the Mount Hua Sect', 'Return of the Blossoming Blade'], ['Bleach', 'Bleach!'], ['Naruto', 'Boruto'], ['', '!!']]) assert.ok(!alike(a, b) && !alike(b, a), `${a} / ${b}`);
+  assert.ok(alike('Silver Kettle Two', 'Silver Kettle Too', { type: 1 }) && !alike('Silver Kettle Two', 'Silver Kettle Too', { type: 2 })); // no type is a comic; the novel is another
+  // covers: 60 of 256 bits may differ
+  const look = (...bits) => { const l = new Uint32Array(8); for (const b of bits) l[b >> 5] |= 1 << (b & 31); return l; }, first = (n) => look(...Array.from({ length: n }, (_, i) => i));
+  const two = [e('a', 'Kimi ni Todoke', { img: 'A' }), e('b', 'From Me to You', { img: 'B' })];
+  assert.deepEqual(pairs(two, new Map([['A', look()], ['B', first(60)]])), [['a,b', false, true]]);
+  assert.deepEqual([pairs(two, new Map([['A', look()], ['B', first(61)]])), pairs(two, new Map([['A', look()], ['B', null]])), pairs(two)], [[], [], []]);
+  // a site's logo as the cover of all its series says nothing; a title still does
+  const logo = ['Alpha', 'Beta', 'Gamma', 'Delta Force Nine', 'Delta Force Ninex'].map((n) => e(n, n, { img: n }));
+  assert.deepEqual(pairs(logo, new Map(logo.map((x) => [x.img, look(1, 2)]))), [['Delta Force Nine,Delta Force Ninex', true, false]]);
+  const many = Array.from({ length: 3000 }, (_, i) => e(`m${i}`, `N${i}`, { img: 'logo' })), before = process.memoryUsage().heapUsed;
+  assert.deepEqual(pairs(many, new Map([['logo', look()]])), []);
+  assert.ok(process.memoryUsage().heapUsed - before < 100e6, 'no 4.5 million pairs kept');
 });
 
 test('unread from a number of chapters on: 1 counts any part of one, more counts whole chapters, decimals and all', () => {
@@ -1604,7 +1624,7 @@ test('keep one of the same title: last read is the newest day you read one of th
     if (correct) setProgress(lib, 'KeepArena1', 5, { manual: true, now: 1000 }); else lib.entries.get('KeepArena1').progress = { chap: 5, ts: 300 };
     await a.saveLibrary(lib);
     await syncOnce({ store: a, dav: dav() }); await syncOnce({ store: b, dav: dav() });
-    const la = await a.loadLibrary(); keepOne(la, 'KeepArena1', ['KeepVortex']); await a.saveLibrary(la);
+    const la = await a.loadLibrary(); keepOne(la, 'KeepArena1', { KeepArena1: 'Twice', KeepVortex: 'Twice' }); await a.saveLibrary(la);
     await syncOnce({ store: a, dav: dav() }); await syncOnce({ store: b, dav: dav() }); await syncOnce({ store: a, dav: dav() });
     for (const s of [a, b]) assert.deepEqual((({ chap, ts }) => ({ chap, ts }))((await s.loadLibrary()).entries.get('KeepArena1').progress), { chap: 20, ts: correct ? 1000 : 500 });
   }
@@ -1614,6 +1634,7 @@ test('one absurd tag or name from an imported file does not freeze Search or Dup
   const t = performance.now();
   tagSearch('drama')('a '.repeat(50_000));
   sameTitles([{ id: 'a', name: '\u0327\u0301'.repeat(50_000) }, { id: 'b', name: 'x' }]);
+  maybeSame(['x', 'y', 'xy'].map((c) => ({ id: c, name: c.repeat(50_000) })).concat(['p', 'q'].map((c) => ({ id: c, name: `${c} `.repeat(50_000) }))));
   assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
 });
 

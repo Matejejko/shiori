@@ -28,6 +28,27 @@ export async function makeCover(blob, width = COVER_WIDTH) {
   }
 }
 
+/**
+ * What a cover looks like, whatever its size and quality: is each of 16 × 16 squares lighter than the one to its right?
+ * (each the average of 8 × 8 dots: browsers shrink a picture that far in different ways). 256 bits, see sameLook.
+ */
+export async function coverLook(blob) {
+  const bmp = await createImageBitmap(blob), g = new OffscreenCanvas(136, 128).getContext('2d');
+  g.drawImage(bmp, 0, 0, 136, 128);
+  bmp.close();
+  const px = g.getImageData(0, 0, 136, 128).data, light = new Float64Array(17 * 16), look = new Uint32Array(8);
+  for (let n = 0; n < 136 * 128; n++) light[(n / 136 >> 3) * 17 + (n % 136 >> 3)] += 0.3 * px[n * 4] + 0.59 * px[n * 4 + 1] + 0.11 * px[n * 4 + 2];
+  for (let i = 0; i < 256; i++) if (light[i + (i >> 4)] > light[i + (i >> 4) + 1]) look[i >> 5] |= 1 << (i & 31);
+  return look;
+}
+const ones = (n) => { n -= (n >>> 1) & 0x55555555; n = (n & 0x33333333) + ((n >>> 2) & 0x33333333); return Math.imul((n + (n >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+/** Nearly the same picture: at most 60 of the 256 bits differ (one cover from two sites: 22; the nearest two different covers of a real library: 92). */
+export function sameLook(a, b) {
+  let n = 0;
+  for (let i = 0; i < 8 && n <= 60; i++) n += ones(a[i] ^ b[i]);
+  return n <= 60;
+}
+
 // Cover URLs come from pages and synced data: never let one reach this machine or the home network.
 // shortcut: a public DNS name that resolves to a private address still passes (no DNS API in extensions)
 const V4 = '(?:(?:0|127|10)\\.\\d+|192\\.168|169\\.254|172\\.(?:1[6-9]|2\\d|3[01])|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))\\.\\d+\\.\\d+';

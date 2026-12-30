@@ -64,6 +64,20 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
   assert.ok(added > 0);
   await until('every series on the page, with covers', async (n) => document.querySelectorAll('#grid .tile').length === n && document.querySelectorAll('#grid img.art').length > 0, added);
 
+  // Duplicates: one cover in two sizes is seen as one (every browser shrinks a picture its own way)
+  const pics = await f.run(async () => [240, 900].map((w) => {
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: w * 1.5 }), g = c.getContext('2d');
+    let n = 7;
+    const r = () => (n = (n * 48271) % 2147483647) / 2147483647;
+    for (let i = 0; i < 60; i++) { g.fillStyle = `rgb(${r() * 255} ${r() * 255} ${r() * 255})`; g.fillRect(r() * w * 0.9, r() * w * 1.4, r() * w * 0.4, r() * w * 0.4); }
+    return c.toDataURL('image/png').split(',')[1];
+  }));
+  const [one, two] = (await ok('library')).entries.filter((e) => (e.type ?? 1) === 1);
+  for (const [i, e] of [one, two].entries()) await ok('uploadCover', { id: e.id, b64: pics[i] });
+  await f.run(async () => document.querySelector('#menu [data-tab=duplicates]').click());
+  await until('the two with one cover', async (names) => [...document.querySelectorAll('#duplicates .card')].some((c) => /^Nearly the same.* cover$/.test(c.querySelector('h2').textContent) && names.every((n) => [...c.querySelectorAll('strong')].some((s) => s.textContent === n))), [one.name, two.name]);
+  await f.run(async () => document.querySelector('#folderTabs button[data-folder=""]').click());
+
   // a chapter typed with a comma
   await f.run(async () => { document.querySelector('#addSeries').showModal(); document.querySelector('#addForm [name=chap]').focus(); });
   await f.type('10,5');

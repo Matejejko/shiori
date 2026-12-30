@@ -160,7 +160,9 @@ the library meanwhile):
   that is no real day is left empty, with a warning; no *Last read*: read at no known time, not now). Each
   address goes through the same rules as Pin (built-in sites, or the page's host and path; `www.` or not is
   one series). *Umineko Episode 1* at `/manga/umineko-episode-1-…` is a series, not chapter 1 of `/manga/umineko`: the name in
-  the row says so. Where it doesn't, a second row that would become a chapter of the first is left out, with a warning. A series you have gets only a further chapter; everything else of it stays. A row without a
+  the row says so. Where it doesn't, a second row that would become a chapter of the first is left out, with a warning. An address that ends in the
+  chapter (`/solo-leveling-chapter-5`) is that chapter, also when the row is named *Solo Leveling Chapter 5* (the page's title, from a
+  bookmark); only in Shiori's own export, where every address is a series', it is the series. A series you have gets only a further chapter; everything else of it stays. A row without a
   usable address, or with a tracker's page (MyAnimeList, AniList, MangaUpdates, Kitsu, Anime-Planet,
   Kenmei, MangaBaka), is left out and named in Warnings. New series get ids from their address, so the dry
   run and the import agree, and their fields are dated 0: the same series pinned on your other computer

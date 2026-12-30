@@ -6,6 +6,7 @@ import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl, chapterUrl } from './adapters.js';
 import { SITES } from './sites.js';
+import { sameLook } from './cover.js';
 import { HIATUS, PLANNED, COMPLETED } from './labels.js';
 import { seenFor, inOrder, locator } from './tracker.js'; // (tracker.js imports this file too: used at call time only)
 
@@ -504,14 +505,47 @@ export function sameTitles(entries) {
   return [...by.values()].filter((g) => g.length > 1);
 }
 
+/** At most `k` letters (or words) added, dropped or changed from a to b. */
+const near = (a, b, k, i = 0, j = 0) => {
+  while (i < a.length && a[i] === b[j]) { i++; j++; }
+  if (i === a.length || j === b.length) return a.length - i + b.length - j <= k;
+  return k > 0 && (near(a, b, k - 1, i + 1, j + 1) || near(a, b, k - 1, i + 1, j) || near(a, b, k - 1, i, j + 1));
+};
 /**
- * Keep one series of the same title: it goes on to the furthest chapter read of them, the `others` go to the trash.
+ * Pairs that may be one series under two titles, for you to look at: one word more or less (of four or more), up to two
+ * other letters (of ten or more), or nearly the same cover. Not two with other numbers ("Part 2"), nor the ones sameTitles finds.
+ * shortcut: compares every two series: 137 take 2 ms, 5,000 take 1.5 s; index the titles if libraries get that big
+ * @param {Map<string, Uint32Array|null>} looks  cover key -> cover.coverLook
+ * @returns {{pair: object[], title: boolean, cover: boolean}[]}
+ */
+export function maybeSame(entries, looks = new Map()) {
+  const all = [...entries].map((e) => {
+    const t = titleKey(e.name), words = String(e.name ?? '').slice(0, 300).replace(/['’`]/g, '').split(/[^\p{L}\p{N}\p{M}]+/u).map(titleKey).filter(Boolean);
+    return { e, t, words, type: e.type ?? 1, nums: t.replace(/\P{Nd}/gu, ''), look: looks.get(e.img), alike: 0 };
+  }).filter((x) => x.t);
+  const out = [];
+  for (const [i, a] of all.entries()) for (let j = i + 1; j < all.length; j++) {
+    const b = all[j];
+    if (a.type !== b.type || a.t === b.t) continue;
+    const few = Math.min(a.words.length, b.words.length), cover = !!a.look && !!b.look && sameLook(a.look, b.look);
+    const title = a.nums === b.nums && ((few >= 4 && Math.abs(a.words.length - b.words.length) === 1 && near(a.words, b.words, 1))
+      || (Math.min(a.t.length, b.t.length) >= 10 && Math.abs(a.t.length - b.t.length) <= 2 && near(a.t, b.t, 2)));
+    if (cover) { a.alike++; b.alike++; }
+    if (title || (cover && a.alike < 3 && b.alike < 3)) out.push({ a, b, title, cover }); // (counted so far: a shared picture must not fill the memory with pairs)
+  }
+  // one picture on many series is the site's own ("no cover", its logo), no sign that they are one
+  return out.map(({ a, b, title, cover }) => ({ pair: [a.e, b.e], title, cover: cover && a.alike < 3 && b.alike < 3 })).filter((x) => x.title || x.cover);
+}
+
+/**
+ * Keep one of what Duplicates shows as the same series: it goes on to the furthest chapter read of them, the others go to
+ * the trash. `shown`: their titles by id, as you saw them: one renamed, moved or deleted since is left alone.
  * Forward only, like reading: a chapter further on from another computer still wins. Returns how many went.
  */
-export function keepOne(lib, id, others, now = Date.now()) {
-  const group = sameTitles(lib.entries.values()).find((g) => g.some((e) => e.id === id)) || [];
-  const rest = group.filter((e) => e.id !== id && others.includes(e.id)); // only what you saw, and only while it still is the same title
-  if (!rest.length) throw new Error('These are no longer the same title in your library: look at the list again.');
+export function keepOne(lib, id, shown, now = Date.now()) {
+  const asSeen = (x) => lib.entries.has(x) && lib.entries.get(x).name === shown[x];
+  const rest = asSeen(id) ? Object.keys(shown).filter((x) => x !== id && asSeen(x)).map((x) => lib.entries.get(x)) : [];
+  if (!rest.length) throw new Error('These have changed in your library meanwhile: look at the list again.');
   const day = Math.max(...[lib.entries.get(id), ...rest].map((e) => e.progress?.ts || 0));
   if (setProgress(lib, id, Math.max(...rest.map((e) => (Number.isFinite(e.progress?.chap) ? e.progress.chap : -1))), { now })) {
     const e = lib.entries.get(id); // no reading today: last read the newest day of them (never before its own: a correction of it would win)

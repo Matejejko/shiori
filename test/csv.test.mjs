@@ -261,6 +261,20 @@ test('a title with "Episode 1" in it is a series, no chapter of a shorter one: t
   assert.deepEqual([list(one.lib), one.summary.dropped], [[['/solo', 4]], 0]);
 });
 
+test('a row named like a chapter\'s page ("Solo Leveling Chapter 5", a bookmark) is that chapter of the series, not a series; Shiori\'s own CSV keeps a series that is named so', () => {
+  const row = (n, title = `Solo Leveling Chapter ${n}`) => `${title},https://toons.example/solo-leveling-chapter-${n}/,${n}\n`, head = 'Name,Address,Chapter\n';
+  const list = (l) => [...l.entries.values()].map((e) => [e.name, e.slug, e.progress.chap]);
+  const has = emptyLibrary();
+  addEntry(has, { siteId: 'toons.example', slug: '/solo-leveling', name: 'Solo Leveling', folder: 1, progress: { chap: 3, ts: 5 }, ts: 5, createTs: 5, id: 'AAAAAAAAA1' }, 5);
+  assert.deepEqual(list(planCsv(has, head + row(5) + row(6), NOW).lib), [['Solo Leveling', '/solo-leveling', 6]]);
+  const { lib, summary } = planCsv(emptyLibrary(), head + row(5) + row('6-5', 'Solo Leveling - Chapter 6.5').replace(',6-5', ',6.5'), NOW);
+  assert.deepEqual([list(lib), summary.problems], [[['Solo Leveling Chapter 5', '/solo-leveling', 6.5]], []]);
+  // pinned as a series of its own (its chapters are under its address): there and back
+  const own = emptyLibrary();
+  addEntry(own, { siteId: 'toons.example', slug: '/final-chapter-3', name: 'Final Chapter 3', folder: 1, progress: { chap: 9, ts: 5 }, ts: 5, createTs: 5, id: 'AAAAAAAAA2' }, 5);
+  assert.deepEqual(list(planCsv(emptyLibrary(), libraryCsv(own), NOW).lib), list(own));
+});
+
 test('Export CSV: a NUL in front does not hide a formula (LibreOffice drops it, and ran what came after)', () => {
   const lib = emptyLibrary();
   addEntry(lib, { siteId: 'arena', slug: 'solo', name: '\0=1+41', folder: 1, tags: ['\0=2+2x', 'a;\0=3+3'], ts: 5, createTs: 5, id: 'AAAAAAAAA1' }, 5);

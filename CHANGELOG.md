@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+It syncs with 0.7 and 0.8, so you can update your computers in any order.
+
+### New
+
+- **Duplicates finds more:** below the series with the same title, it lists pairs that may be the same: a title that differs by
+  a word or a letter or two (*You're the Last Lamp I Can Carry* and *You're the Last Lamp I Carry*), or nearly the same cover. You
+  decide: nothing is merged by itself.
+
+### Fixes
+
+- **CSV: a row named after a chapter's page** (*Solo Leveling Chapter 5*, as a bookmark is) counts as that chapter of the series
+  again. 0.8.3 made it a series of its own, which never got new chapters. If you have such series from a CSV, delete them.
+
 ## 0.8.3
 
 Fixes from an audit of 0.8.2. **Update soon:** the first fix under *Security* closes a hole that 0.8.2 has. It syncs with

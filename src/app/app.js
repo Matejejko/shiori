@@ -101,6 +101,7 @@ export async function load() {
     for (const k of part) if (state.covers[k] === null) delete state.covers[k]; // not here (yet): asked again next time
     fillCovers();
   }
+  if (keys.length && !$('tab-duplicates').hidden) renderDuplicates(); // it compares them
 }
 
 let pillWas = null;

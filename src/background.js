@@ -1682,11 +1682,11 @@ const handlers = {
     });
   },
   // Duplicates: this one stays, the others go to the trash
-  async keepOne({ id, others }) {
+  async keepOne({ id, shown }) {
     await syncFirst(); // kept on your other computer already: with another one kept here, both would be in the trash
     const moved = await store.withLock(async () => {
       const lib = await store.loadLibrary(), was = lib.entries.get(id)?.progress?.chap;
-      keepOne(lib, id, others);
+      keepOne(lib, id, shown);
       await store.saveLibrary(lib);
       return lib.entries.get(id).progress?.chap !== was && canCheck(lib.entries.get(id));
     });
