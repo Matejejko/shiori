@@ -250,7 +250,7 @@ export function mergeSeen(a, b) {
       out.set(k, m);
     }
   }
-  const newest = Math.max(0, ...[...out.values()].map((r) => r.ts));
+  const newest = [...out.values()].reduce((m, r) => Math.max(m, r.ts), 0); // (not spread: a broken file's 130,000 would overflow the call)
   const keep = [...out].filter(([, r]) => r.ts > newest - SEEN_TTL)
     .sort((x, y) => cmp(y[1].ts, x[1].ts) || cmp(x[0], y[0])).slice(0, SEEN_MAX);
   return Object.fromEntries(keep.sort((x, y) => cmp(x[0], y[0])));
@@ -360,8 +360,13 @@ export function mergeLibraries(base, other) {
     meta.set(id, m.meta);
   }
   const folds = new Set([...(base.folds || []), ...(other.folds || [])]);
-  dedupeSeries(entries, meta, tombs, dead, folds);
   const trash = mergeTrash(base.trash, other.trash);
+  // you deleted the series after a folded copy was last read or edited (on a device that was off since): that copy stays
+  // deleted too, also when you have pinned the series again (merged into the new pin, its old chapter came back)
+  const deleted = new Map();
+  for (const { e, at } of Object.values(trash)) if (e) deleted.set(seriesKey(e), Math.max(at, num(deleted.get(seriesKey(e)))));
+  for (const [id, { entry: e }] of dead) if (Math.max(num(e.ts), num(e.progress?.ts)) < num(deleted.get(seriesKey(e)))) dead.delete(id);
+  dedupeSeries(entries, meta, tombs, dead, folds);
   for (const [id, v] of Object.entries(trash)) if (v.e && entries.has(id)) trash[id] = { at: v.at, gone: v.at }; // live again (a replace import): not in the trash
   const [first, second] = num(other.layoutTs) > num(base.layoutTs) ? [other, base] : [base, other];
   const order = [];

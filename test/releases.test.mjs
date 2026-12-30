@@ -122,3 +122,22 @@ test('a newer latest chapter does not keep the old chapter\'s link fields', asyn
   const out = applyChapters(e, [{ chap: 12, slug: 'c-12' }, { chap: 11, slug: 'c-11' }], 1000);
   assert.deepEqual(out.latest, { cycle: 2, chap: 12, ts: 1000 });
 });
+
+test('applyChapters: a next chapter found while the clock ran ahead does not come back at a sync over the one found later', async () => {
+  const { mergeEntry } = await import('../src/lib/merge.js');
+  const { withField } = await import('../src/lib/mangapin.js');
+  const read = (e, chap, ts) => withField(withField(e, 'progress', { chap, ts }), 'ts', Math.max(ts, e.ts));
+  const start = { id: 'AAAAAAAAA1', siteId: 'arena', slug: 'x', name: 'X', folder: 1, tags: [], progress: { chap: 5, ts: 10 }, ts: 10, createTs: 10 };
+  const ahead = applyChapters(start, [{ chap: 6 }], 9e6);
+  const later = applyChapters(read(ahead, 6, 1000), [{ chap: 6 }, { chap: 7 }], 2000);
+  assert.equal(later.next.chap, 7);
+  assert.ok(later.ts >= later.next.ts);
+  assert.equal(mergeEntry(ahead, { r: 10 }, later, { r: 10 }).entry.next.chap, 7);
+});
+
+test('applyChapters: a chapter address that is no text (a site\'s JSON may say anything) is left out: nested deep, it stopped every sync', () => {
+  let slug = 'x';
+  for (let i = 0; i < 5000; i++) slug = [slug];
+  const out = applyChapters(E(), [{ chap: 11, slug }], 500);
+  assert.deepEqual([out.latest.chap, out.next], [11, { chap: 11, ts: 500 }]);
+});

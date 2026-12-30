@@ -24,7 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.8.1'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '0.8.2'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -60,10 +60,11 @@ async function ensureAlarms() {
   const want = { sync: SYNC_PERIOD_MIN, releases: RELEASE_TICK_MIN };
   for (const [name, period] of Object.entries(want)) {
     const a = await api.alarms.get(name);
-    if (!a || a.periodInMinutes !== period) api.alarms.create(name, { periodInMinutes: period, delayInMinutes: 1 });
+    // (set while the clock ran ahead, it would stay that far away)
+    if (!a || a.periodInMinutes !== period || a.scheduledTime > Date.now() + period * 60e3) api.alarms.create(name, { periodInMinutes: period, delayInMinutes: 1 });
   }
 }
-api.runtime.onInstalled.addListener(() => { ensureAlarms(); updateBadge(); });
+api.runtime.onInstalled.addListener(({ reason }) => { ensureAlarms(); updateBadge(); if (reason === 'update') openChapters().catch(() => {}); });
 api.runtime.onStartup.addListener(() => { ensureAlarms(); updateBadge(); scheduleSync(SYNC_DEBOUNCE_MS); });
 ensureAlarms();
 // a worker killed mid-sync must not leave "Syncing…" forever: not in storage, not on a page open meanwhile
@@ -132,7 +133,9 @@ async function addNotices(list) {
 // the newest 20, skips going first: there is one per series, and new chapters looked at with the box off make many
 function newest20(list) {
   const out = [...list];
-  while (out.length > 20) { const i = out.findIndex((n) => n.kind === 'skipped'); out.splice(i < 0 ? 0 : i, 1); }
+  // (then what an import or sync brought back; sync, a quiet site and an update are told only once)
+  const first = (...kinds) => out.findIndex((n) => kinds.includes(n.kind));
+  while (out.length > 20) { const i = first('skipped'); out.splice(i < 0 ? Math.max(0, first('progress', 'restored')) : i, 1); }
   return out;
 }
 // one change at a time: two at once (a sync's and the daily checks') each wrote back the list it read, losing the other's
@@ -209,22 +212,28 @@ async function davFromSettings() {
   return new WebDav({ url: cfg.davUrl, user: cfg.user, token });
 }
 
-// Chrome stops a worker that has called no extension API for 30 s, and waiting on a fetch doesn't count: long
+// Chrome and Firefox stop a background that has called no extension API for 30 s, and waiting on a fetch doesn't count: long
 // network work calls one every 20 s
 function keepingAlive(work) {
   const t = setInterval(() => api.runtime.getPlatformInfo().catch(() => {}), 20e3);
   return work().finally(() => clearInterval(t));
 }
 
-async function syncFailed(err, dav) {
-  // another password or server was saved while this one was being asked: its answer says nothing about the new one
+/** Another password or server was saved while this one was being asked: its answer, or what it now holds, says nothing about the new one. */
+async function settingsChanged(dav) {
   const now = dav && await davFromSettings().catch(() => null);
-  if (now && (now.root !== dav.root || now.auth !== dav.auth)) {
-    await store.setSyncState({ running: false });
-    return { ok: false, error: 'The sync settings changed meanwhile: sync again.' };
-  }
+  if (!now || (now.root === dav.root && now.auth === dav.auth)) return null;
+  await store.setSyncState({ running: false, dirsOk: false, etag: null, coversOk: false, snapDay: null }); // (as Save sets it)
+  scheduleSync();
+  return { ok: false, error: 'The sync settings changed meanwhile: sync again.' };
+}
+const SYNC_WORKS = { failSince: 0, fails: 0, failTold: false };
+async function syncFailed(err, dav) {
+  const changed = await settingsChanged(dav);
+  if (changed) return changed;
   const error = String(err && err.message || err), st = await store.getSyncState();
-  await store.setSyncState({ lastError: error, running: false, failSince: st.failSince || Date.now(), fails: (st.fails || 0) + (navigator.onLine === false ? 0 : 1), ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
+  if (err?.synced) await dropNotice('sync'); // only a cover: what you read does reach your other computers
+  await store.setSyncState({ lastError: error, running: false, ...(err?.synced ? SYNC_WORKS : { failSince: st.failSince || Date.now(), fails: (st.fails || 0) + (navigator.onLine === false ? 0 : 1) }), ...(err && err.kind === 'auth' ? { authPaused: true } : {}) });
   console.warn('[shiori sync] failed:', error);
   return { ok: false, error };
 }
@@ -250,14 +259,17 @@ function runSync(reason) {
     if (!dav) return { skipped: 'not configured' };
     await store.setSyncState({ lastAttempt: Date.now(), running: true });
     broadcast({ type: 'sync', running: true });
-    const found = [], back = []; // per merge, inside the lock: an import or edit while the sync ran is not a surprise
+    let told = Promise.resolve();
     try {
       // (a new device's covers at 0.6 s each, or one big upload on a slow link, would be cut off every time)
       const stats = await keepingAlive(() => syncOnce({ store, dav, log: (s) => console.info('[shiori sync]', s), onMerge: (local, m) => {
-        found.push(...surprises(local, m));
-        for (const e of m.entries.values()) if (cameBack(local.entries.get(e.id), e)) back.push(e.id); // (your other computer's check found it)
+        // per merge, inside the lock: an import or edit while the sync ran is not a surprise. Told at once: the merge is saved, and the worker may stop during the covers
+        const found = surprises(local, m), back = [...m.entries.values()].filter((e) => cameBack(local.entries.get(e.id), e)).map((e) => e.id); // (your other computer's check found it)
+        told = told.then(() => addNotices(found)).then(() => tellHiatus(back)).catch((e) => console.warn('[shiori notices]', e));
       } }));
-      await store.setSyncState({ running: false, authPaused: false, failSince: 0, fails: 0, failTold: false });
+      const changed = await settingsChanged(dav);
+      if (changed) return changed;
+      await store.setSyncState({ running: false, authPaused: false, ...SYNC_WORKS });
       await dropNotice('sync');
       await adopt();
       return { ok: true, stats };
@@ -265,7 +277,7 @@ function runSync(reason) {
       return await syncFailed(err, dav);
     } finally {
       // a merge is saved as it happens: its notices stand even when a later step of this sync failed
-      await addNotices(found).then(() => tellHiatus(back)).catch((e) => console.warn('[shiori notices]', e));
+      await told;
       broadcast({ type: 'sync', running: false });
       updateBadge();
     }
@@ -402,7 +414,7 @@ async function showIndicator(tabId, url, again = true, loaded = undefined) {
 // Chapters the box saw on a series' pages ([{chap, url}]: every group's uploads, every list page you
 // opened), pinned or not, for this browser session. A chapter page may know only its own group's next
 // chapter (comix: none at the end of one group's run, even when another group has it); Next comes from
-// here then. The newest LISTED_MAX series are kept, and at most 20,000 chapters in all: session storage
+// here then. The newest LISTED_MAX series are kept, and 4 MB in all (some 20,000 chapters): session storage
 // holds 10 MB, and Undo and the background tabs keep theirs there too. A list of [key, chapters], newest
 // last: storage keeps a list's order, but Chromium hands an object back with its keys sorted.
 const LISTED_MAX = 30;
@@ -415,15 +427,15 @@ const listedKey = (url) => { const s = seriesOf(url); return s && s.slug !== '/'
 /** Add this page's chapters of the series to what is remembered (`had`); no write when nothing is new. */
 async function rememberListed(key, mine, had) {
   const known = new Set(had.map((c) => c.url));
-  const add = [...new Map(mine.filter((c) => !known.has(c.url)).map((c) => [c.url, c])).values()];
+  const add = [...new Map(mine.filter((c) => !known.has(c.url) && c.url.length <= 1000 /* (longer: a page made to fill it) */).map((c) => [c.url, c])).values()];
   if (!key || !add.length) return;
   await inTurn(async () => {
     const all = await listedAll(), now = new Set(add.map((c) => c.url)); // (another tab of the series may have added them since)
     const merged = [...add, ...(Array.isArray(all.get(key)) ? all.get(key) : []).filter((c) => !now.has(c.url))].slice(0, 3000);
     all.delete(key); all.set(key, merged);
     const keep = [];
-    let room = 20000;
-    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.length; }
+    let room = 4e6; // bytes, as Chrome counts them: each chapter its address and 168
+    for (const [k, list] of [...all].reverse()) { if (keep.length >= LISTED_MAX || room <= 0) break; keep.unshift([k, list]); room -= list.reduce((n, c) => n + c.url.length + 168, 0); }
     await api.storage.session.set({ listed: keep }).catch(() => {});
   });
 }
@@ -573,6 +585,18 @@ api.tabs.onActivated.addListener(({ tabId }) => {
   api.storage.session.get(waitKey(tabId)).then((r) => { if (r[waitKey(tabId)]) startDwell(tabId, r[waitKey(tabId)]); }, () => {});
 });
 
+/** After an update: the chapters already open count and get their box like any other. Their pages don't load again. */
+async function openChapters() {
+  const got = await boxData().catch(() => undefined);
+  for (const t of await api.tabs.query({})) {
+    if (t.discarded || t.status !== 'complete' || !/^https?:/.test(t.url || '') || lastSeen.has(t.id)) continue;
+    lastSeen.set(t.id, t.url);
+    setWaiting(t.id, t.url);
+    if (t.active) startDwell(t.id, t.url);
+    showIndicator(t.id, t.url, true, got);
+  }
+}
+
 /** Save the read on this page (pinned: progress; not pinned: the read-before-pin memory). */
 // Undo of an automatic save, one key per tab: {url, id, prev, prevSlug, chap, undone?} in session storage
 // (the worker sleeps after ~30 s idle; an in-memory map would be gone by the time you press Undo)
@@ -678,7 +702,12 @@ async function noteSkip(far, url, why) {
     return newest20([...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: url.split('#')[0], nid: `${now}-s-${far.id}`, at: now, ...(why ? { why } : {}) }]);
   });
 }
-api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
+api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); since.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
+// Chrome gives a tab it puts to sleep another id: its Undo and its question go along, or a chapter you took back counts again
+api.tabs.onReplaced?.addListener(async (now, was) => {
+  const [undo, held] = [await getUndo(was), await getHeld(was)];
+  setUndo(now, undo); setHeld(now, held); setUndo(was, null); setHeld(was, null);
+});
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
@@ -725,19 +754,28 @@ async function readPage(res, host) {
  */
 const movedTo = new Map(); // siteId -> a domain of its own it redirected to during this run
 const byTab = new Set(); // hosts that answered through a tab: asked that way first
+const bareHost = (h) => h.replace(/^www\./, '');
+/** Is this host the site, for asking through a tab? Only its domains Shiori knows and the one in use: anyone can own another of its name (comix.click), and would be told your series and believed. */
+const onSite = (siteId, host) => [...ownHosts(siteId), getAdapter(siteId)?.host || siteId].some((h) => bareHost(h) === bareHost(host));
+/** Can a tab of the site ask for this address? Only for the site's own: a page may not read another host (api.…), and a page you pin must not make another site you are signed in to answer (its cover's address). */
+const tabCanAsk = (url, siteId) => !siteId || onSite(siteId, new URL(url).hostname);
 /**
  * A page (or with `image` a picture, as base64) of a site whose bot check stops Shiori, asked for by a tab you have open there: with your browser's own pass, got
- * when you opened the site (it counts in that site's tabs only). Null without such a tab, or when it gave no answer.
+ * when you opened the site (it counts in that site's tabs only). Null without such a tab; { silent: why } when it gave no answer.
  */
 async function throughTab(url, siteId, image = false) {
+  if (!tabCanAsk(url, siteId)) return null;
   const u = new URL(url), at = (t) => { try { return new URL(t.url).hostname; } catch { return ''; } };
+  let silent = null;
   for (let i = 0; i < 2; i++) { // (twice: the tab may be going on to its next page)
-    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => /^https?:/.test(t.url || '') && !t.discarded && !t.incognito);
-    // you may read on another of the site's domains: that one is asked
-    const tab = tabs.find((t) => at(t) === u.hostname) || (getAdapter(siteId)?.host === u.hostname ? tabs.find((t) => isFamily(siteId, at(t))) : null);
-    if (!tab) return null;
-    const asked = new URL(u.pathname + u.search, tab.url).href;
-    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, args: [asked, PAGE_MAX, image], func: async (url, max, image) => {
+    // the one you used last first: an old one may be asleep, and never answer
+    const tabs = (await api.tabs.query({}).catch(() => [])).filter((t) => (t.url || '').startsWith(`${u.protocol}//`) /* http: anyone on the way can answer */ && !t.discarded && !t.incognito).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    let there = tabs.filter((t) => at(t) === u.hostname);
+    if (!there.length && siteId) there = tabs.filter((t) => onSite(siteId, at(t))); // you may read on another of the site's domains: that one is asked
+    const tab = there[i] ?? there[0];
+    if (!tab) return silent && { silent };
+    const asked = new URL(tab.url).origin + u.pathname + u.search;
+    const r = await Promise.race([sleep(25000), api.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true, args: [asked, PAGE_MAX, image], func: async (url, max, image) => {
       try {
         const r = await fetch(url, { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
         const got = { url: r.url, status: r.status, ok: r.ok, redirected: r.redirected };
@@ -745,12 +783,13 @@ async function throughTab(url, siteId, image = false) {
         const blob = await r.blob();
         if (!r.ok || blob.size > max) return got;
         return { ...got, text: await new Promise((done, fail) => { const f = new FileReader(); f.onload = () => done(f.result); f.onerror = fail; f.readAsDataURL(blob); }) };
-      } catch { return null; }
-    } }).then((x) => x?.[0]?.result, () => null)]);
-    if (r) return { ...r, asked };
+      } catch (e) { return { silent: String(e?.message || e) }; }
+    } }).then((x) => x?.[0]?.result, (e) => ({ silent: String(e?.message || e) }))]);
+    if (r && !r.silent) return { ...r, asked };
+    silent = (r?.silent || 'it took too long').slice(0, 100);
     await sleep(1500);
   }
-  return null;
+  return { silent };
 }
 
 async function fetchText(req, siteId = null, got = {}) { // got.url: the address that answered
@@ -763,14 +802,14 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
   lastHit.set(host, at);
   if (at > now) await sleep(at - now);
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 25000);
+  let t;
   const fail = (msg, kind, extra) => Object.assign(new Error(msg), { kind, ...extra });
-  const open = () => ((req.method || 'GET') === 'GET' ? throughTab(req.url, siteId) : null);
+  const get = (req.method || 'GET') === 'GET', open = () => (get ? throughTab(req.url, siteId) : null);
   try {
-    let res = byTab.has(host) ? await open() : null, text = res?.text;
+    let own = byTab.has(host) ? await open() : null, res = own?.asked ? own : null, text = res?.text;
     // no-store: pages Shiori only reads as text (a site's domain list, a series page) never land in the
     // browser's disk cache, where a virus scanner may flag a page it never showed you
-    if (!res) try { res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
+    if (!res) try { t = setTimeout(() => ctrl.abort(), 25000); res = await fetch(req.url, { method: req.method || 'GET', headers: req.headers, body: req.body, credentials: 'omit', cache: 'no-store', signal: ctrl.signal }); }
     catch (err) { throw fail(`${host} is not answering (${err && err.name === 'AbortError' ? 'it timed out' : 'no connection'})`, 'down'); }
     // sent on to this machine or the home network: what answered there is not read (a page there is no series)
     if (res.url && privateUrl(res.url)) {
@@ -779,8 +818,8 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     }
     text ??= await readPage(res, host);
     if (!res.asked && failKind({ requested: req.url, res, text }) === 'blocked') {
-      const own = await open();
-      if (own) { res = own; text = own.text; }
+      own ??= await open();
+      if (own?.asked) { res = own; text = own.text; }
     }
     if (res.asked) { if (isBlockedPage(text)) byTab.delete(host); else byTab.add(host); }
     const to = (() => { try { return new URL(res.url || req.url); } catch { return null; } })();
@@ -790,7 +829,7 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
     if (family) movedTo.set(siteId, to.hostname);
     const kind = failKind({ requested: res.asked || (family ? to.href : req.url), res, text });
     if (kind === 'moved') throw fail(`${host} sends Shiori to ${to ? to.host + to.pathname : 'another page'}: the site may have moved`, 'moved', { to: to && to.href, text });
-    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), which Shiori can't pass. Open the site in a tab: Shiori then checks through it`, 'blocked');
+    if (kind === 'blocked') throw fail(`${host} answered with a bot check (Cloudflare), ${!own ? `which Shiori can't pass${get && tabCanAsk(req.url, siteId) ? '. Open the site in a tab: Shiori then checks through it' : ''}` : own.silent ? `and your tab there gave Shiori no answer (${own.silent}). Reload that tab, then check again` : `also through your tab there (HTTP ${own.status}). Reload that tab, then check again`}`, 'blocked');
     if (kind === 'busy') throw fail(`${host} asks Shiori to slow down (HTTP 429): its other series wait for the next check`, 'busy');
     if (!res.ok) throw fail(`HTTP ${res.status} from ${host}`, kind || 'error');
     got.url = res.url || req.url;
@@ -851,18 +890,26 @@ function releaseRun({ ids = null, force = false }) {
       ? ids.map((id) => lib.entries.get(id)).filter((e) => e && canCheck(e))
       : [...dueEntries(lib, { folder: cfg.releaseFolder, checked: relchk, interval: force ? 0 : undefined }),
         ...(force ? [] : dueEntries(lib, { folder: HIATUS, checked: relchk, interval: HIATUS_INTERVAL_MS }).filter(weekly))];
-    const results = [];
-    const sites = new Map(); // siteId -> {ok, gone, fail} in this run: whether the site itself works
+    // longest not asked first: a site you have open only for minutes a day comes round to all of them
+    due.sort((a, b) => (relchk[a.id] || 0) - (relchk[b.id] || 0));
+    const results = [], waiting = [];
+    const sites = new Map(); // siteId -> {ok: when it last worked, gone, fail} in this run: whether the site itself works
     if (!ids) movedTo.clear();
+    const off = async () => !ids && !force && !(await store.getConfig()).releaseChecks; // switched off in mid run
     for (const e of due) {
+      if (await off()) break;
       const st = sites.get(e.siteId) || { ok: 0, gone: 0, fail: null, inRow: 0, stop: false };
-      if (st.stop) continue; // its series wait for the next run (no check time, no error: they stay due)
+      // its series wait for the next run: no check time, so they stay due. Why they have no news is said of each
+      // (not after a 429: the site works)
+      if (st.stop) { if (st.fail.kind !== 'busy') waiting.push(e.id); continue; }
+      // asked by another run since this one began (the timer's, while you open the site)
+      if (!force && (await api.storage.local.get('relchk')).relchk?.[e.id] !== relchk[e.id]) continue;
       // its check time goes first: a series whose check kills the worker must not come first in every later run
       await noteChecks((chk) => { chk[e.id] = Date.now(); });
       let r;
       try { r = await checkOne(e); } catch (err) { r = { id: e.id, error: String(err.message || err), kind: err.kind || 'layout', to: err.to }; }
       results.push(r);
-      if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok++;
+      if (r.error) { st.fail = { at: Date.now(), kind: r.kind, error: r.error, ...(r.to ? { to: r.to } : {}) }; if (SITE_GONE.has(r.kind)) st.gone++; } else st.ok = Date.now();
       st.inRow = r.error && (SITE_GONE.has(r.kind) || r.kind === 'error') ? st.inRow + 1 : 0;
       // a site that refuses Shiori (429, a bot check), has stopped answering or fails (5xx) 3 times in a row is
       // not asked again this run: a dead site costs 25 s per series, and every other site's series wait behind it
@@ -888,8 +935,13 @@ function releaseRun({ ids = null, force = false }) {
         const h = all[siteId] || (all[siteId] = {});
         if (SITE_GONE.has(h.fail?.kind)) goneBefore.add(siteId);
         if (h.fail && Date.now() - h.fail.at > FORGET_FAIL_MS) delete h.fail; // nothing there was asked since: this is a new failure
-        if (st.ok) { h.ok = Date.now(); delete h.fail; delete h.told; } else if (st.fail) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at, runs: (h.fail?.runs || 0) + (ids ? 0 : 1) };
+        if (st.ok) { h.ok = st.ok; delete h.fail; delete h.told; }
+        // (a bot check that came back in the middle of a run: opening the site must go on with the rest)
+        if (st.fail && (!st.ok || (st.stop && st.fail.kind === 'blocked'))) h.fail = { ...st.fail, since: h.fail?.since || h.fail?.at || st.fail.at, runs: (h.fail?.runs || 0) + (ids ? 0 : 1) };
       }
+    });
+    if (waiting.length) await noteChecks((chk, errs) => {
+      for (const id of waiting) if (chk[id] === relchk[id]) { const { at, error } = sites.get(lib.entries.get(id).siteId).fail; errs[id] = { at, error }; }
     });
     // a site that answers again has not moved; one failure is no move (a single series' check, or the only one due, timed
     // out): looked for elsewhere after 3 in a row, or when it failed the run before too
@@ -901,7 +953,7 @@ function releaseRun({ ids = null, force = false }) {
       for (const m of [chk, errs, locked]) for (const id of Object.keys(m)) if (!live.has(id)) delete m[id];
       if (!ids) for (const id of Object.keys(errs)) if (!watched(live.get(id))) delete errs[id];
     });
-    await tellQuiet(sites, [...live.values()].filter((e) => watched(e) && canCheck(e)), !!ids);
+    if (!(await off())) await tellQuiet(sites, [...live.values()].filter((e) => watched(e) && canCheck(e)), !!ids);
     updateBadge();
     return { checked: results.length, changed: results.filter((r) => r.changed).length, errors: results.filter((r) => r.error) };
   }).finally(() => { runsGoing--; });
@@ -926,7 +978,7 @@ async function tellQuiet(sites, checked, asked) {
       const h = all[siteId];
       if (h.told || !quiet(h) || moved.includes(siteId) || oneOnly(siteId, h.fail.kind)) continue;
       h.told = true;
-      tell.push({ kind: 'quiet', id: siteId, name: getAdapter(siteId)?.name || siteId, why: h.fail.kind, since: h.fail.since, series: on(siteId) });
+      tell.push({ kind: 'quiet', id: siteId, name: getAdapter(siteId)?.name || siteId, why: h.fail.kind, tab: /\btab\b/.test(h.fail.error) /* a tab there helps */, since: h.fail.since, series: on(siteId) });
     }
   });
   await addNotices(tell);
@@ -937,6 +989,7 @@ async function tellQuiet(sites, checked, asked) {
 // number): learnt from their pages (title, chapter links) and chapter lists (adapters.learnChapters)
 
 const saveLearnt = () => api.storage.local.set({ chapterIds: learntChapters() }).catch(() => {});
+const since = new Map(); // tabId -> { url, at }: when its address was first looked at (chaptersOnPage: sure)
 /** Read what the open page says about its chapters, before it is tracked or gets the box. */
 async function learnFromPage(tabId, url) {
   const m = matchUrl(url);
@@ -945,7 +998,8 @@ async function learnFromPage(tabId, url) {
     title: document.title,
     links: [...document.querySelectorAll('a[href]')].slice(0, 3000).map((x) => [x.href, x.textContent.replace(/\s+/g, ' ').trim().slice(0, 80)]),
   }) }).catch(() => []);
-  if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, r.result))) await saveLearnt();
+  if (since.get(tabId)?.url !== url) since.set(tabId, { url, at: Date.now() });
+  if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, { ...r.result, sure: Date.now() - since.get(tabId).at > 20e3 }))) await saveLearnt();
 }
 /** A chapter page whose chapter is not known yet (its page may still be loading its title). */
 const unresolved = (url) => { const m = matchUrl(url); return !!(m && m.kind === 'chapter' && getAdapter(m.siteId)?.fromPage && (!m.slug || typeof m.chap !== 'number')); };
@@ -968,20 +1022,24 @@ function noteVisit(siteId) {
   visited.set(siteId, Date.now());
   updateHealth((all) => { (all[siteId] ||= {}).visit = Date.now(); }).catch(() => {});
 }
-const openChecks = new Map(); // siteId -> when they last began: once a minute at most, one after the other
+const openChecks = new Map(); // siteId -> did a page of it load since its check began? One check at a time
 /** A page of a site whose bot check stops Shiori has loaded: its series that wait for a check are checked through that tab (throughTab). */
 async function checkWhileOpen(url) {
   const cfg = await store.getConfig(), host = new URL(url).hostname, health = await healthAll();
-  const siteId = Object.keys(health).find((id) => health[id].fail?.kind === 'blocked' && (id === host || isFamily(id, host)));
-  if (!cfg.releaseChecks || !siteId || Date.now() - (openChecks.get(siteId) ?? 0) < 60e3) return;
-  openChecks.set(siteId, Infinity);
+  const siteId = Object.keys(health).find((id) => health[id].fail?.kind === 'blocked' && onSite(id, host));
+  if (!cfg.releaseChecks || !siteId) return;
+  if (openChecks.has(siteId)) { openChecks.set(siteId, true); return; }
+  openChecks.set(siteId, false);
+  let more;
   try {
     const { relchk = {}, relerr = {} } = await api.storage.local.get(['relchk', 'relerr']), lib = await store.loadLibrary();
     const due = (folder, interval) => dueEntries(lib, { folder, checked: relchk, interval });
     const failed = [...lib.entries.values()].filter((e) => relerr[e.id] && canCheck(e));
     const ids = [...failed, ...due(cfg.releaseFolder), ...(cfg.releaseFolder === HIATUS ? [] : due(HIATUS, HIATUS_INTERVAL_MS))].filter((e) => e.siteId === siteId).map((e) => e.id);
     if (ids.length) await runReleaseChecks({ ids: [...new Set(ids)] });
-  } finally { openChecks.set(siteId, Date.now()); }
+  } finally { more = openChecks.get(siteId); openChecks.delete(siteId); }
+  // the page that began it may have been the bot check itself; the one you got to then is the one that counts
+  if (more) await checkWhileOpen(url);
 }
 
 // Settings → Sites shows each site's own icon: fetched once (no cookies), kept a month, in storage.local.
@@ -1112,10 +1170,10 @@ function setCover(id, cover, { ifMissing = false } = {}) {
 /** A cover's image; one the site refuses Shiori (a bot check guards its images too) is asked for through a tab open there. */
 async function coverImage(url, siteId) {
   try { return await fetchImage(url); } catch (e) {
-    if (e.status !== 403 && e.status !== 503) throw e;
+    if ((e.status !== 403 && e.status !== 503) || !siteId || !tabCanAsk(url, siteId)) throw e;
     const r = await throughTab(url, siteId, true);
     if (r?.text) return new Blob([b64ToBytes(r.text)]);
-    throw new Error(`${new URL(url).hostname} refused Shiori the cover (HTTP ${r?.status ?? e.status}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);
+    throw new Error(`${new URL(url).hostname} refused Shiori the cover (${r?.silent || `HTTP ${r?.status ?? e.status}`}). ${r ? 'Reload' : 'Open'} the site in a tab and try again.`);
   }
 }
 
@@ -1127,7 +1185,7 @@ async function findCover(id, { ifMissing = false } = {}) {
   if (!src) throw new Error('No page to look for this series on.');
   // its address comes from a sync or an imported file: never look on this machine or the home network
   if (privateUrl(src)) throw new Error('This series\' page is on this machine or the home network: no cover lookup there.');
-  const img = coverFromResponse(e, await fetchText({ url: src }), src);
+  const img = coverFromResponse(e, await fetchText({ url: src }, e.siteId), src);
   if (!img) throw new Error('The site shows no cover for this series.');
   return setCover(id, await makeCover(await coverImage(img, e.siteId)), { ifMissing });
 }
@@ -1802,7 +1860,6 @@ const handlers = {
       plan.summary.syncWarning = syncWarning;
       if (apply) {
         if (planId && planId !== plan.summary.planId) throw new Error('PLAN_CHANGED: your library changed since the dry run (a sync ran). Review the new summary.');
-        // the push after a replace overwrites the server's library: keep its current copy first
         // the push after an import overwrites the server's library (a backup's deletes too): keep its copy first
         await store.setSyncState({ snapNext: true });
         const before = await store.loadLibrary(); // planImport may share objects with `lib`
@@ -2012,7 +2069,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!ext) return false;
   const h = msg && handlers[msg.type];
   if (!h) return false;
-  sitesReady.then(() => h(msg)).then(
+  // (Firefox stops the background after 30 s without an extension API call, an answer still owed or not)
+  keepingAlive(() => sitesReady.then(() => h(msg))).then(
     (r) => sendResponse({ ok: true, result: r }),
     (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }),
   );

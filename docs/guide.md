@@ -73,7 +73,8 @@ for self-hosted servers.
 - **Backups in your cloud:** with sync, your cloud keeps your library as it was before the first change of each day,
   and before an import (the newest 14 of each). ☰ → Import / Export → **Backups in your cloud…** lists them. Pick
   one and you see what would change, as with a file. **Replace** brings back series deleted since and deletes the
-  ones added since; **Merge** brings back no series you deleted. Neither turns back what you read or edited since.
+  ones added since; **Merge** brings back no series you deleted. Neither turns back what you read or edited
+  since (but with **Replace** a series you moved to another site since goes back to the old one).
 - **A site changed its domain?** When a site's checks keep failing, Shiori looks for its new domain and
   asks you before switching. To move a series to a different site yourself: its window → *Edit details*
   → **Site** → *Move to another site…*. For all of a site's series: ☰ → Sites → **Move all…** (see

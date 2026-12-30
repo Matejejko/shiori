@@ -51,7 +51,8 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   **alphabetically sorted keys**; strings keep each entry exactly as imported.
 - Unknown entry fields survive import → edit → sync → backup.
 - Covers referenced by a MangaPin entry but missing from its `imgs` (MangaPin loses some) are kept as
-  references and reported in the import dry run. Covers no entry references are not imported.
+  references and reported in the import dry run; a series you have keeps its cover then. Covers no entry references are
+  not imported.
 - `folder` and `type` are numbers (MangaPin's); ☰ → Settings → *Folder names* names the folders (synced), types are
   fixed (Comic, Novel, Anime).
 - `startTs` / `endTs` (MangaPin's Started / Finished dates) are set by Shiori itself, never overwritten
@@ -227,9 +228,11 @@ in the address, as MangaDex does, is still that chapter; a site's script
 flicking the address through chapters counts nothing, but one that moves it on a chapter every 5 s or
 more while you stay on the page counts each, as a reader that loads the next chapter as you scroll does).
 A page that did not load counts nothing: on the browser's own error page Shiori does nothing (Chrome; Firefox
-can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip.
+can't tell it apart), and where the site answered with an error (404, 503) the box asks, as for a skip
+(an old Firefox, 128 for one, doesn't tell Shiori about the error: such a page counts there).
 Where only the page's title names the chapter (Weeb Central, MangaDex, MangaFire) and it isn't there yet, Shiori
-looks again every 5 seconds, for a minute.
+looks again every 5 seconds, for a minute. A title that still names the chapter before (*next* inside the site's
+reader) is not believed for the first 20 seconds.
 Progress only moves forward, one chapter at a time by itself: the next chapter counts (any part of it,
 22 → 23 or 23.5; for a series you haven't started, chapter 0, 1 or 1.5), and so does the next chapter
 across a missing number (63 → 65: the box's **Next ch 65**, the page's own next link across one or two
@@ -345,7 +348,8 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   or a page's script); plain links only when they are one chapter on. On a series page **Start reading ch 1** (not started),
   **Continue ch 23** (the chapter after the one you reached), **Continue from ch 22** (no next chapter
   known: some sites' series pages list only the first and newest) or **Newest read ✓** (you read the
-  newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place.
+  newest chapter Shiori knows). The tab's › and the keyboard shortcut go to the same place
+  (the shortcut can't work comix's own chapter list: when only another group has the next chapter, it opens the series page).
 - **pinned:** the series name, folder and *Chapter 22 of 40* (*+18* new). On a chapter page: *reading*,
   then *saved* after 5 s; *re-reading* for an earlier one; *not saved* with **Save ch N** and **No** for a
   skip ahead (see How reading is tracked). Reading a new chapter of a series outside the release-check folder offers **Move to
@@ -458,9 +462,14 @@ Each one moves as described above.
 Some sites (comix since 2026-12) let no browser in before it passed a check (Cloudflare's *Just a moment…*). Shiori's own
 requests carry no cookies, so they are stopped, and Shiori doesn't try to pass the check. Your browser passes it when you
 open the site. So when a site answers with a bot check, Shiori looks for a tab you have open there (any page of the site,
-also on another of its domains; no private windows) and asks for the series page through it: the same as opening it
-yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way. Opening a page of such a site checks its waiting series at once. Without a tab there
-its series wait, and the message says to open the site. When the check wants an answer from you again, reload that tab.
+also on another of its domains that Shiori knows, not any domain of its name; `https` as the site's own address; no
+private windows) and asks for the series page through it: the same as opening it
+yourself, one page every 1.5 seconds. A cover such a site refuses is asked for the same way, if it is on
+the series' own site: a page can't have another site you are signed in to asked for an address of its choice. As soon as such a site lets you in, its waiting series are checked, the one
+not asked for the longest first; closed half way, the site goes on with the rest the next time you open it. Without a tab
+there its series wait, and the message says to open the site. When the check wants an answer from you again, reload that
+tab. A tab can't help where the chapter list comes from another address than the site's own (Asura, Vortex, EZ Manga,
+MangaDex: `api.…`): there the message doesn't say so.
 
 ## Sites that move
 
@@ -485,7 +494,7 @@ Your series store the site and series, not the domain, so a move needs no change
   the old domain are rewritten. Nothing switches without you.
 
 **☰ → Sites** lists every site you have series on (except `my.mangapin.com`, MangaPin's own reader), as this device sees it: working, checks
-stopped by a bot check, not working since when (and why), or
+stopped by a bot check, not working since when (and why), no checks at all (a site whose chapters Shiori can't list), or
 moved to a domain that showed your series; the last check that worked; the last time the box showed
 there. **Check now** checks that site's series and looks for its other domains; for a built-in site
 you can pick the domain it is used on (its own domains, or ones that showed your series).
@@ -521,7 +530,7 @@ one anyway and the box asks before it counts, as for a skip.
 | mangareadorg | chapter links in page, else Madara `POST …/ajax/chapters/` | |
 | kagane | — | Cloudflare everywhere; reader URLs carry opaque ids, so chapters can't be tracked from the URL |
 | manganato | its JSON API `/api/manga/{slug}/chapters` | one site on manganato.gg, natomanga.com, mangakakalot.gg, nelomanga.net, saiyanmanga.com (any domain of that name pattern counts) |
-| weebcentral | `/series/{id}/full-chapter-list` | chapter addresses are ids only: which series and chapter is learnt from the chapter page (title, series link) and the list; bot check from datacenters, fine in your browser |
+| weebcentral | `/series/{id}/full-chapter-list` | chapter addresses are ids only: which series and chapter is learnt from the chapter page (title, series link), its series page and the list, never from a page that lists many series; bot check from datacenters, fine in your browser |
 | mangadex | public API `api.mangadex.org`, English | chapter addresses are ids (learnt like Weeb Central); not testable from here (bot check): built to its documented API |
 | mangafire | — | chapter numbers from the page title (addresses carry an id); its list comes from a signed, scrambled API, so no new-chapter checks |
 | hostnames (generic) | chapter links in the series page | tracked by stored path/url; the reading box when the page is recognised (see Reading indicator); never complete (no guessed next); not `my.mangapin.com` |
@@ -530,8 +539,8 @@ Release checks run for the folder chosen in ☰ → Sync settings (default: Read
 every 6 h, 1.5 s apart per host; and for the series in *Hiatus* (folder 2, also when renamed), each once a week.
 **Check releases** asks the release-check folder only. A site that answers with a bot challenge or "too many requests" (429),
 or 3 times in a row doesn't answer, cuts its page off or fails with its own error (5xx), is not asked again
-in that run: the series that failed says why ("check failed"), and the site's other series wait for the
-next run. Shiori reads at most 10 MB of a page (a series page is far smaller).
+in that run: its other series wait for the next run, and say why too ("check failed"; not after a 429: the site works).
+In each run the series not asked for the longest comes first. Shiori reads at most 10 MB of a page (a series page is far smaller).
 
 A check also keeps the stored next chapter right: on a site whose full chapter list Shiori reads, an address
 that is no longer in it is replaced (Thunderscans changes the number in its addresses). Where several groups

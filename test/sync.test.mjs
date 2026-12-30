@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
-import { listBackups, readBackup, syncOnce, fromDoc } from '../src/lib/sync.js';
+import { listBackups, readBackup, syncOnce, fromDoc, LIB_VERSION } from '../src/lib/sync.js';
 import { planImport, editEntry, setProgress, deleteEntry, emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash } from '../src/lib/library.js';
-import { libraryFingerprint } from '../src/lib/merge.js';
+import { libraryFingerprint, mergeSeen } from '../src/lib/merge.js';
 import { fakeDav } from './fakedav.mjs';
 import { exportFixtures, davEnv, storeContent, mangapinContent } from './helpers.mjs';
 
@@ -28,6 +28,18 @@ function withHook(dav) {
 function scenarios(label, makeDav) {
   const fixture = exportFixtures()[0];
   const dir = `ShioriTest-${process.pid}-${Date.now().toString(36)}`;
+
+  test(`[${label}] the folder deleted on the server: the next sync puts everything back, covers too`, async (t) => {
+    const dav = makeDav(), A = new Store(new MemoryArea()), gone = `${dir}-gone`;
+    t.after(async () => { await dav.delete(gone).catch(() => {}); });
+    const plan = planImport(await A.loadLibrary(), new Set(), fixture.text, 'replace');
+    await A.saveLibrary(plan.lib); await A.putCovers(plan.covers);
+    await syncOnce({ store: A, dav, dir: gone });
+    await dav.delete(gone);
+    const r = await syncOnce({ store: A, dav, dir: gone });
+    assert.deepEqual([r.pushed, r.coversUp], [true, plan.covers.size]);
+    assert.equal(libraryFingerprint(fromDoc((await dav.getText(`${gone}/library.json`)).text)), libraryFingerprint(await A.loadLibrary()));
+  });
 
   test(`[${label}] two devices: import, push, pull, interleaved edits with 412, convergence`, async (t) => {
     const davA = withHook(makeDav()), davB = withHook(makeDav());
@@ -304,7 +316,7 @@ test('a sync server that sends Shiori on to an address it can\'t reach (Shiori\'
   scenarios('fake', () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }));
 }
 // other servers' habits (test/fakedav.mjs): ownCloud 10 / Nextcloud on Apache, plain Apache, oCIS 7
-for (const [label, quirk] of [['fake-gzip-etag', { gzipEtag: true }], ['fake-weak-etag', { weakMs: 1000 }], ['fake-409', { stale409: true }]]) {
+for (const [label, quirk] of [['fake-gzip-etag', { gzipEtag: true }], ['fake-weak-etag', { weakMs: 1000 }], ['fake-409', { stale409: true }], ['fake-nginx', { viaProxy: 'nginx' }], ['fake-caddy', { viaProxy: 'caddy' }]]) {
   const server = fakeDav(quirk);
   scenarios(label, () => new WebDav({ url: server.root, user: server.user, token: server.token, fetch: server.fetch }));
 }
@@ -316,6 +328,17 @@ if (env) {
 } else {
   test('[webdav] integration', { skip: 'no SHIORI_DAV_URL/USER/TOKEN and no test/opencloud/env — run test/opencloud/start.sh (or test/nextcloud/start.sh)' }, () => {});
 }
+
+test('a sign-in page in place of library.json (a hotel network, a proxy) says so, not to delete the file', () => {
+  assert.throws(() => fromDoc('\n<!doctype html><title>Sign in</title>'), (e) => /web page .*sign-in/.test(e.message) && !/Delete/.test(e.message));
+  assert.throws(() => fromDoc('{"format":'), /not valid JSON.*Delete it/);
+});
+
+test('a broken or tampered library.json: a time no clock can show does not win for good, 130,000 remembered chapters do not stop sync', () => {
+  const lib = fromDoc(JSON.stringify({ format: 'shiori-library', version: LIB_VERSION, entries: [{ id: 'SeriesAAAA', siteId: 'arena', slug: 'x', name: 'X', ts: 1e300, progress: { chap: 9, ts: 5 } }] }));
+  assert.deepEqual([lib.entries.get('SeriesAAAA').ts, lib.entries.get('SeriesAAAA').progress], [undefined, { chap: 9, ts: 5 }]);
+  assert.ok(Object.keys(mergeSeen(Object.fromEntries(Array.from({ length: 130000 }, (_, i) => [`arena|${i}`, { chap: 1, ts: 1e12 }])), {})).length > 0);
+});
 
 test('a new, empty device never creates library.json: one wrong 404 would empty the library on the server', async () => {
   const server = fakeDav();

@@ -16,11 +16,13 @@ import { renderTrash } from './trash-view.js';
 // tabs
 
 const SETTINGS_PAGES = ['stats', 'settings', 'io', 'prefs', 'sites', 'duplicates', 'trash'];
+let shownAt = null; // the page or folder on screen
+const places = new Map(); // how far down each folder was when you left it
 /** name: 'library' (folder tabs) or a settings page; folder: '' = all, else the folder number */
 export function showTab(name, folder) {
   if (!SETTINGS_PAGES.includes(name)) name = 'library';
   if (name === 'library' && folder !== undefined) state.folder = String(folder);
-  const inSettings = name !== 'library';
+  const inSettings = name !== 'library', at = `${name} ${state.folder}`, y = scrollY;
   document.body.classList.toggle('in-settings', inSettings);
   $('openSettings').classList.toggle('on', inSettings);
   for (const b of document.querySelectorAll('.tab')) {
@@ -29,8 +31,12 @@ export function showTab(name, folder) {
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== 'tab-' + name;
+  const from = shownAt;
+  if (at !== from) places.set(from, y);
+  shownAt = at;
   try { localStorage.setItem('shiori.tab', name); localStorage.setItem('shiori.folder', state.folder); } catch { /* ignore */ }
   if (name === 'library' && state.lib) renderGrid();
+  if (at !== from && from !== null) scrollTo(0, (!inSettings && places.get(at)) || 0); // another page: from its top, a folder where you left it
   if (name === 'settings') renderSettings();
   if (name === 'prefs') { renderPrefs(); renderLabels(); }
   if (name === 'stats') renderStats();
@@ -52,8 +58,12 @@ function renderFolderTabs() {
     name, h('span', { class: 'count', text: String(count(f)) }));
   const folders = knownKeys('folder').map(String);
   if (state.folder && !folders.includes(state.folder)) state.folder = ''; // the one shown is gone (its last series left it): all, not an empty page
+  const at = nav.scrollLeft, firstDraw = shownAt === null;
   keepFocus(nav, () => clear(nav).append(tab('', 'All'), ...folders.map((f) => tab(f, labelFor('folder', f)))));
+  nav.scrollLeft = at;
   if (!document.body.classList.contains('in-settings')) showTab('library', state.folder);
+  const on = firstDraw && nav.querySelector('.on'); // in a narrow window the folder you are in can be off the strip (scrollIntoView would move the page too)
+  if (on) nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - on.offsetWidth) / 2;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -70,6 +80,7 @@ export async function load() {
   const back = holdPlace();
   renderFilters();
   renderFolderTabs(); // draws the grid too (showTab), when the library is in front
+  if (first && lastTab !== 'library' && !document.body.classList.contains('in-settings')) showTab(lastTab, lastFolder); // before the covers: they can take seconds
   back();
   refreshEditor();
   renderNotices();
@@ -139,4 +150,4 @@ api.runtime.onMessage.addListener((m) => {
 let lastTab = 'library', lastFolder = '';
 try { lastTab = localStorage.getItem('shiori.tab') || 'library'; lastFolder = localStorage.getItem('shiori.folder') || ''; } catch { /* ignore */ }
 state.folder = lastFolder; // load() draws the library with it (renderFolderTabs): once, not again after
-load().then(() => { if (lastTab !== 'library') showTab(lastTab, lastFolder); }).catch((e) => { clear($('grid')).append(h('p', { class: 'err-text', text: 'Error: ' + e.message })); });
+load().catch((e) => { clear($('grid')).append(h('p', { class: 'err-text', text: 'Error: ' + e.message })); });

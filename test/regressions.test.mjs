@@ -197,6 +197,17 @@ test('thunderscans: a dash-less chapter path resolves against the pinned series'
   assert.equal(matchUrl('https://en-thunderscans.com/0086250808-kaiju-no-8-12/').chap, 12); // integer-only alone
 });
 
+test('Thunder, Arena, King of Shojo: the sequel\'s chapters are not the first part\'s; a chapter listed under another spelling is of the series that listed it', () => {
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'thunder', slug: 'hero', name: 'Hero', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'HeroOne001', next: { chap: 6, slug: 'heroo-chapter-6', ts: 1 } });
+  addEntry(lib, { siteId: 'thunder', slug: 'hero-2', name: 'Hero 2', cLang: 'en', folder: 1, tags: [], ts: 1, createTs: 1, id: 'HeroTwo002' });
+  const at = (p) => { const { entry, match } = locate(lib, `https://en-thunderscans.com/${p}/`); return [entry?.id, match?.chap]; };
+  assert.deepEqual(at('hero-2-5'), ['HeroTwo002', 5]);
+  assert.deepEqual(at('hero-3'), ['HeroOne001', 3]);
+  assert.deepEqual(at('heroo-chapter-6'), ['HeroOne001', 6]);
+  assert.equal(at('heroo-chapter-7')[0], undefined); // only the one its list named
+});
+
 
 test('a real page with Cloudflare\'s normal script is not mistaken for a challenge', () => {
   assert.equal(isBlockedPage(readFileSync(join(FIXTURES, 'sites/comix-chapter.html'), 'utf8')), false);
@@ -621,6 +632,9 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.equal(failKind({ requested: series, res: res('https://comix.to/user/domain-move', 200, true), text: '' }), 'moved'); // comix, 2026-12
   assert.equal(failKind({ requested: series, res: res('https://elsewhere.example/', 200, true), text: '' }), 'moved');
   assert.equal(failKind({ requested: series, res: res(series, 403), text: '<title>Just a moment...</title>' }), 'blocked');
+  const cfPage = '<title>x.example | Connection timed out</title><div id="cf-error-details" class="p-0">';
+  assert.deepEqual([522, 530, 429, 403].map((s) => failKind({ requested: series, res: res(series, s), text: cfPage })), ['error', 'error', 'busy', 'blocked']);
+  assert.equal(failKind({ requested: series, res: res(series, 503), text: '<title>Just a moment...</title><script>window._cf_chl_opt={}</script>' }), 'blocked');
   assert.equal(failKind({ requested: series, res: res(series, 404), text: '' }), 'missing');
   assert.equal(failKind({ requested: series, res: res(series, 429), text: '' }), 'busy'); // too many requests: stop asking it this run
   assert.equal(failKind({ requested: series, res: res(series, 200), text: '<html>' }), null);
@@ -688,6 +702,20 @@ test('new sites: MangaNato (any of its domains), Weeb Central, MangaDex, MangaFi
     const mf = 'https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer/chapter/od1j1qx';
     assert.deepEqual(chaptersOnPage(mf, { title: 'All-Class Awakening: God Slayer - Chapter 174', links: [] }), [{ id: 'od1j1qx', slug: 'ro8ro-all-class-awakening-god-slayer', chap: 174 }]);
     assert.deepEqual(chaptersOnPage(mf, { title: 'MangaFire', links: [] }), []); // not drawn yet: nothing learnt, nothing guessed
+    // the home page lists chapters of many series: they are nobody's there (they were all the first one's, and reading one counted for it)
+    const [A, B, C] = ['A', 'B', 'C'].map((x) => `01J76XY7E9FNDZ1DBBM6PBJPF${x}`), at = 'https://weebcentral.com', id = (x) => `01J76XZ1Q2ABCDEFGHJKMNP${x}`;
+    const home = { title: 'Weeb Central', links: [[A, 'A45'], [B, 'B45'], [C, 'C12']].flatMap(([s, c]) => [[`${at}/series/${s}/x`, ''], [`${at}/chapters/${id(c)}`, `Chapter ${c.slice(1)}`]]) };
+    assert.deepEqual(chaptersOnPage(`${at}/`, home), []);
+    assert.deepEqual(chaptersOnPage(`${at}/series/${C}/x`, home), [{ id: id('C12'), slug: C, chap: 12 }]); // still on screen after a click inside the site
+    // learnt wrong before: the chapter's own page puts it right
+    learnChapters('weebcentral', [{ id: id('B45'), slug: A, chap: 45 }]);
+    const own = { title: 'Chapter 45 | B | Weeb Central', links: [[`${at}/series/${B}/b`, 'B']] };
+    assert.deepEqual(chaptersOnPage(`${at}/chapters/${id('B45')}`, own), [{ id: id('B45'), slug: B, chap: 45 }]);
+    // "next" inside the page: the title is still the last chapter's, so not believed until it has stood for a while
+    learnChapters('weebcentral', [{ id: id('B45'), slug: B, chap: 45 }]);
+    assert.deepEqual(chaptersOnPage(`${at}/chapters/${id('B46')}`, own), []);
+    assert.equal(chaptersOnPage(`${at}/chapters/${id('B46')}`, { ...own, title: 'Chapter 46 | B' })[0].chap, 46);
+    assert.equal(chaptersOnPage(`${at}/chapters/${id('B4X')}`, { ...own, sure: true })[0].chap, 45); // another group's upload of it
   } finally { setLearntChapters({}); }
   // MangaDex: its public API (a sample in its documented shape: this server can't reach it), English
   const md = { siteId: 'mangadex', slug: 'b0b0b0b0-1111-4222-8333-444455556666' };
@@ -1354,7 +1382,7 @@ test('a request the background could not finish (the browser stopped it) says to
   } finally { delete globalThis.chrome; }
 });
 
-test('a page that sets a huge address of its own (replaceState) can\'t freeze the background', () => {
+test('a page that sets a huge address of its own (replaceState) can\'t freeze the background', async () => {
   // the chapter-tail pattern takes the square of the length: 128 KB of "-ch1" took ~3 s here, 2 MB ~11 min
   const huge = 'https://evil.example/' + '-ch1'.repeat(32000) + '/x';
   const t0 = performance.now();
@@ -1371,6 +1399,17 @@ test('a page that sets a huge address of its own (replaceState) can\'t freeze th
   assert.deepEqual(locate(lib, 'https://arenascan.com/' + '-ch1'.repeat(256000)), { entry: null, match: null });
   assert.ok(performance.now() - t1 < 500, `took ${Math.round(performance.now() - t1)} ms`); // was ~1.5 s per address
   assert.equal(locate(lib, 'https://arenascan.com/some-series-title-7-12/').entry.id, 'Arena00007');
+  // on a site Shiori knows too: such an address is not remembered (it syncs)
+  const seen = {}, { noteSeen, genericPage, seriesChapters } = await import('../src/lib/tracker.js');
+  assert.equal(noteSeen(seen, `https://arenascan.com/${'x'.repeat(1e6)}-chapter-1/`), false);
+  assert.deepEqual(seen, {});
+  // thousands of links just short enough (11 s each before); a real page's 5,000 chapters are all read
+  const long = Array.from({ length: 5000 }, (_, i) => `https://ads.example/manga/story${i}${'-ch1'.repeat(505)}/x`), at = 'https://ads.example/manga/story/chapter-3', t2 = performance.now();
+  genericPage(at, { links: long, text: 'read manga online' });
+  seriesChapters(lib, at, long);
+  assert.ok(performance.now() - t2 < 5000, 'made-up links');
+  const real = (n) => `https://ads.example/manga/${encodeURIComponent('進撃の巨人'.repeat(5))}/chapter-${n}/`;
+  assert.equal(seriesChapters(lib, real(3), Array.from({ length: 5000 }, (_, i) => real(i + 1))).length, 5000);
 });
 
 test('the reading box names only generic fonts: a page\'s own fonts apply in it, and would learn the names it draws', () => {
@@ -1635,4 +1674,44 @@ test('the background says its own version, the one of the manifest: pages reload
   finishUpdate({}); assert.equal(reloads, 1, 'a background from before 0.8.1');
   finishUpdate({}); assert.equal(reloads, 1, 'not again and again');
   finishUpdate({ version }); finishUpdate({ version: '0.8.9' }); assert.equal(reloads, 2, 'the next time it happens');
+});
+
+test('a MangaPin file that lost a cover, or never had one, leaves the one you have; its own picture still replaces it', () => {
+  const lib = emptyLibrary(), good = 'local:900:a94208ae5fc72af361883bf2c4991fcc.webp', theirs = 'local:3:5289df737df57326fcdd22597afb1fac.webp';
+  const e = { siteId: 'arena', slug: 'solo', name: 'Solo', img: good, progress: { chap: 10, ts: 100 }, folder: 1, tags: [], ts: 100, createTs: 100, id: 'AAAAAAAAA1' };
+  addEntry(lib, e, 100);
+  for (const mode of ['merge', 'replace']) for (const [img, imgs, want] of [['local:812:0123456789abcdef0123456789abcdef.webp', {}, good], [undefined, {}, good], [theirs, { [theirs]: 'AQID' }, theirs]]) {
+    const { lib: out } = planImport(lib, new Set([good]), JSON.stringify({ version: 1, entries: [{ ...e, id: 'BBBBBBBBB1', img, ts: 200 }], imgs }), mode, 300, 'mangapin');
+    assert.deepEqual([...out.entries.values()].map((x) => x.img), [want], `${mode}, ${img}`);
+  }
+});
+
+test('Replace with a backup: a series that waits in the trash comes back with what you read and edited since, not as the backup had it', async () => {
+  const { exportBackup, trashEntry, setProgress: set } = await import('../src/lib/library.js');
+  const NOW = Date.now(), T = NOW - 9e8, lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'solo', name: 'Solo', progress: { chap: 10, ts: T }, folder: 1, tags: [], score: 3, ts: T, createTs: T, id: 'AAAAAAAAA1' }, T);
+  const backup = exportBackup(lib, () => undefined, T + 1);
+  set(lib, 'AAAAAAAAA1', 60, { now: T + 2e8 }); editEntry(lib, 'AAAAAAAAA1', { folder: 4, score: undefined }, T + 3e8);
+  trashEntry(lib, 'AAAAAAAAA1', T + 4e8);
+  const mangapin = JSON.stringify({ version: 1, entries: [{ ...JSON.parse(backup).library.entries[0], id: 'BBBBBBBBB1' }], imgs: {} }); // (new ids in each of its files)
+  for (const [text, kind] of [[backup, 'shiori'], [mangapin, 'mangapin']]) {
+    const { lib: out, summary } = planImport(lib, new Set(), text, 'replace', NOW, kind);
+    assert.deepEqual([...out.entries.values()].map((e) => [e.progress.chap, e.folder, e.score]), [[60, 4, undefined]], kind);
+    if (kind === 'shiori') assert.equal(summary.restored.length, 1);
+  }
+});
+
+test('a backup from before Shiori knew a site is the series you have; a dry run counts only the covers it keeps', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const NOW = Date.now(), T = NOW - 9e8, e = { name: 'Solo Max', folder: 1, tags: [], createTs: T };
+  const old = emptyLibrary(), lib = emptyLibrary();
+  addEntry(old, { ...e, siteId: 'www.manganato.gg', slug: '/manga/solo-max', progress: { chap: 20, ts: T }, ts: T, id: 'OldSerie01' }, T);
+  addEntry(lib, { ...e, siteId: 'manganato', slug: 'solo-max', progress: { chap: 50, ts: NOW - 1e6 }, ts: NOW - 1e6, id: 'NewSerie01' }, NOW - 1e6);
+  const backup = JSON.parse(exportBackup(old, () => undefined, T + 1));
+  backup.covers = { 'local:3:5289df737df57326fcdd22597afb1fac.webp': 'AQID' }; // no series of it has this one
+  for (const mode of ['merge', 'replace']) {
+    const { lib: out, summary, covers } = planImport(lib, new Set(), JSON.stringify(backup), mode, NOW, 'shiori');
+    assert.deepEqual([...out.entries.values()].map((x) => [x.siteId, x.slug, x.progress.chap]), [['manganato', 'solo-max', 50]], mode);
+    assert.deepEqual([summary.added.length, summary.removed.length, summary.newCovers, covers.size], [0, 0, 0, 0], mode);
+  }
 });

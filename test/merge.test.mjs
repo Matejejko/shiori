@@ -394,3 +394,17 @@ test('bookkeeping per series is {r, f?, pm?, pf?, rs?, lm?, lw?}; older records 
   assert.deepEqual(old, { r: 1000, f: { folder: 2000 } });
   assert.deepEqual(metaOf(baseEntry(1000), { r: 1500 }), { r: 1500 });
 });
+
+test('a series deleted and pinned again stays as pinned: the old chapter of a folded copy, on a computer that was off, does not come back', () => {
+  const copy = (id, chap, ts) => ({ ...baseEntry(ts), id, progress: { chap, ts }, createTs: ts });
+  const pc1 = emptyLibrary(), pc2 = emptyLibrary();
+  addEntry(pc1, copy('AAAAAAAAA1', 10, 100), 100); addEntry(pc2, copy('BBBBBBBBB1', 80, 200), 200);
+  const one = mergeLibraries(pc1, pc2); // B folds into A; the second computer is off from here on
+  assert.deepEqual([...one.entries.keys()], ['AAAAAAAAA1']);
+  trashEntry(one, 'AAAAAAAAA1', Date.now() - 1000);
+  addEntry(one, copy('CCCCCCCCC1', 1, Date.now()), Date.now());
+  for (const m of [mergeLibraries(one, pc2), mergeLibraries(pc2, one)]) assert.deepEqual([...m.entries.values()].map((e) => [e.id, e.progress.chap]), [['CCCCCCCCC1', 1]]);
+  // read on there after the delete: that still counts
+  setProgress(pc2, 'BBBBBBBBB1', 90, { now: Date.now() + 1000 });
+  for (const m of [mergeLibraries(one, pc2), mergeLibraries(pc2, one)]) assert.deepEqual([...m.entries.values()].map((e) => [e.id, e.progress.chap]), [['CCCCCCCCC1', 90]]);
+});

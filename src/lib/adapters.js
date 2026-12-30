@@ -91,6 +91,11 @@ export function chapToString(chap, sep = '-') {
   return s.replace('.', sep);
 }
 
+// no manga address has a path this long: a page sets its own (replaceState), and a megabyte of "-ch1"
+// froze the background (the chapter-tail pattern takes the square of the length, and a site's address is
+// parsed again for each of its pinned series), or filled the reading history that syncs
+export const MAX_PATH = 2048;
+
 /**
  * Parse a URL. Returns null for unknown hosts, otherwise
  * {siteId, slug, kind:'series'|'chapter'|null, chap?, chapSlug?, cid?}.
@@ -99,6 +104,7 @@ export function chapToString(chap, sep = '-') {
 export function matchUrl(url) {
   let u;
   try { u = new URL(url); } catch { return null; }
+  if (u.pathname.length > MAX_PATH) return null;
   const a = adapterForHost(u.hostname);
   if (!a) return null;
   const c = compiled(a.id);
@@ -147,8 +153,10 @@ export function setLearntChapters(o) {
 /**
  * What a page of such a site says about its chapters: a chapter page its own number (in its title) and
  * series (its address, else its link to the series page); any page the chapter links it shows with
- * their number ("Chapter 12"). Only for the series this page belongs to.
- * @param {{title:string, links:Array<[string,string]>}} page  links: [href, text]
+ * their number ("Chapter 12"). Only for the series this page belongs to: a home page or a list of the latest
+ * chapters belongs to none.
+ * @param {{title:string, links:Array<[string,string]>, sure?:boolean}} page  links: [href, text]; sure: the title has
+ *   stood for a while. (A reader that changes the address inside the page still shows the title of the chapter before.)
  * @returns {Array<{id:string, slug:string, chap:number}>}
  */
 export function chaptersOnPage(url, page) {
@@ -159,12 +167,26 @@ export function chaptersOnPage(url, page) {
   const num = (t) => { const m = re.exec(String(t || '')); const n = m ? Number(m[1]) : NaN; return Number.isFinite(n) ? n : null; };
   const links = (Array.isArray(page.links) ? page.links : []).filter((l) => Array.isArray(l) && typeof l[0] === 'string').map(([h, t]) => [matchUrl(h), t]);
   let slug = here.slug;
-  if (!slug) slug = links.find(([m]) => m && m.siteId === a.id && m.kind === 'series' && m.slug)?.[0].slug || null;
+  const idOnly = !a.chapterRe.some((re) => re.includes('?<slug>'));
+  // a chapter address without its series: the page's own link says which. What was learnt before (here.slug) may come from another page, wrongly
+  if (here.kind === 'chapter' && idOnly) {
+    const series = links.filter(([m]) => m && m.siteId === a.id && m.kind === 'series' && m.slug).map(([m]) => m.slug);
+    if (!series.includes(slug)) slug = series[0] ?? slug;
+  }
   if (!slug) return [];
   const out = [];
-  if (here.kind === 'chapter' && here.cid) { const chap = num(page.title); if (chap !== null) out.push({ id: here.cid, slug, chap }); }
-  for (const [m, text] of links) {
-    if (!m || m.siteId !== a.id || m.kind !== 'chapter' || !m.cid || (m.slug && m.slug !== slug)) continue;
+  if (here.kind === 'chapter' && here.cid) {
+    const chap = num(page.title), taken = () => [...idChapters].some(([k, v]) => v.chap === chap && v.slug === slug && k.startsWith(`${a.id}|`) && k !== `${a.id}|${here.cid}`);
+    if (chap !== null && (page.sure || !taken())) out.push({ id: here.cid, slug, chap });
+  }
+  // the series named last before each chapter link: chapters after two or more others are a list of many series (also one
+  // the site has not replaced yet, after a change of address inside the page)
+  let last = null;
+  const after = links.map(([m]) => { if (m?.siteId === a.id && m.kind === 'series' && m.slug) last = m.slug; return last; });
+  const many = new Set(after.filter((s, i) => s && s !== slug && links[i][0]?.kind === 'chapter')).size > 1;
+  for (const [i, [m, text]] of links.entries()) {
+    if (!m || m.siteId !== a.id || m.kind !== 'chapter' || !m.cid || (many && after[i] !== slug)) continue;
+    if (m.slug && m.slug !== slug && !(idOnly && after[i] === slug)) continue;
     const chap = num(text);
     if (chap !== null) out.push({ id: m.cid, slug, chap });
   }

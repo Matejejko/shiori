@@ -12,10 +12,12 @@ export async function renderTrash() {
   $('emptyTrash').hidden = !list.length;
   shown = list.map((t) => t.id);
   if (!list.length) { clear(box).append(h('p', { class: 'muted', text: 'Nothing in the trash. Series you delete wait here for 30 days.' })); return; }
+  const named = (t) => `${t.name || '(no name)'} (${t.siteId})`; // the site too: two of one title are told apart, by you and by keepFocus
   keepFocus(box, () => clear(box).append(...list.map((t) => {
     const left = Math.max(1, Math.ceil((t.at + 30 * DAY - Date.now()) / DAY));
     const msg = h('p', { class: 'small', attrs: { role: 'status' } });
     const run = (fn) => async (ev) => {
+      if (ev.detail > 1) return; // the second press of a double click: the next card has moved up under it
       const b = ev.currentTarget, at = [...box.children].indexOf(b.closest('.trash-item')); b.disabled = true;
       try {
         await fn(); await renderTrash();
@@ -31,18 +33,22 @@ export async function renderTrash() {
         h('span', { class: 'small muted', text: `Deleted ${ago(t.at)} · ${left} ${left === 1 ? 'day' : 'days'} left` }),
         msg),
       h('div', { class: 'row tight' },
-        h('button', { type: 'button', text: 'Restore', attrs: { 'aria-label': `Restore ${t.name || '(no name)'}` }, on: { click: run(async () => { await send('restore', { id: t.id }); announce(`“${t.name}” is back in your library.`); }) } }),
-        h('button', { type: 'button', class: 'danger quiet', text: 'Delete now', attrs: { 'aria-label': `Delete ${t.name || '(no name)'} now` }, on: { click: run(async () => {
-          if (!(await confirmBox(`Delete “${t.name}” for good?`, 'It is gone from the trash on all your synced computers too.', 'Delete'))) return;
+        h('button', { type: 'button', text: 'Restore', attrs: { 'aria-label': `Restore ${named(t)}` }, on: { click: run(async () => { await send('restore', { id: t.id }); announce(`“${t.name}” is back in your library.`); }) } }),
+        h('button', { type: 'button', class: 'danger quiet', text: 'Delete now', attrs: { 'aria-label': `Delete ${named(t)} now` }, on: { click: run(async () => {
+          if (!(await confirmBox(`Delete “${t.name}” for good?`, `The one on ${t.siteId}. It is gone from the trash on all your synced computers too.`, 'Delete'))) return;
           await send('purgeTrash', { id: t.id });
         }) } })));
   })));
 }
 
+// Enter held down is one press: the focus goes on to the next series' button
+$('trash').addEventListener('keydown', (ev) => { if (ev.repeat && ev.key === 'Enter') ev.preventDefault(); });
 $('emptyTrash').addEventListener('click', async () => {
   const ids = shown; // what you saw when you pressed it: one a sync brings in while you confirm stays
   if (!(await confirmBox('Empty the trash?', 'Every series in it is deleted for good, on all your synced computers too.', 'Empty trash'))) return;
-  try { await send('purgeTrash', { ids }); } catch (e) { announce(e.message); }
+  let err = null;
+  try { await send('purgeTrash', { ids }); } catch (e) { err = e; }
   await renderTrash();
+  if (err) $('trash').prepend(h('p', { class: 'small err-text', attrs: { role: 'alert' }, text: err.message }));
   Object.assign($('trash'), { tabIndex: -1 }).focus(); // (its button is hidden now)
 });

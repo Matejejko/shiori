@@ -25,7 +25,7 @@ globalThis.chrome = {
   storage: { local, session, onChanged: event('changed') },
   alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: event('alarm') },
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
-  tabs: { get: async (id) => { if (!tabs.has(id)) throw new Error('no such tab'); return tabs.get(id); }, query: async () => [], onUpdated: event('updated'), onActivated: event('activated'), onRemoved: event('removed') },
+  tabs: { get: async (id) => { if (!tabs.has(id)) throw new Error('no such tab'); return tabs.get(id); }, query: async () => [], onUpdated: event('updated'), onActivated: event('activated'), onRemoved: event('removed'), onReplaced: event('replaced') },
   // what a page answers: `shown.get(tabId)`: the status it was sent with, or 'error page' (the browser's own); nothing else is read from it
   scripting: { executeScript: async ({ target, func }) => {
     const v = shown.get(target.tabId);
@@ -67,6 +67,25 @@ test('Undo stays in every tab when two tabs save, or one closes, at the same mom
   assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [5, 7]);
 });
 
+test('chapters open while Shiori is updated count and get their box; a tab Chrome put to sleep keeps its Undo', async () => {
+  const query = chrome.tabs.query, open = [{ id: 21, url: arena(6), status: 'complete', active: true }, { id: 22, url: arena(7), status: 'complete', active: false }];
+  for (const t of open) tabs.set(t.id, t);
+  try {
+    chrome.tabs.query = async () => open;
+    for (const f of on.installed) f({ reason: 'update' });
+    await wait(5400);
+    assert.equal(await progress('ArenaSolo1'), 6);
+    assert.equal((await session.get('waiting:22'))['waiting:22'], arena(7)); // counts once you look at it
+    // 6 taken back; the tab sleeps, and comes back with another id
+    assert.deepEqual(await box(21, { type: 'undoRead' }), { ok: true });
+    for (const f of on.replaced) await f(23, 21);
+    await wait(60);
+    tabs.set(23, { ...open[0], id: 23 });
+    await trackTab(23, arena(6));
+    assert.equal(await progress('ArenaSolo1'), 5);
+  } finally { chrome.tabs.query = query; for (const id of [21, 22, 23]) { tabs.delete(id); for (const f of on.removed) f(id); } }
+});
+
 test('several tabs loading at the same moment: the chapters and the skipped number each one saw are all remembered', async () => {
   const { rememberListed, rememberGap } = globalThis.shiori, names = ['a', 'b', 'c'];
   await Promise.all([...names, 'a'].map((n) => rememberListed(`arena|${n}`, [{ chap: 1, url: `https://arenascan.com/${n}-chapter-1/` }], []))); // (a: in two tabs)
@@ -91,26 +110,114 @@ test('a latest chapter you corrected is skipped by the checks of the background 
 });
 
 test('a bot check: the tab you have open there is asked, on the domain you read on; no private window, and nothing without a tab', async () => {
-  const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
-  let open = [];
+  const real = globalThis.fetch, { setTimeout } = globalThis, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
+  let open = [], says = null;
   chrome.tabs.query = async () => open;
   chrome.scripting.executeScript = async (o) => {
     if (o.args?.length !== 3) return executeScript(o); // (throughTab)
     asked.push([o.target.tabId, o.args[0]]);
+    if (says) return [{ result: await (says[o.target.tabId] ?? says) }];
     return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: '<h1>Solo Max</h1><a href="/title/ab12-solo-max/77-chapter-9">Chapter 9</a>' } }];
   };
-  globalThis.fetch = async (url) => Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  globalThis.fetch = async (url, { signal }) => {
+    signal.throwIfAborted();
+    return Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  };
   try {
     await library([['ComixSolo1', 'comix', 'ab12-solo-max', 5]]);
     const check = async () => { asked.length = 0; const r = await runReleaseChecks({ ids: ['ComixSolo1'], force: true }); return [r.errors.map((e) => e.kind), asked.length]; };
     assert.deepEqual(await check(), [['blocked'], 0]);
-    open = [{ id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
+    // (comix.to is closed: a tab left there shows its "we moved" page; comix.click may be anyone's, http: too)
+    open = [{ id: 6, url: 'https://comix.to/title/zz-other' }, { id: 7, url: 'https://comix.st/title/zz-other', incognito: true }, { id: 8, url: 'https://comix.example.com/' }, { id: 5, url: 'https://comix.click/' }, { id: 4, url: 'http://comix.st/' }, { id: 9, url: 'https://comix.st/', discarded: true }];
     assert.deepEqual(await check(), [['blocked'], 0]);
     open.push({ id: 10, url: 'https://comix.st/title/zz-other' });
     await check();
     assert.deepEqual(asked, [[10, 'https://comix.st/title/ab12-solo-max']]);
     assert.equal((await store.getEntry('ComixSolo1')).latest.chap, 9);
-  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+    // which of the three it was is said: no tab, a tab refused as well, a tab without an answer
+    const why = async () => (await runReleaseChecks({ ids: ['ComixSolo1'], force: true })).errors[0].error;
+    says = { url: 'https://comix.st/x', status: 403, ok: false, redirected: false, text: '<title>Just a moment...</title>' };
+    assert.match(await why(), /bot check \(Cloudflare\), also through your tab there \(HTTP 403\)\. Reload/);
+    says = { silent: 'Failed to fetch' };
+    assert.match(await why(), /your tab there gave Shiori no answer \(Failed to fetch\)\. Reload/);
+    // the tab you used last is asked first (an old one may be asleep), then another
+    open.push({ id: 11, url: 'https://comix.st/', lastAccessed: 5 }, { id: 12, url: 'https://comix.st/', lastAccessed: 9 });
+    asked.length = 0;
+    await why();
+    assert.deepEqual(asked.map(([id]) => id), [12, 11]);
+    // one that worked before and never answers now: the site isn't "not answering" (that looks for its new domain)
+    says = null; await check(); says = { 12: new Promise(() => {}), 11: new Promise(() => {}) };
+    globalThis.setTimeout = (f, ms) => setTimeout(f, ms / 100);
+    assert.match(await why(), /bot check .* no answer \(it took too long\)/);
+    globalThis.setTimeout = setTimeout;
+    open = [];
+    assert.match(await why(), /Open the site in a tab/);
+    // a page names an address of another site as its cover: not asked for through your tab there, with your login
+    await library([['GenericSr1', 'pages.example', '/manga/moon', 5]]);
+    open = [{ id: 20, url: 'https://forum.example/' }, { id: 21, url: 'https://pages.example/' }];
+    let img = 'https://forum.example/account/delete';
+    globalThis.fetch = async (url) => (/\/manga\/moon/.test(url) ? page200(url, `<title>Moon</title><h1>moon</h1><meta property="og:image" content="${img}">`) : new Response('', { status: 403 }));
+    asked.length = 0; says = { url: 'x', status: 403, ok: false };
+    await assert.rejects(handlers.findCover({ id: 'GenericSr1' }));
+    assert.deepEqual(asked, []);
+    img = 'https://pages.example/moon.jpg';
+    await assert.rejects(handlers.findCover({ id: 'GenericSr1' }), /Reload the site in a tab/);
+    assert.deepEqual(asked, [[21, img]]);
+  } finally { globalThis.setTimeout = setTimeout; globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await local.set({ siteHealth: {}, relerr: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+});
+
+test('a site that stops Shiori half way: every series there says so, opening the site goes on with the rest, longest not asked first; none is asked twice', async () => {
+  const real = globalThis.fetch, { query } = chrome.tabs, { executeScript } = chrome.scripting, asked = [];
+  const ids = ['a1', 'b2', 'c3', 'd4'].map((c) => `ComixPart${c}`), errors = async () => Object.keys((await local.get('relerr')).relerr || {}).sort();
+  let open = [], answers = 2, meanwhile = null;
+  chrome.tabs.query = async () => open;
+  chrome.scripting.executeScript = async (o) => {
+    if (o.args?.length !== 3) return executeScript(o);
+    asked.push(/ab\d/.exec(o.args[0])[0]);
+    if (answers-- <= 0) return [{ result: { url: o.args[0], status: 403, ok: false, redirected: false, text: '<title>Just a moment...</title>' } }];
+    await meanwhile?.();
+    return [{ result: { url: o.args[0], status: 200, ok: true, redirected: false, text: `<h1>x</h1><a href="${new URL(o.args[0]).pathname}/77-chapter-9">Chapter 9</a>` } }];
+  };
+  globalThis.fetch = async (url) => Object.defineProperty(new Response('<title>Just a moment...</title>', { status: 403 }), 'url', { value: String(url) });
+  try {
+    await library(ids.map((id, i) => [id, 'comix', `ab${i}-solo-max`, 5]));
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 });
+    await local.set({ siteHealth: {}, relerr: {}, relchk: { [ids[0]]: 9, [ids[1]]: 1 } });
+    open = [{ id: 10, url: 'https://comix.st/' }];
+    await runReleaseChecks({});
+    assert.deepEqual(asked, ['ab2', 'ab3', 'ab1'], 'never asked first; then the bot check is back');
+    assert.deepEqual(await errors(), [ids[0], ids[1]]);
+    assert.equal((await handlers.sites()).find((s) => s.siteId === 'comix').state, 'blocked');
+    // another run asks the next one while this one waits for the first
+    asked.length = 0; answers = 9;
+    meanwhile = async () => { meanwhile = null; const { relchk } = await local.get('relchk'); await local.set({ relchk: { ...relchk, [ids[1]]: Date.now() } }); };
+    on.updated.forEach((f) => f(10, { status: 'complete' }, { id: 10, url: 'https://comix.st/' }));
+    for (let i = 0; i < 100 && (await errors()).includes(ids[0]); i++) await wait(50);
+    await runReleaseChecks({ ids: [] });
+    assert.deepEqual(asked, ['ab0']);
+    assert.deepEqual(await errors(), [ids[1]]);
+    // an api.… host can't be asked through a tab of the site: no advice to open one
+    await library([['AsuraSolo1', 'asura', 'solo-max-0a1b2c3d', 5]]);
+    open = [{ id: 11, url: 'https://asurascans.com/' }];
+    const { errors: [e] } = await runReleaseChecks({ ids: ['AsuraSolo1'], force: true });
+    assert.match(e.error, /^api\.asurascans\.com answered with a bot check \(Cloudflare\), which Shiori can't pass$/);
+  } finally { globalThis.fetch = real; chrome.tabs.query = query; chrome.scripting.executeScript = executeScript; await store.setConfig({ releaseChecks: false }); await local.set({ siteHealth: {}, relerr: {}, relchk: {} }); await library([['ArenaSolo1', 'arena', 'solo-max', 5]]); }
+});
+
+test('a page of Shiori that waits for an answer keeps the background awake until it has it (Firefox stops one that is quiet for 30 s)', async () => {
+  const real = globalThis.fetch, { setInterval, clearInterval } = globalThis, on20 = new Set();
+  let answer;
+  globalThis.setInterval = (f, ms) => { const t = setInterval(f, ms); if (ms <= 20e3) on20.add(t); return t; };
+  globalThis.clearInterval = (t) => { on20.delete(t); clearInterval(t); };
+  globalThis.fetch = () => new Promise((done) => { answer = () => done(new Response('', { status: 404 })); });
+  try {
+    const said = new Promise((done) => on.message[0]({ type: 'testConnection', cfg: { davUrl: 'https://cloud.example/dav/', user: 'u' }, token: 't' }, { id: 'shiori', url: chrome.runtime.getURL('src/app/app.html') }, done));
+    while (!answer) await wait(5);
+    assert.equal(on20.size, 1);
+    answer();
+    assert.equal((await said).ok, true);
+    assert.equal(on20.size, 0);
+  } finally { Object.assign(globalThis, { fetch: real, setInterval, clearInterval }); }
 });
 
 test('"Not working since" on the Sites page is the first check that failed, not the last; a check that works ends it', async () => {
@@ -175,6 +282,37 @@ test('release checks without a connection (a laptop just woken up) ask nothing, 
     const due = (min) => dueEntries(lib, { checked: relchk, now: Date.now() + min * 60e3 }).length;
     assert.deepEqual([due(30), due(61)], [0, 3], 'asked again in an hour');
   } finally { globalThis.fetch = real; online(undefined); await store.setConfig({ releaseChecks: false }); }
+});
+
+test('alarms set while the clock ran ahead are set anew: no month without checks and syncs', async () => {
+  const { get, create } = chrome.alarms, made = [];
+  let away = 30 * 864e5;
+  Object.assign(chrome.alarms, { get: async (n) => ({ periodInMinutes: n === 'sync' ? 15 : 30, scheduledTime: Date.now() + away }), create: (n) => made.push(n) });
+  try {
+    for (const f of on.startup) f();
+    await wait(20);
+    assert.deepEqual(made.filter((n) => n === 'sync' || n === 'releases').sort(), ['releases', 'sync']);
+    made.length = 0; away = 60e3;
+    for (const f of on.startup) f();
+    await wait(20);
+    assert.deepEqual(made.filter((n) => n === 'sync' || n === 'releases'), []);
+  } finally { Object.assign(chrome.alarms, { get, create }); }
+});
+
+test('checks switched off in the middle of a run stop there; a pile of notices does not push out the one that says sync stopped', async () => {
+  const real = globalThis.fetch;
+  let n = 0;
+  try {
+    await library([['GenericSr1', 'one.example', '/manga/moon', 5], ['GenericSr2', 'two.example', '/manga/moon', 5]]);
+    await store.setConfig({ releaseChecks: true, releaseFolder: 1 }); await local.set({ relchk: {}, notices: [] });
+    globalThis.fetch = async (url) => { n++; await store.setConfig({ releaseChecks: false }); return page200(url, chapters('moon')); };
+    await runReleaseChecks({});
+    assert.equal(n, 1);
+    await globalThis.shiori.addNotices([{ kind: 'sync', since: 1, error: 'x' }]);
+    await globalThis.shiori.addNotices(Array.from({ length: 25 }, (_, i) => ({ kind: 'restored', id: `Restored${i}`, name: 'x' })));
+    const { notices: list } = await local.get('notices');
+    assert.deepEqual([list.length, list.filter((x) => x.kind === 'sync').length], [20, 1]);
+  } finally { globalThis.fetch = real; await store.setConfig({ releaseChecks: false }); await local.set({ notices: [], relchk: {}, relerr: {}, siteHealth: {} }); }
 });
 
 test('"check failed" goes once the series leaves the folder release checks look at', async () => {

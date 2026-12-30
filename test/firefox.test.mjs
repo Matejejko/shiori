@@ -64,6 +64,11 @@ for (const bin of bins) test(`Firefox: ${bin}`, { timeout: 120e3 }, async (t) =>
   assert.ok(added > 0);
   await until('every series on the page, with covers', async (n) => document.querySelectorAll('#grid .tile').length === n && document.querySelectorAll('#grid img.art').length > 0, added);
 
+  // a chapter typed with a comma
+  await f.run(async () => { document.querySelector('#addSeries').showModal(); document.querySelector('#addForm [name=chap]').focus(); });
+  await f.type('10,5');
+  assert.equal(await f.run(async () => { const v = document.querySelector('#addForm [name=chap]').value; document.querySelector('#addForm').reset(); document.querySelector('#addSeries').close(); return v; }), '10.5');
+
   // a site that sends Shiori to this machine or the home network: the request never leaves
   const { id } = await ok('addByUrl', { url: `${at}/manga/moon-king` });
   for (const to of ['127.0.0.1', 'localhost', ...names]) assert.equal((await send('addByUrl', { url: `${at}/manga/to-${to}` })).ok, false);

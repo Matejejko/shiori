@@ -5,6 +5,9 @@ import { isUnread } from '../lib/library.js';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
+let typed = false; // you typed, or pressed Set or Pin: a change elsewhere doesn't draw over it
+let drawn = ''; // the open page's series as shown
+const pageKey = (cur) => JSON.stringify([cur.url, cur.entry]);
 let said = ''; // "Saved", "Pinned.": the popup redraws right after, so the new view shows it, with focus on its chapter box
 
 async function renderSync() {
@@ -26,10 +29,11 @@ function cover(e, covers, cls = 'thumb') {
 
 async function renderCurrent(lib, cfg) {
   const flash = said; said = '';
-  const box = clear($('current'));
+  const had = $('current').contains(document.activeElement), box = clear($('current'));
   if (tabId === null) { box.append(h('p', { class: 'muted', text: 'No active tab.' })); return; }
   let cur;
   try { cur = await send('currentTab', { tabId }); } catch (e) { box.append(h('p', { class: 'muted', text: e.message })); return; }
+  drawn = pageKey(cur);
   clear(box); // Set pressed twice draws twice at once: only one card stays
   if (!cur.url || !/^https?:/.test(cur.url)) { box.append(h('p', { class: 'muted', text: 'Open a manga page to track or pin it.' })); return; }
 
@@ -64,7 +68,7 @@ async function renderCurrent(lib, cfg) {
       } } },
         h('label', { class: 'small', text: 'Progress' }), input, h('button', { type: 'submit', class: 'ghost', text: 'Set' }), msg),
     );
-    if (flash) input.focus();
+    if (flash || had) input.focus();
     return;
   }
 
@@ -140,6 +144,7 @@ async function renderUnread(lib, cfg) {
 async function refresh() {
   const [st, lib] = await Promise.all([renderSync(), send('library')]);
   await Promise.all([renderCurrent(lib, st.cfg), renderUnread(lib, st.cfg), renderNotices()]);
+  typed = false;
 }
 
 $('openApp').addEventListener('click', () => { api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }); window.close(); });
@@ -149,8 +154,14 @@ $('syncNow').addEventListener('click', async () => {
   if (r && r.skipped) { try { localStorage.setItem('shiori.tab', 'settings'); } catch { /* ignore */ } $('openApp').click(); } // the library opens on Sync settings
   else await renderSync();
 });
+for (const t of ['input', 'submit']) $('current').addEventListener(t, () => { typed = true; });
+/** The library changed: a chapter read on the open page is shown, or Set would put the old one back. */
+async function pageChanged() {
+  if (!typed && pageKey(await send('currentTab', { tabId })) !== drawn && !typed) await refresh();
+}
 api.runtime.onMessage.addListener((m) => {
   if (m && (m.type === 'sync' || m.type === 'changed')) renderSync().catch(() => {});
+  if (m && m.type === 'changed' && tabId !== null) pageChanged().catch(() => {});
   if (m && m.type === 'noticesChanged') renderNotices();
 });
 

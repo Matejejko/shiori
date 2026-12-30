@@ -101,8 +101,8 @@ Vivaldi or another Chromium browser (version 123 or newer).
 > reload button (↻) on Shiori's card in `chrome://extensions`. Restarting the browser is not enough: the old Shiori
 > goes on running in the background until you press ↻. The library's ☰ menu shows the version you
 > have. Keep the same folder: Chrome treats an unpacked extension loaded from another folder as a different
-> extension, and that extension starts with an empty library on this device. If sync is set up, sync brings
-> the library back.
+> extension, and that extension starts with an empty library and no sync settings on this device. If you sync,
+> set it up there again (with a new app password) and it brings the library back.
 
 > [!NOTE]
 > **Firefox (128 or newer) is for testers for now.** Shiori runs there as a temporary add-on

@@ -1,7 +1,7 @@
 // The series window: details, editing, covers, moving to another site.
 import { h, clear, send, fmtChap, ago, coverUrl, safeHttpUrl } from '../ui/dom.js';
 import { formPatch } from '../lib/library.js';
-import { COMPLETED, tagKey } from '../lib/labels.js';
+import { COMPLETED, normalizeTags, tagKey } from '../lib/labels.js';
 import { bytesToB64 } from '../lib/base64.js';
 import { load } from './app.js';
 import { $, closeOutside, confirmBox, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
@@ -34,7 +34,7 @@ $('edit').addEventListener('input', (ev) => { ev.currentTarget.escArmed = false;
 // Escape is not a user activation, and Chrome then ties a dialog opened from it to this one.)
 $('edit').addEventListener('cancel', (ev) => {
   const d = ev.currentTarget;
-  if (d.isDirty && d.isDirty() && !d.escArmed) { ev.preventDefault(); d.escArmed = true; d.warn('Unsaved changes: press Escape again to discard them, or Save.'); }
+  if (ev.target === d && d.isDirty && d.isDirty() && !d.escArmed) { ev.preventDefault(); d.escArmed = true; d.warn('Unsaved changes: press Escape again to discard them, or Save.'); }
 });
 
 const shown = (id) => JSON.stringify([state.lib.entries.find((x) => x.id === id), state.lib.urls[id], state.lib.relerr?.[id], state.lib.labels]);
@@ -59,8 +59,8 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     tags: h('details', { class: 'tagpick' }, h('summary'), h('div', { class: 'opts', role: 'group', attrs: { 'aria-label': 'Tags' } })),
     newTag: h('input', { type: 'text', placeholder: 'e.g. Tower Climbing', attrs: { maxlength: 40 } }),
     score: h('input', { type: 'number', step: 'any', value: numOrEmpty(e.score) }),
-    startTs: h('input', { type: 'date', value: toDateInput(e.startTs) }),
-    endTs: h('input', { type: 'date', value: toDateInput(e.endTs) }),
+    startTs: h('input', { type: 'date', value: toDateInput(e.startTs), attrs: { min: '1900-01-01', max: '9999-12-31' } }),
+    endTs: h('input', { type: 'date', value: toDateInput(e.endTs), attrs: { min: '1900-01-01', max: '9999-12-31' } }),
     progress: h('input', { type: 'number', step: 'any', min: 0, value: numOrEmpty(e.progress?.chap) }),
     latest: h('input', { type: 'number', step: 'any', min: 0, value: numOrEmpty(e.latest?.chap), attrs: { title: 'Correct it when the site listed a wrong one. New chapters still raise it.' } }),
     coverFile: h('input', { type: 'file', accept: 'image/*', attrs: { hidden: true, 'aria-label': 'Cover image file' } }),
@@ -83,6 +83,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
   // the form's edits, sent as Save does (also before a Move, so they are not lost)
   const saveForm = async () => {
     const cur = readForm();
+    if (f.newTag.value.trim() && !normalizeTags([f.newTag.value]).length) throw new Error('That is not a tag name: it needs a letter.');
     if (cur.name === '') cur.name = init.name; // an empty name is not a rename
     // checked before anything is sent: a bad number must not leave the other edits half saved
     const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
@@ -124,7 +125,9 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
   const nextLink = safeHttpUrl(urls.next), readLink = nextLink || safeHttpUrl(urls.last);
   dlg.append(h('form', { class: 'editor', attrs: { method: 'dialog' }, on: { submit: async (ev) => {
     ev.preventDefault();
+    msg.textContent = 'Saving…'; msg.className = 'small';
     try {
+      if (f.moveUrl.value.trim()) throw new Error('Not saved yet: press Move to move the series to that address (your edits are saved too), or Cancel next to it.');
       await saveForm();
       if (msg.isConnected) dlg.close(); // (closed meanwhile, another one opened: that stays)
       await load();
@@ -200,7 +203,7 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
         msg.textContent = 'Checking…';
         try {
           const r = await send('checkReleases', { ids: [id], force: true });
-          msg.textContent = r.errors.length ? 'Failed: ' + r.errors[0].error : r.changed ? 'Updated.' : 'No new chapters.';
+          msg.textContent = r.errors.length ? 'Failed: ' + r.errors[0].error : r.changed ? 'Updated.' : r.checked ? 'No new chapters.' : 'Shiori can\'t check this site for new chapters.';
           await load();
         } catch (err) { msg.textContent = err.message; }
       } } }),

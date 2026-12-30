@@ -261,6 +261,10 @@ export function renderPageIndicator(info) {
     // the page's own chapter, yours is named in the label, and the field left empty keeps it (Pin: starts there)
     const chap = el('input');
     chap.name = 'chap'; chap.type = 'number'; chap.min = '0'; chap.step = 'any';
+    chap.addEventListener('beforeinput', (ev) => { // "10,5" is 10.5, not 105 (as in ui/dom.js)
+      const t = ev.data?.replace(/,(?!\d{3})/, '.');
+      if (t && t !== ev.data && document.execCommand('insertText', false, t)) ev.preventDefault();
+    });
     const yours = kind === 'pin' ? Math.max(...[info.here, info.read].filter(has)) : has(info.read) ? info.read : -Infinity;
     const own = kind === 'pin' && has(info.here) && info.here === yours;
     chap.value = own ? String(yours) : '';

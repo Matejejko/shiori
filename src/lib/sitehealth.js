@@ -33,7 +33,9 @@ export function failKind({ requested, res, text } = {}) {
     // a "we moved" page: a whole part of the address says so (comix: /user/domain-move), not a series name
     if (/(^|\/)(domain[-_]?(move|moved|change)|moved|new[-_]?domains?|domains)(\/|\.|$)/i.test(to.pathname)) return 'moved';
   }
-  if (text !== undefined && isBlockedPage(text)) return 'blocked';
+  // Cloudflare's own error page: with a 5xx the site behind it is down (522), with a 429 it asks to slow down (1015): no bot check
+  const page = String(text ?? '').slice(0, 8000), cfError = (res.status === 429 || res.status >= 500) && /cf-error-details/i.test(page) && !/cf[_-]chl/i.test(page);
+  if (isBlockedPage(page) && !cfError) return 'blocked';
   if (res.status === 429) return 'busy';
   if (res.status === 404 || res.status === 410) return 'missing';
   if (res.status >= 500) return 'error';

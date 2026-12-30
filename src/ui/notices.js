@@ -8,7 +8,7 @@ const days = (since) => { const n = Math.floor((Date.now() - since) / 86400e3); 
 function noticeText(n) {
   if (n.kind === 'update') return { title: `Shiori ${n.version} is out`, body: `You have ${api.runtime.getManifest().version}. Put its files in the same folder, replacing the old ones, then press ↻ on Shiori in your browser's extensions page. Another folder would start an empty library.`, fix: 'Open the download page' };
   if (n.kind === 'backup') return { title: 'Back up your library', body: 'Without sync, your series are only in this browser, and removing Shiori deletes them. Export a backup file now and then, or set up sync.', fix: 'Open Import / Export', page: 'io' };
-  if (n.kind === 'quiet') return { title: `${n.name}: checks for new chapters fail`, body: `None has worked for ${days(n.since)}: the site ${FAIL_TEXT[n.why] || 'fails'}. Until one does, new chapters of your ${n.series} series there don't show.${n.why === 'blocked' ? ' Open the site in a tab: Shiori then checks through it.' : ''} × hides this: you are told again only if it works and then fails again.`, fix: 'Open Sites', page: 'sites' };
+  if (n.kind === 'quiet') return { title: `${n.name}: checks for new chapters fail`, body: `None has worked for ${days(n.since)}: the site ${FAIL_TEXT[n.why] || 'fails'}. Until one does, new chapters of your ${n.series} series there don't show.${n.why === 'blocked' && n.tab ? ' Open the site in a tab: Shiori then checks through it.' : ''} × hides this: you are told again only if it works and then fails again.`, fix: 'Open Sites', page: 'sites' };
   if (n.kind === 'sync') return { title: 'Sync does not work', body: `It has failed for ${days(n.since)}, so what you read here may not reach your other computers, nor theirs this one. ${n.error}`, fix: 'Open Sync settings', page: 'settings' };
   if (n.kind === 'hiatus') {
     const list = n.series.slice(0, 5).map((s) => `${s.name}: ch ${fmtChap(s.chap)}, you are on ${fmtChap(s.from)}`), more = n.series.length - list.length;
@@ -47,16 +47,20 @@ export async function renderNotices() {
   const key = JSON.stringify(list);
   if (key === shown) return;
   shown = key;
+  const at = document.activeElement, had = box.contains(at) ? [at.closest('.notice')?.dataset.nid, at.classList.contains('x')] : null;
   box.replaceChildren(...list.map((n) => {
     const t = noticeText(n);
     const act = (a) => async (ev) => {
+      if (ev.detail > 1) return; // the second press of a double click: the next notice has slid under it
       for (const b of ev.currentTarget.closest('.notice').querySelectorAll('button')) b.disabled = true;
       await send('notice', { nid: n.nid, act: a }).catch((e) => refused.set(n.nid, e.message));
       if (a === 'fix' && t.page) openPage(t.page);
       shown = null; // its buttons are disabled: draw it again even if it is still there
       await renderNotices();
+      // by keyboard: on to the next notice, not to its button (Enter held down would press it)
+      if (ev.detail === 0 && document.activeElement === document.body) box.firstElementChild?.focus({ preventScroll: true });
     };
-    return h('div', { class: 'notice', attrs: { role: 'status' } },
+    return h('div', { class: 'notice', dataset: { nid: n.nid }, attrs: { role: 'status', tabindex: '-1' } },
       h('div', { class: 'grow' },
         h('strong', { text: t.title }),
         h('p', { class: 'small', text: t.body }),
@@ -64,4 +68,6 @@ export async function renderNotices() {
         h('button', { type: 'button', text: t.fix, on: { click: act('fix') } })),
       h('button', { type: 'button', class: 'x', text: '×', attrs: { 'aria-label': 'Dismiss this notice' }, on: { click: act('dismiss') } }));
   }));
+  // the keyboard focus stays on its button when another notice comes or goes
+  if (had) [...box.children].find((n) => n.dataset.nid === had[0])?.querySelector(had[1] ? '.x' : 'button')?.focus({ preventScroll: true });
 }
