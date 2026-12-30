@@ -770,7 +770,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.keyboard.press('Escape');
     await app.click('#openSettings'); await app.click('#menu [data-tab=sites]');
     await app.waitForFunction(() => /MangaFire[^]*No checks[^]*Shiori can't check this site/.test(document.querySelector('#tab-sites').textContent));
-    // back once the page shows them: a button is there already, of the notices before (a slow page was read too early)
+    // back once the page shows them: a button is there already, of the notices before
     const say = async (list) => {
       const nids = await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l); return (await chrome.storage.local.get('notices')).notices.map((n) => n.nid).join(); }, list);
       await app.waitForFunction((x) => [...document.querySelectorAll('#notices .notice')].map((n) => n.dataset.nid).join() === x, nids);
@@ -903,7 +903,12 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
   await t.test('a double click on a notice or in the Trash does not press the button that slides under it; the open popup shows a chapter that counts', async () => {
     const ts = Date.now() - 5000, ids = ['DoubleClk1', 'DoubleClk2', 'DoubleClk3'];
     await library(ids.map((id) => ({ id, progress: { chap: 10, ts }, latest: { chap: 90, ts } })));
-    const twice = async (sel) => { await app.waitForTimeout(300); const b = await app.locator(sel).first().boundingBox(); await app.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: 2, delay: 80 }); await app.waitForTimeout(500); };
+    // until nothing on the page has changed for 0.6 s: it is drawn again 0.3 s after a change, and a button replaced just then has no place
+    const quiet = () => app.evaluate(() => new Promise((res) => {
+      let t; const o = new MutationObserver(() => wait()), wait = () => { clearTimeout(t); t = setTimeout(() => { o.disconnect(); res(); }, 600); };
+      o.observe(document.body, { childList: true, subtree: true }); wait();
+    }));
+    const twice = async (sel) => { await quiet(); const b = await app.locator(sel).first().boundingBox(); await app.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: 2, delay: 80 }); await quiet(); };
     await sw.evaluate(async (l) => { await chrome.storage.local.set({ notices: [] }); await self.shiori.addNotices(l.map((id) => ({ kind: 'restored', id, name: id }))); }, ids);
     await app.waitForFunction(() => document.querySelectorAll('#notices .notice').length === 3);
     await twice('#notices .notice button.x');
