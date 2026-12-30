@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeTrash, mergeLibraries, libraryFingerprint, TRASH_MS } from '../src/lib/merge.js';
-import { emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash, editEntry, planImport, exportBackup } from '../src/lib/library.js';
+import { emptyLibrary, addEntry, trashEntry, restoreEntry, purgeTrash, editEntry, setProgress, planImport, exportBackup } from '../src/lib/library.js';
 import { docOf, libFromDoc, LIB_VERSION } from '../src/lib/sync.js';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { noteSeen } from '../src/lib/tracker.js';
@@ -201,4 +201,42 @@ test('the trash changes the fingerprint (a Delete now syncs), is in library.json
   assert.equal((await S.coverKeys()).includes(x.img), false, 'emptied: its cover goes');
   const old = await S.loadLibrary(); old.trash = { [x.id]: { at: NOW - TRASH_MS - 1, e: x } }; await S.saveLibrary(old);
   assert.deepEqual((await S.loadLibrary()).trash, {}, 'past 30 days: out at the next load');
+});
+
+test('Restore has what you read on the other computer and had not synced, whether that one syncs before the Restore or after it', () => {
+  const x = entry('XXXXXXXXX1', 'kept', { progress: { chap: 50, ts: NOW - 5e6 } });
+  const read = (chap, now, manual = false) => { const l = lib(x); setProgress(l, x.id, chap, { now, manual }); return l; };
+  const back = (l) => { const m = clone(l); restoreEntry(m, x.id, NOW); return m; };
+  const chap = (l) => [...l.entries.values()].map((e) => e.progress.chap);
+  for (const [B, want] of [[read(60, NOW - 4e6), 60], [lib(x), 50]]) { // read on there; or not
+    const A = lib(x);
+    trashEntry(A, x.id, NOW - 1e6);
+    const restored = back(A), after = [mergeLibraries(restored, B), mergeLibraries(B, restored)]; // it syncs after the Restore
+    const synced = [mergeLibraries(A, B), mergeLibraries(B, A), mergeLibraries(mergeLibraries(B, A), A), mergeLibraries(A, mergeLibraries(A, B))]; // before it
+    for (const m of synced) assert.deepEqual([m.entries.size, m.trash[x.id].e.progress.chap, m.trash[x.id].at], [0, want, NOW - 1e6]);
+    for (const m of [...after, ...synced.map(back)]) assert.deepEqual(chap(m), [want]);
+    assert.equal(libraryFingerprint(after[0]), libraryFingerprint(after[1]));
+    assert.equal(new Set(synced.map(libraryFingerprint)).size, 1, 'the same whoever syncs first');
+  }
+  // set back to 20 before the delete: what the other computer read before that stays taken back
+  const A = read(20, NOW - 3e6, true);
+  trashEntry(A, x.id, NOW - 1e6);
+  assert.deepEqual([chap(mergeLibraries(back(A), read(60, NOW - 4e6))), chap(back(mergeLibraries(A, read(60, NOW - 4e6))))], [[20], [20]]);
+  // deleted, not restored: pinned again it starts anew, whatever the other computer still has
+  const P = lib(x);
+  trashEntry(P, x.id, NOW - 1e6);
+  addEntry(P, entry('ZZZZZZZZZ1', 'kept', { progress: { chap: 1, ts: NOW }, ts: NOW }), NOW);
+  assert.deepEqual(chap(mergeLibraries(P, read(60, NOW - 4e6))), [1]);
+});
+
+test('a series deleted and pinned again keeps its new chapter, also when another computer checked its old copy for new chapters since', () => {
+  const x = entry('XXXXXXXXX1', 'kept', { progress: { chap: 50, ts: NOW - 5e6 } });
+  const A = lib(x);
+  trashEntry(A, x.id, NOW - 1e6);
+  A.folds = new Set([x.id]); // (it was one of two copies once)
+  addEntry(A, entry('ZZZZZZZZZ1', 'kept', { progress: { chap: 1, ts: NOW - 5e5 }, ts: NOW - 5e5 }), NOW - 5e5);
+  const B = lib(x);
+  B.entries.set(x.id, { ...x, latest: { chap: 90, ts: NOW - 1e5 }, ts: NOW - 1e5 }); // a release check there
+  B.meta.set(x.id, { r: x.ts });
+  for (const m of [mergeLibraries(A, B), mergeLibraries(B, A)]) assert.deepEqual([...m.entries.values()].map((e) => e.progress.chap), [1]);
 });

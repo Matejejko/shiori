@@ -69,7 +69,7 @@ async function dryRun() {
           state.covers = {};
           await load();
         } catch (e) {
-          if (/^PLAN_CHANGED/.test(e.message)) { dryRun(); return; }
+          if (/^PLAN_CHANGED/.test(e.message)) { await dryRun(); box.prepend(h('p', { class: 'err-text', text: 'Nothing is imported yet: your library changed meanwhile. This is the new dry run: check it, then press the button again.' })); return; }
           box.append(h('p', { class: 'err-text', text: e.message })); ev.target.disabled = false;
         }
       } } }),

@@ -245,3 +245,25 @@ test('a series you have that a CSV moves on was read when the file says, not jus
   assert.equal(read(on(NOW - 200 * DAY)), was + 6); // (before the chapter you had: no news)
   assert.equal(read(''), was + 6);
 });
+
+test('a title with "Episode 1" in it is a series, no chapter of a shorter one: two of them stay two, also from Shiori\'s own CSV; unclear ones are left out', () => {
+  const at = (n) => `https://toons.example/manga/umineko-episode-${n}`, csv = `Name,Address,Chapter\nUmineko Episode 1: Legend,${at('1-legend')},9\nUmineko Episode 2,${at(2)}/,3\n`;
+  const { lib, summary } = planCsv(emptyLibrary(), csv, NOW), list = (l) => [...l.entries.values()].map((e) => [e.slug, e.progress.chap]);
+  assert.deepEqual([list(lib), summary.problems], [[['/manga/umineko-episode-1-legend', 9], ['/manga/umineko-episode-2', 3]], []]);
+  assert.deepEqual(list(planCsv(emptyLibrary(), libraryCsv(lib), NOW).lib), list(lib));
+  assert.equal(planCsv(lib, libraryCsv(lib), NOW).summary.unchanged, 2);
+  // the name doesn't say so: the second one's chapter does not go to the first
+  const unclear = planCsv(emptyLibrary(), `Name,Address,Chapter\nLegend,${at('1-legend')},9\nTurn,${at('2-turn')},30\n`, NOW);
+  assert.deepEqual([[...unclear.lib.entries.values()].map((e) => [e.name, e.progress.chap]), unclear.summary.dropped, unclear.summary.fileEntries], [[['Legend', 9]], 1, 1]);
+  assert.match(unclear.summary.problems[0], /^Row 3: .*looks like a chapter of “Legend”/);
+  // chapters of one series are still that series
+  const one = planCsv(emptyLibrary(), 'Name,Address,Chapter\nSolo,https://toons.example/solo-chapter-3-the-end,3\nSolo,https://toons.example/solo-chapter-4,4\n', NOW);
+  assert.deepEqual([list(one.lib), one.summary.dropped], [[['/solo', 4]], 0]);
+});
+
+test('Export CSV: a NUL in front does not hide a formula (LibreOffice drops it, and ran what came after)', () => {
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'arena', slug: 'solo', name: '\0=1+41', folder: 1, tags: ['\0=2+2x', 'a;\0=3+3'], ts: 5, createTs: 5, id: 'AAAAAAAAA1' }, 5);
+  const row = libraryCsv(lib).split('\r\n')[1];
+  assert.ok(!row.includes('\0') && row.startsWith("'=1+41,") && row.includes("'=2+2x") && row.includes("a;'=3+3"), JSON.stringify(row));
+});

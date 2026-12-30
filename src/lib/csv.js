@@ -2,7 +2,7 @@
 // Only ever a merge: a row adds a series you don't have; a series you have only moves on to a further
 // chapter (its name, folder, tags, score and dates stay yours).
 import { md5 } from './md5.js';
-import { seriesOf, locator, trackerHost } from './tracker.js';
+import { seriesOf, locator, trackerHost, chapterWords } from './tracker.js';
 import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS } from './adapters.js';
 import { folderChoices, normalizeTags } from './labels.js';
 import { ENTRY_FIELD_ORDER, withField } from './mangapin.js';
@@ -19,8 +19,8 @@ const day = (ts) => { if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <
 const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n) : '');
 // names, tags and addresses come from sites: text a spreadsheet would run as a formula (= + - @ first) gets a ' in front.
 // Also in the middle, after a ; or a tab: a spreadsheet that splits there (; is the default in many countries) starts a new
-// cell at it, in quotes or not (LibreOffice)
-const text = (v) => { const s = (typeof v === 'string' ? v : '').replace(/([;\t\r\n][ "]*)(?=[=+\-@])/g, "$1'"); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
+// cell at it, in quotes or not (LibreOffice, which also skips a NUL in front of one)
+const text = (v) => { const s = (typeof v === 'string' ? v : '').replaceAll('\0', '').replace(/([;\t\r\n][ "]*)(?=[=+\-@])/g, "$1'"); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
 const unText = (s) => (/^'[=+\-@\t\r]/.test(s) ? s.slice(1).trim() : s).replace(/([;\t\r\n][ "]*)'(?=[=+\-@])/g, '$1');
 const quote = (s) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
@@ -170,9 +170,18 @@ export function planCsv(local, input, now = Date.now(), device = '') {
       continue;
     }
     summary.fileEntries++;
+    // /manga/x-episode-1-the-legend: "X Episode 1: The Legend" is the series itself, no chapter of "x" (Pin sees that on its page)
+    const words = s.generic && typeof s.chap === 'number' ? chapterWords(new URL(u).pathname) : null, named = norm(cell('name')), title = words && named.includes(words);
+    if (title) s = { ...s, slug: new URL(u).pathname.replace(/\/+$/, ''), chap: null };
     const key = keyOf(s.siteId, s.slug);
     const chap = number('chap', 'Chapter');
-    const have = bySeries.get(key) ?? (s.generic ? find(u).entry?.id : undefined);
+    const at = s.generic && !bySeries.has(key) ? find(u) : null;
+    const have = bySeries.get(key) ?? (title && at.match?.kind === 'chapter' ? undefined : at?.entry?.id);
+    if (have && words && named && inFile.get(have) === null && named !== norm(lib.entries.get(have).name)) {
+      summary.fileEntries--; summary.dropped++;
+      warn(`Row ${line}: "${href.slice(0, 80)}" looks like a chapter of “${String(lib.entries.get(have).name).slice(0, 80)}”, another row of this file: left out. If it is a series of its own, add it with Add series`);
+      continue;
+    }
     if (have && s.generic && idIn(u) !== idIn(lib.entries.get(have).url)) { // its chapter would go to the other one
       summary.fileEntries--; summary.dropped++;
       warn(`Row ${line}: "${href.slice(0, 80)}" differs from “${String(lib.entries.get(have).name).slice(0, 80)}” only after the ?, and Shiori can't tell such series apart: left out`);

@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+Fixes from an audit of 0.8.2. **Update soon:** the first fix under *Security* closes a hole that 0.8.2 has. It syncs with
+0.7 and 0.8, so you can update your computers in any order.
+
+### Security
+
+- **A dead manga site can't use your login on another site.** Whoever takes over the domain of a site you follow could
+  send Shiori on to an address of any site you have open. If that site has a bot check, Shiori opened the address through
+  your tab, with your login. It could not read the answer, but opening an address can already change something there.
+- **A page can't freeze Shiori** by naming thousands of domains the site may have moved to.
+- **Export CSV: an invisible character in front no longer hides a formula** in a site's tag or name. LibreOffice ran it.
+- **A server address with a password in it** (`https://me:password@…`) is refused, and says why.
+- **No server, no password:** when you empty the server under *Sync settings* and save, the saved app password goes too.
+
+### Fixes
+
+- **Restore brings back what you read on your other computer too.** Chapters read there and not synced yet were lost when
+  you deleted the series here and restored it, without a word.
+- **Private windows are ignored.** If you had allowed Shiori there, what you read in them was noted, counted and synced.
+- **A site that moves to its name with another ending is noticed** (Arena, King of Shojo, Thunderscans, MangaRead). Shiori
+  said "no chapters found"; now it offers to switch.
+- **Titles with "Episode 1" or "Chapter 3" in them**, on sites Shiori doesn't know: *Umineko Episode 1* and *Episode 2*
+  became one series, at an address that doesn't exist. Pin, Add series, Move and a CSV now keep them apart. If two of yours
+  were mixed up, delete that one and add both again.
+- **A Move that fails** after it saved your other edits: when you put those back and pressed Save, the window closed
+  and the edits stayed.
+- **New chapters on sites Shiori doesn't know that use `http://` or a port of their own** are found: it asked the wrong address.
+- **A damaged backup or library.json** with one malformed series or folder name no longer leaves the library page empty.
+- **A series you deleted and pinned again** keeps its new chapter also when your other computer had checked its old copy for
+  new chapters since.
+- **Import says so** when your library changed since the dry run: it started over without a word.
+- **A computer whose clock ran a month ahead** no longer wipes the chapters noted before you pinned a series.
+- One bad site icon no longer stops the ones after it on the Sites page.
+- The notice about a new version points to the newest release again (it still named 0.7.1).
+
 ## 0.8.2
 
 Fixes from an audit of the whole app after 0.8.1. **Update soon:** the first two fixes under *Security* close holes that

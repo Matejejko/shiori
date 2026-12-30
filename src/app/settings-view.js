@@ -89,7 +89,7 @@ $('settings').addEventListener('submit', async (ev) => {
   msg.textContent = 'Saving…'; msg.className = 'small';
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
-  try { ({ cfg: saved } = await send('saveSettings', { cfg: Object.fromEntries(Object.entries(cfg).filter(([k, v]) => k === 'davUrl' || k === 'user' || v !== filled[k])), token: token || undefined })); }
+  try { ({ cfg: saved } = await send('saveSettings', { cfg: Object.fromEntries(Object.entries(cfg).filter(([k, v]) => k === 'davUrl' || k === 'user' || v !== filled[k])), token: cfg.davUrl ? token || undefined : null /* no server: its password goes too */ })); }
   catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; return; }
   msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
   if (state.st) state.st.cfg = saved;

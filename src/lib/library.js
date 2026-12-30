@@ -390,8 +390,9 @@ export function trashEntries(lib, ids, now = Date.now()) {
 const trashMeta = (e) => metaOf(e, { r: e.ts, f: Object.fromEntries(['score', 'startTs', 'endTs', 'type', 'img'].filter((k) => !(k in e)).map((k) => [k, e.ts])), pm: e.progress?.ts });
 
 /**
- * Bring a series back from the trash: a new id with everything it had (the old id stays deleted, so a
- * device that still holds it can't merge its old copy back). Refused if the series is in the library again.
+ * Bring a series back from the trash: a new id with everything it had. The old id stays deleted, and is folded into the
+ * new one (merge.dedupeSeries): what you read on a device that still holds it, not synced since, joins the restored series.
+ * Refused if the series is in the library again.
  */
 export function restoreEntry(lib, id, now = Date.now()) {
   const t = mergeTrash(lib.trash, {}, now)[id];
@@ -405,6 +406,7 @@ export function restoreEntry(lib, id, now = Date.now()) {
   takeSeen(lib, fresh, t.at, now); // read on while it was in the trash
   const at = Math.max(now, t.at); // (see purgeTrash)
   lib.trash = { ...lib.trash, [id]: { at, gone: at } };
+  lib.folds = new Set([...(lib.folds || []), id]);
   return fresh;
 }
 

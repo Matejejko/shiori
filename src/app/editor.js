@@ -82,24 +82,28 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
   const seriesLink = safeHttpUrl(urls.series || e.url); // urls.series: on the domain the site is used on now
   // the form's edits, sent as Save does (also before a Move, so they are not lost)
   const saveForm = async () => {
-    const cur = readForm();
+    const typed = readForm(), cur = { ...typed }, progress = f.progress.value, latest = f.latest.value;
     if (f.newTag.value.trim() && !normalizeTags([f.newTag.value]).length) throw new Error('That is not a tag name: it needs a letter.');
     if (cur.name === '') cur.name = init.name; // an empty name is not a rename
     // checked before anything is sent: a bad number must not leave the other edits half saved
-    const pc = f.progress.value.trim() === '' ? null : Number(f.progress.value);
+    const pc = progress.trim() === '' ? null : Number(progress);
     if (pc !== null && (!Number.isFinite(pc) || pc < 0)) throw new Error('Progress must be a chapter number');
     if (pc === null && init.progress !== '') throw new Error('Enter a chapter number (0 to start over)');
-    const lc = f.latest.value.trim() === '' ? null : Number(f.latest.value);
+    const lc = latest.trim() === '' ? null : Number(latest);
     if (lc === null ? init.latest !== '' : !Number.isFinite(lc) || lc < 0) throw new Error('Latest chapter must be a chapter number');
     // finished before and moved to Completed again: keep that date or use today (the reading box asks the same)
-    if (cur.folder === COMPLETED && e.folder !== COMPLETED && e.endTs && cur.endTs === e.endTs) {
+    if (cur.folder === COMPLETED && init.folder !== COMPLETED && e.endTs && cur.endTs === e.endTs) {
       const was = new Date(e.endTs).toLocaleDateString();
       if (await confirmBox('Finished before', `You finished this series on ${was}. Keep that date, or use today?`, 'Use today', `Keep ${was}`)) cur.endTs = Date.now();
     }
     const patch = formPatch(e, init, cur);
+    // what is saved is what the next Save compares with: a Move that fails after it leaves the window open
     if (Object.keys(patch).length) await send('edit', { id, patch });
-    if (pc !== null && f.progress.value !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
-    if (lc !== null && f.latest.value !== init.latest) await send('setLatest', { id, chap: lc });
+    Object.assign(init, typed);
+    if (pc !== null && progress !== init.progress) await send('setProgress', { id, chap: pc, manual: true });
+    init.progress = progress;
+    if (lc !== null && latest !== init.latest) await send('setLatest', { id, chap: lc });
+    init.latest = latest;
   };
   let moving = false; // (a flag: a disabled button would drop the keyboard focus)
   const moveBtn = h('button', { type: 'button', text: 'Move', on: { click: async () => {

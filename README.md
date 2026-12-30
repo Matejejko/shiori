@@ -207,6 +207,8 @@ The [site list](docs/how-it-works.md#sites) says what works where.
 | `declarativeNetRequestWithHostAccess` | Stop Shiori's own requests to your home network, also when a site redirects one there (your sync server is let through). No warning at install |
 | Access to all sites | Check manga sites for new chapters, fetch covers, talk to your cloud |
 
+Shiori ignores private windows: it can't be switched on for them, and nothing you read there is noted.
+
 Shiori collects nothing. It only connects to the manga sites of your series and their image servers
 (for chapters, covers and site icons), a site's own page that lists its new domains when the site stops
 answering (comix: mycomix.info), the cloud you set up, and, at most once a day, this repository's

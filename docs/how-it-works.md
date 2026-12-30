@@ -71,8 +71,12 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
   delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
-  an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id and keeps the old one's tombstone, so a device still holding the old copy
-  can't merge it back; it is refused when the series is in the library again. A chapter you read since the delete
+  an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id, keeps the old
+  one's tombstone and folds the old id into the new one (below): what you read on a device that still holds the old copy is
+  not lost. If that device syncs before the Restore, its further chapter goes to the trash with the series (of two copies of
+  one delete, the furthest chapter wins; a Shiori up to 0.8.2 may pick the other, so while one of your computers still has
+  one, both can upload that chapter in turn: nothing in your library changes). Restore is refused when the series is in
+  the library again. A chapter you read since the delete
   (noted as read before pinning) is taken if it is the next one; one further on may have been a look, so it waits
   in a notice with **Save ch N**, as for Move. Sync and backups carry the covers of series in the trash. Only a
   delete of yours feeds it (the series window, **Select** → Delete, Duplicates → **Keep this one**, a notice's
@@ -100,7 +104,7 @@ associative and idempotent (property-tested), and every device converges.
 | `next` | max by ts |
 | everything else | field by field: the side that edited *that field* last wins |
 | `ts` | max |
-| tombstone | a delete is final on every device: later reads or edits elsewhere don't undo it; only a *replace* import that has the series restores it |
+| tombstone | a delete is final on every device: later reads or edits elsewhere don't undo it (a chapter read there waits with the series in the trash); only a *replace* import that has the series, or Restore, brings it back |
 
 **One series, one entry.** A series is identified by site + series slug (ignoring the rotating parts some
 sites put in their URLs), not by MangaPin's random id. If the same series ends up under two ids — pinned on
@@ -155,7 +159,8 @@ the library meanwhile):
   Rating*, *Started*, *Finished*, *Added*, *Last read* (dates as `YYYY-MM-DD`, or that with a time; a date
   that is no real day is left empty, with a warning; no *Last read*: read at no known time, not now). Each
   address goes through the same rules as Pin (built-in sites, or the page's host and path; `www.` or not is
-  one series). A series you have gets only a further chapter; everything else of it stays. A row without a
+  one series). *Umineko Episode 1* at `/manga/umineko-episode-1-…` is a series, not chapter 1 of `/manga/umineko`: the name in
+  the row says so. Where it doesn't, a second row that would become a chapter of the first is left out, with a warning. A series you have gets only a further chapter; everything else of it stays. A row without a
   usable address, or with a tracker's page (MyAnimeList, AniList, MangaUpdates, Kitsu, Anime-Planet,
   Kenmei, MangaBaka), is left out and named in Warnings. New series get ids from their address, so the dry
   run and the import agree, and their fields are dated 0: the same series pinned on your other computer
@@ -280,7 +285,7 @@ the change) or its fix:
 - **Back up your library**: without sync your series are only in this browser, and removing Shiori deletes
   them. A week after your first series, then 30 days after each export or reminder: **Open Import / Export**.
 - **Shiori X is out**: `latest` in this repository's `sites.json` (read at most daily) names a newer version
-  than yours. It is set once that release is published. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
+  than yours. It is kept at the newest published release. Once per version: **Open the download page** (the Releases page). Update by putting its files in the
   same folder, replacing the old ones, then ↻ on Shiori's card in the extensions page. After a browser restart instead of
   ↻, Chrome runs the old background on under the new pages; from 0.8.1 the popup and the library page notice, and reload
   Shiori themselves (they close once: open them again).
