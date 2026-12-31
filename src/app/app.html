@@ -33,6 +33,7 @@
     </div>
   </header>
 
+  <div id="notices" aria-live="polite"></div>
   <main>
     <nav id="settingsNav" class="subtabs" aria-label="Settings">
       <button type="button" data-tab="stats" class="tab">Stats</button>
@@ -107,7 +108,7 @@
     </section>
 
     <section id="tab-stats" class="pane" hidden>
-      <div id="stats" aria-live="polite"></div>
+      <div id="stats"></div>
     </section>
 
     <section id="tab-io" class="pane" hidden>
@@ -120,7 +121,7 @@
         </div>
         <p id="csvNote" class="muted small" hidden>A CSV needs a column with each series' address on the site you read it on (Address, URL or Link; a tracker's page, such as MyAnimeList's, is left out); Name, Chapter, Folder (or Status), Tags, Score, Started and Finished are read too. It only adds: a series you already have moves on only to a further chapter, and nothing else of it changes.</p>
         <p class="muted small">You get a dry-run summary first; nothing changes until you confirm.</p>
-        <input id="file" type="file" accept=".json,application/json,.csv,text/csv">
+        <input id="file" type="file" aria-label="File to import" accept=".json,application/json,.csv,text/csv">
         <div id="cloud" class="stack" hidden>
           <div><button id="cloudOpen" type="button" class="ghost">Backups in your cloud…</button> <span id="cloudMsg" class="muted small" aria-live="polite"></span></div>
           <label id="cloudPick" hidden>Backup <select id="cloudList"></select></label>

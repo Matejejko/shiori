@@ -54,7 +54,7 @@ src/lib/                 modules without UI or browser events: mangapin (MangaPi
                          images, the home-network rules), stats, diagnostics (Copy diagnostics), md5, base64;
                          and page-indicator (the box on manga pages, injected by the background)
 src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint),
-                         notices (the notices at the top right: their words and buttons)
+                         notices (the notices above the page: their words and buttons)
 src/popup/  src/app/     UI (DOM built with textContent only — no innerHTML anywhere); the library page is one module per
                          tab: app (tabs, loading), grid, editor, stats-view, io-view, settings-view, sites-view, move-all,
                          duplicates-view, trash-view, shared

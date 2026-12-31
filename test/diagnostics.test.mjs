@@ -35,3 +35,7 @@ test('diagnostics: without sync, and the scrubbing of error text', () => {
   assert.doesNotMatch(text, /Last sync/);
   assert.equal(scrub('GET http://localhost:8080/x failed for bob on cloud.example.net', { davUrl: 'https://cloud.example.net/dav/', user: 'bob' }), 'GET <address> failed for <user> on <server>');
 });
+
+test('error text: a short username is hidden only as a word of its own; a cover file is not named', () => {
+  assert.equal(scrub('some name of me failed: 1234-0123456789abcdef0123456789abcdef.webp', { user: 'me' }), 'some name of <user> failed: <cover>');
+});

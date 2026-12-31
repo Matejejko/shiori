@@ -240,3 +240,12 @@ test('a series deleted and pinned again keeps its new chapter, also when another
   B.meta.set(x.id, { r: x.ts });
   for (const m of [mergeLibraries(A, B), mergeLibraries(B, A)]) assert.deepEqual([...m.entries.values()].map((e) => e.progress.chap), [1]);
 });
+
+test('a chapter read on one computer after the other deleted and restored the series is kept, in either order', () => {
+  const e = entry('AAAAAAAAA1', 'one'), here = lib(e), there = clone(here);
+  trashEntry(here, e.id, NOW - 4000);
+  setProgress(there, e.id, 9, { now: NOW - 3000 });
+  const other = mergeLibraries(there, here); // the other computer: in its trash, with the chapter read since
+  restoreEntry(here, e.id, NOW - 1000);
+  for (const m of [mergeLibraries(here, other), mergeLibraries(other, here)]) assert.deepEqual([...m.entries.values()].map((x) => x.progress.chap), [9]);
+});

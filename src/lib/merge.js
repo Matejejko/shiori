@@ -376,6 +376,11 @@ export function mergeLibraries(base, other) {
   // (e.ts is no measure of that: a release check raises it too)
   const touched = ({ entry: e, meta: m }) => Object.values(m.f ?? {}).reduce((t, x) => Math.max(t, x), Math.max(m.r, num(e.progress?.ts)));
   for (const [id, m] of dead) if (touched(m) < num(deleted.get(seriesKey(m.entry)))) dead.delete(id);
+  // restored here while the other side's trash had a chapter read since: that chapter joins the restored series
+  for (const id of folds) if (trash[id]?.gone !== undefined) for (const src of [base, other]) {
+    const e = src.trash?.[id]?.e;
+    if (usableEntry(e)) { const d = dead.get(id); dead.set(id, d ? mergeEntry(d.entry, d.meta, e, { r: 0 }) : { entry: e, meta: { r: 0 } }); }
+  }
   dedupeSeries(entries, meta, tombs, dead, folds);
   for (const [id, v] of Object.entries(trash)) if (v.e && entries.has(id)) trash[id] = { at: v.at, gone: v.at }; // live again (a replace import): not in the trash
   const [first, second] = num(other.layoutTs) > num(base.layoutTs) ? [other, base] : [base, other];

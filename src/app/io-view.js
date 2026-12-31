@@ -26,7 +26,8 @@ async function dryRun() {
   catch (e) { if (run === runs) clear(box).append(h('p', { class: 'err-text', text: 'Cannot import: ' + e.message })); return; }
   if (run !== runs) return;
   const s = r.summary;
-  const names = (list) => h('ul', {}, list.slice(0, 200).map((x) => h('li', { text: `${x.name} (${x.siteId})` })));
+  const names = (list) => h('ul', {}, list.slice(0, 200).map((x) => h('li', { text: `${x.name} (${x.siteId})${x.at ? `: ${x.at}` : ''}` })));
+  const n = s.added.length + s.updated.length + s.removed.length + s.restored.length;
   clear(box).append(h('div', { class: 'summary' },
     h('h2', { text: `Dry run — ${mode === 'replace' ? 'replace' : 'merge'}` }),
     h('p', { class: 'muted small', text: mode === 'replace'
@@ -45,6 +46,9 @@ async function dryRun() {
       mode === 'replace' || s.removed.length ? [h('dt', { text: 'Removed from library' }), h('dd', { class: s.removed.length ? 'err-text' : '', text: String(s.removed.length) })] : null,
       s.skippedDeleted.length ? [h('dt', { text: 'Deleted here — not re-added' }), h('dd', { text: `${s.skippedDeleted.length} (use Replace to bring them back)` })] : null,
       s.restored.length ? [h('dt', { text: 'Restored (were deleted)' }), h('dd', { text: String(s.restored.length) })] : null,
+      s.folders?.length ? [h('dt', { text: 'Folder names' }), h('dd', { text: s.folders.map(([k, name]) => `${k}: ${name}`).join(', ') })] : null,
+      s.daysChanged ? [h('dt', { text: 'Reading log' }), h('dd', { text: 'chapters per day are added from the file' })] : null,
+      s.trash ? [h('dt', { text: 'Trash' }), h('dd', { text: `${Math.abs(s.trash)} ${s.trash > 0 ? 'more' : 'fewer'}` })] : null,
       h('dt', { text: 'New covers' }), h('dd', { text: String(s.newCovers) }),
       h('dt', { text: 'Covers missing everywhere' }), h('dd', { text: `${s.missingCovers.length} (kept as references)` }),
       s.unverifiedCovers.length ? [h('dt', { text: 'Covers not matching their key' }), h('dd', { class: 'err-text', text: `${s.unverifiedCovers.length} (kept for export, not synced)` })] : null,
@@ -57,7 +61,7 @@ async function dryRun() {
     s.removed.length ? h('details', { attrs: { open: true } }, h('summary', { text: 'Entries that will be deleted' }), names(s.removed)) : null,
     s.problems.length ? h('details', {}, h('summary', { text: 'Warnings' }), h('ul', {}, s.problems.map((p) => h('li', { text: p })))) : null,
     h('div', { class: 'row tight' },
-      h('button', { type: 'button', text: mode === 'replace' ? `Replace library (${s.fileEntries} entries)` : `Merge ${s.added.length + s.updated.length} changes`, on: { click: async (ev) => {
+      h('button', { type: 'button', text: mode === 'replace' ? `Replace library (${s.fileEntries} entries)` : n ? `Merge ${n} ${n === 1 ? 'change' : 'changes'}` : 'Merge', on: { click: async (ev) => {
         if (s.removed.length && !(await confirmBox(mode === 'replace' ? 'Replace your library?' : 'Import this file?',
           mode === 'replace' ? `${s.removed.length} series that are not in the file will be deleted on all synced devices.` : `${s.removed.length} series deleted on the device this backup came from will be deleted here and on all synced devices.`,
           mode === 'replace' ? 'Replace library' : 'Import'))) return;

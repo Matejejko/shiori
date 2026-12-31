@@ -1,6 +1,7 @@
 body { min-height: 100vh; }
-#notices { top: 72px; max-height: calc(100vh - 84px); } /* below the header: Sync now and ☰ stay reachable */
-@media (max-width: 700px) { #notices { top: 112px; max-height: calc(100vh - 124px); } }
+/* in the page, not over it: they covered its buttons */
+#notices { position: static; flex-flow: row wrap; width: auto; max-width: 1440px; max-height: 45vh; margin: 0 auto; padding: var(--s4) var(--s5) 0; }
+#notices .notice { flex: 1 1 320px; max-width: 520px; box-shadow: none; }
 
 /* ---- header ---------------------------------------------------------------------- */
 .top {
@@ -213,7 +214,7 @@ a.btn:hover { filter: brightness(1.08); }
 .facts dd { grid-row: 2; margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 
 .ed-body { display: flex; flex-direction: column; gap: var(--s4); }
-fieldset.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin: 0; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+fieldset.form-grid { min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin: 0; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-ctl); }
 fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .form-grid .full { grid-column: 1 / -1; }
 .form-grid .lbl { font-size: 13px; color: var(--ink-2); margin-bottom: var(--s1); }
@@ -235,8 +236,8 @@ fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(
 #edit.editing .ed-progress, #edit.editing .ed-links, #edit.editing .ed-cover .badge { display: none; }
 #edit.editing .ed-title { font-size: 20px; }
 @media (max-width: 600px) { .ed-head { grid-template-columns: 96px 1fr; } .ed-cover .cover { width: 96px; height: 134px; } fieldset.form-grid { grid-template-columns: 1fr; } }
-/* a short window, or zoomed in: all of it scrolls, so its buttons can be reached */
-@media (max-height: 560px) { .editor { overflow: auto; } .ed-view, .ed-body { overflow: visible; flex: none; } }
+/* a short or very narrow window, or zoomed in: all of it scrolls, so its buttons can be reached */
+@media (max-height: 560px), (max-width: 400px) { .editor { overflow: auto; } .ed-view, .ed-body { overflow: visible; flex: none; } }
 
 /* ---- Import / Export, Settings ------------------------------------------------------ */
 #tab-io, #tab-settings { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--s4); }
@@ -428,7 +429,7 @@ fieldset.seg legend { padding: 0; margin-bottom: var(--s1); width: 100%; }
 .site-link:hover { text-decoration: underline; }
 .site-pill {
   flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
-  font-size: 12px; font-weight: 600; color: var(--st); background: color-mix(in srgb, var(--st) 14%, transparent);
+  font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--st) 80%, var(--ink)); background: color-mix(in srgb, var(--st) 14%, transparent);
 }
 .site-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .site-pill.tone-idle { color: var(--ink-2); }

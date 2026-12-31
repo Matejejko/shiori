@@ -37,10 +37,10 @@ document.addEventListener('keydown', (ev) => {
 });
 /** Checkbox list of tags inside a <details> (sorted by name); fires 'input' on change. */
 export function fillTagPicker(el, keys, selected, empty) {
-  const opts = el.querySelector('.opts');
+  const opts = el.querySelector('.opts'), on = new Set([...selected].map(tagKey)); // (whatever its spelling)
   const byName = [...keys].sort((a, b) => labelFor('tag', a).localeCompare(labelFor('tag', b)));
   keepFocus(opts, () => clear(opts).append(...byName.map((v) => h('label', { class: 'check' },
-    h('input', { type: 'checkbox', value: v, checked: selected.has(v) }), labelFor('tag', v)))));
+    h('input', { type: 'checkbox', value: v, checked: on.has(tagKey(v)) }), labelFor('tag', v)))));
   const summary = () => {
     const p = pickedTags(el);
     const s = el.querySelector('summary');
@@ -68,7 +68,7 @@ export function keepFocus(box, draw) {
   draw();
   if (was !== null) [...box.querySelectorAll('button, input')].find((x) => key(x) === was)?.focus({ preventScroll: true });
 }
-/** Styled confirmation in the middle of the screen; resolves true only on the confirm button. */
+/** Styled confirmation in the middle of the screen; resolves true on the confirm button, false on the other one, null when closed without either. */
 export function confirmBox(title, body, okText, cancelText = 'Cancel') {
   const d = $('confirm');
   d.querySelector('.c-title').textContent = title;
@@ -77,5 +77,5 @@ export function confirmBox(title, body, okText, cancelText = 'Cancel') {
   d.querySelector('button[value=cancel]').textContent = cancelText;
   d.returnValue = '';
   d.showModal();
-  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true }));
+  return new Promise((resolve) => d.addEventListener('close', () => resolve({ ok: true, cancel: false }[d.returnValue] ?? null), { once: true }));
 }

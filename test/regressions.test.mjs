@@ -608,7 +608,9 @@ test('a site that moved: the chosen domain builds every address, the old one is 
     assert.equal(matchUrl('https://comix.to/title/1j7n-not-interested-in-dating/123-chapter-5').siteId, 'comix'); // old links in your history still count
     assert.equal(matchUrl('https://comix.st/title/1j7n-not-interested-in-dating').slug, '1j7n-not-interested-in-dating');
     assert.equal(liveUrl('comix', 'https://comix.to/title/1j7n-not-interested-in-dating'), 'https://comix.st/title/1j7n-not-interested-in-dating');
-    assert.equal(liveUrl('comix', 'https://example.org/x'), 'https://example.org/x'); // not one of its domains: untouched
+    assert.equal(liveUrl('comix', 'https://example.org/x'), null); // not a series page there: rebuilt from the slug instead (an import may say anything)
+    assert.equal(liveUrl('comix', 'https://comix.st/logout?all=1'), null);
+    assert.equal(liveUrl('some.site', 'https://some.site/x'), 'https://some.site/x'); // a site Shiori doesn't know: as stored
     setSiteHosts({ comix: { host: 'not a host', ts: 1 }, nosuchsite: { host: 'a.b', ts: 1 } });
     assert.equal(getAdapter('comix').host, 'comix.ws'); // ignored: nothing changes
     // a crafted library.json or import can't send a site to another domain, nor to the home network
@@ -687,12 +689,13 @@ test('site moves: why a check failed, the site\'s other domains in its own pages
   assert.equal(siteState({ visit: 5 }).state, 'ok');
 });
 
-test('new sites: MangaNato (any of its domains), Weeb Central, MangaDex, MangaFire', async () => {
+test('new sites: MangaNato (its listed domains), Weeb Central, MangaDex, MangaFire', async () => {
   const { matchUrl, extractChapters, chapterUrl, seriesUrl, chaptersOnPage, learnChapters, setLearntChapters } = await import('../src/lib/adapters.js');
   const { locate } = await import('../src/lib/tracker.js');
   const fx = (f) => readFileSync(join(FIXTURES, 'sites', f), 'utf8');
   // MangaNato: one site on several domains, chapters from its API (saved 2026-12-10), half chapters "chapter-148-5"
-  for (const h of ['www.manganato.gg', 'www.natomanga.com', 'www.mangakakalot.gg', 'www.nelomanga.net', 'www.saiyanmanga.com', 'manganato.example']) assert.equal(matchUrl(`https://${h}/manga/a-game-that-saves-humankind/chapter-148-5`).chap, 148.5, h); // .example: a future one, by its name
+  for (const h of ['www.manganato.gg', 'www.natomanga.com', 'www.mangakakalot.gg', 'www.nelomanga.net', 'www.saiyanmanga.com']) assert.equal(matchUrl(`https://${h}/manga/a-game-that-saves-humankind/chapter-148-5`).chap, 148.5, h);
+  assert.equal(matchUrl('https://manganato.example/manga/a-game-that-saves-humankind/chapter-148-5'), null); // anyone can own that one: only once you switch to it
   const nato = { siteId: 'manganato', slug: 'a-game-that-saves-humankind' };
   const r = extractChapters(nato, fx('manganato-chapters-api.json'), {});
   assert.deepEqual(r.chapters.map((c) => c.chap), [155, 154, 153, 152, 148.5]);
@@ -1341,9 +1344,9 @@ test('a shared backup can\'t move a site to a look-alike domain, nor date its ch
   const now = Date.UTC(2026, 11, 21, 12);
   const lib = emptyLibrary();
   addEntry(lib, { siteId: 'asura', slug: 'x-series', name: 'X', folder: 1, tags: [], id: 'Xxxxxxxxx1' }, now - 9e6);
-  lib.sites = { comix: { host: 'comix.evil', ts: 9e15 }, thunder: { host: 'en-thunderscans.com', ts: now - 5 } };
-  lib.seen = { 'asura|other': { chap: 3, ts: 9e15 } };
-  lib.labels = { folder: { 1: { name: 'Hacked', ts: 9e15 } } };
+  lib.sites = { comix: { host: 'comix.evil', ts: 8e15 }, thunder: { host: 'en-thunderscans.com', ts: now - 5 } };
+  lib.seen = { 'asura|other': { chap: 3, ts: 8e15 } };
+  lib.labels = { folder: { 1: { name: 'Hacked', ts: 8e15 } } };
   const backup = exportBackup(lib, () => undefined, now);
   for (const mode of ['merge', 'replace']) {
     const got = planImport(emptyLibrary(), new Set(), backup, mode, now).lib;
@@ -1478,7 +1481,9 @@ test('a site Shiori doesn\'t know: the chapter number is the chapter part\'s, no
   assert.deepEqual(at('/manga/episode-0-reboot/chapter-7/'), ['/manga/episode-0-reboot', 7]); // was 0
   assert.deepEqual(at('/manga/re-life-chapter-2-volume/chapter-41/'), ['/manga/re-life-chapter-2-volume', 41]); // was 2
   assert.deepEqual(at('/manga/solo-leveling/chapter-13/'), ['/manga/solo-leveling', 13]);
-  assert.deepEqual(at('/manga/x/chapter-5/page-2'), ['/manga/x/chapter-5/page-2', 5]); // no chapter part at the end: as before
+  assert.deepEqual(at('/manga/x/chapter-5/page-2'), ['/manga/x', 5]); // a page of the chapter
+  assert.deepEqual(at('/manga/chapter-2-life'), ['/manga/chapter-2-life', null]); // a title, not chapter 2 of the list
+  assert.equal(seriesOf('https://x.example/manga/chapter-2'), null);
 });
 
 test('a site Shiori doesn\'t know: Pin on a reader page finds the series, not that chapter or its volume', () => {
@@ -1788,4 +1793,84 @@ test('a title with "Episode 1" or "Chapter 3" in it, on a site Shiori doesn\'t k
   // a chapter's own page is still a chapter: its links go to others of its series, its pictures may lie under it
   assert.equal(at('/manga/x/chapter-12-the-end', '/manga/x', '/manga/x/chapter-11', '/manga/x/chapter-13'), '/manga/x');
   assert.equal(at('/x-chapter-12', '/x-chapter-11/', '/x-chapter-13/', '/other-chapter-3/'), '/x');
+});
+
+test('an imported address of a built-in site is opened only where it is a series page there', () => {
+  const { seriesUrl, coverSource } = adapters;
+  for (const slug of ['/logout?all=1', 'https://comix.ws/logout?all=1']) assert.equal(seriesUrl({ siteId: 'comix', slug }), null, slug);
+  assert.equal(seriesUrl({ siteId: 'comix', slug: '/title/1j7n-x' }), 'https://comix.ws/title/1j7n-x');
+  assert.equal(coverSource({ siteId: 'arena', slug: 'x-1', url: 'https://arenascan.com/api/logout' }), seriesUrl({ siteId: 'arena', slug: 'x-1' }, { link: true }));
+});
+
+test('a site Shiori doesn\'t know: chapters outside the series\' own path are its chapters, only where it can be no other series', () => {
+  const lib = emptyLibrary(), add = (id, slug, url) => addEntry(lib, { siteId: 'x.example', slug, url, name: id, folder: 1, tags: [], id }, 5);
+  add('Solo000001', '/manga/solo'); add('Toon000001', '/en/romance/lore/list', 'https://x.example/en/romance/lore/list?title_no=95');
+  const at = (p) => { const { entry, match } = locate(lib, `https://x.example${p}`); return [entry?.id, match?.chap]; };
+  assert.deepEqual(at('/solo-chapter-6/'), ['Solo000001', 6]); // the MangaThemesia theme
+  assert.deepEqual(at('/solo-leveling-chapter-6/'), [undefined, undefined]);
+  assert.deepEqual(at('/solo-6/'), [undefined, undefined]);
+  assert.deepEqual(at('/en/romance/lore/episode-3/viewer?title_no=95&episode_no=3'), ['Toon000001', 3]); // webtoons
+  assert.deepEqual(at('/en/romance/lore/list?title_no=96'), [undefined, undefined]); // another series after the ?
+  add('Solo000002', '/comics/solo');
+  assert.deepEqual(at('/solo-chapter-6/'), [undefined, undefined], 'two could be it');
+  assert.deepEqual(at('/comics/solo/chapter-6'), ['Solo000002', 6]);
+  assert.deepEqual(at('/comics/solo/side-story-chapter-9'), ['Solo000002', undefined], 'a side story has numbers of its own');
+});
+
+test('release checks on a site Shiori doesn\'t know: its own chapter before a season\'s of the same number, the ? kept; ports, // and letters beyond ASCII are read', async () => {
+  const { genericChapterLinks, fetchChapters } = await import('../src/lib/releases.js');
+  const e = { siteId: 'x.example', slug: '/manga/solo', id: 'Solo000001' };
+  const got = genericChapterLinks(e, '<a href="/manga/solo/season-2-chapter-5"></a><a href="/manga/solo/chapter-5"></a><a href="//x.example/manga/solo/season-2-chapter-6"></a>', 'https://x.example/manga/solo');
+  assert.deepEqual(got.map((c) => [c.chap, c.slug]).sort(), [[5, '/manga/solo/chapter-5'], [6, '/manga/solo/season-2-chapter-6']]);
+  const jp = { siteId: 'x.example', slug: '/manga/ソロ', id: 'Solo000002' };
+  assert.deepEqual(genericChapterLinks(jp, '{"u":"https:\\/\\/x.example:443\\/manga\\/\\u30bd\\u30ed\\/chapter-7"}', 'https://x.example/').map((c) => c.chap), [7]);
+  const asked = [];
+  await fetchChapters({ siteId: 'x.example', slug: '/en/lore/list', url: 'https://x.example/en/lore/list?title_no=95' }, async (r) => { asked.push(r.url); return ''; });
+  assert.deepEqual(asked, ['https://x.example/en/lore/list?title_no=95']);
+});
+
+test('what a site says of its chapters: no number or address of a size no chapter has; an empty list it says is empty is an answer', async () => {
+  const { fetchChapters, applyChapters } = await import('../src/lib/releases.js');
+  const dex = { siteId: 'mangadex', slug: '0aea9f43-d4a9-4bf7-bebc-550a512f9b95', id: 'Dex0000001' };
+  const r = await fetchChapters(dex, async () => '{"result":"ok","data":[],"total":0}');
+  assert.deepEqual([r.chapters, r.none], [[], true]);
+  const x = { siteId: 'x.example', slug: '/manga/solo' };
+  const list = [{ chapter_number: '5', slug: 'a'.repeat(3000) }, { chapter_number: '1e9', slug: 'chapter-1e9' }, { chapter_number: '6', slug: 'chapter-6' }].map((c) => ({ chapter_num: Number(c.chapter_number), chapter_slug: c.slug, chapter_name: `Chapter ${c.chapter_number}` }));
+  const nato = await fetchChapters({ siteId: 'manganato', slug: 'x', id: 'Nato000001' }, async () => JSON.stringify({ success: true, data: { chapters: list, pagination: { has_more: false } } }));
+  assert.deepEqual(nato.chapters.map((c) => c.chap), [6]);
+  // (crashed: a "progress" without a time, a next chapter found before)
+  assert.doesNotThrow(() => applyChapters({ ...x, id: 'x', next: { chap: 1, ts: 1 }, latest: { chap: 2 } }, [{ chap: 1, slug: '/manga/solo/chapter-1' }, { chap: 2, slug: '/manga/solo/chapter-2' }], 9));
+});
+
+test('progress you set back is newer than every read this computer knows, whatever its clock says', () => {
+  const lib = emptyLibrary(), ahead = Date.now() + 3600e3;
+  addEntry(lib, { siteId: 'asura', slug: 'x-1', name: 'X', folder: 1, tags: [], progress: { chap: 9, ts: ahead }, id: 'Xxxxxxxxx1' }, 5);
+  setProgress(lib, 'Xxxxxxxxx1', 4, { manual: true });
+  const e = lib.entries.get('Xxxxxxxxx1');
+  assert.deepEqual([e.progress.chap, e.progress.ts > ahead, lib.meta.get('Xxxxxxxxx1').pm], [4, true, e.progress.ts]);
+});
+
+test('Import says what else of yours it changes (folder names, reading log, trash), and drops counts nobody reads in a day', async () => {
+  const { exportBackup } = await import('../src/lib/library.js');
+  const now = Date.now(), theirs = emptyLibrary();
+  theirs.labels = { folder: { 2: { name: 'Paused', ts: now - 9 } } };
+  theirs.days = { dev1: { '2026-12-01': 12, '2026-12-02': 9e9 } };
+  const { summary, lib } = planImport(emptyLibrary(), new Set(), exportBackup(theirs, () => undefined, now), 'merge', now);
+  assert.deepEqual([summary.folders, summary.daysChanged, summary.trash, lib.days], [[[2, 'Paused']], true, 0, { dev1: { '2026-12-01': 12 } }]);
+  assert.deepEqual(((s) => [s.folders, s.daysChanged, s.trash])(planImport(lib, new Set(), exportBackup(lib, () => undefined, now), 'merge', now).summary), [[], false, 0]);
+});
+
+test('a cover cut off on the server is uploaded again by a computer that has it', async () => {
+  const { coverKeyFor } = await import('../src/lib/mangapin.js');
+  const { bytesToB64 } = await import('../src/lib/base64.js');
+  const s = fakeDav(), dav = () => new WebDav({ url: s.root, user: s.user, token: s.token, fetch: s.fetch }), A = new Store(new MemoryArea());
+  const bytes = new Uint8Array(100).fill(7), img = coverKeyFor(bytes), lib = await A.loadLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x-1', name: 'X', folder: 1, tags: [], img, id: 'Xxxxxxxxx1' }, 5);
+  await A.putCovers([[img, bytesToB64(bytes)]]); await A.saveLibrary(lib);
+  await syncOnce({ store: A, dav: dav() });
+  const file = s.files.get([...s.files.keys()].find((k) => k.includes('covers/')));
+  file.body = file.body.slice(0, 40);
+  const l = await A.loadLibrary(); editEntry(l, 'Xxxxxxxxx1', { score: 8 }); await A.saveLibrary(l);
+  assert.equal((await syncOnce({ store: A, dav: dav() })).coversUp, 1);
+  assert.equal(s.files.get([...s.files.keys()].find((k) => k.includes('covers/'))).body.length, 100);
 });

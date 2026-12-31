@@ -1,7 +1,7 @@
 // Release checks: fetch a series' chapter list, update latest/next.
 
 import { withField } from './mangapin.js';
-import { getAdapter, listRequest, extractChapters, urlsIn, chapterUrl, originOf } from './adapters.js';
+import { getAdapter, listRequest, extractChapters, urlsIn, chapterUrl, originOf, idIn, MAX_PATH } from './adapters.js';
 import { locate, seriesOf, freshNext } from './tracker.js';
 import { privateUrl } from './cover.js';
 
@@ -47,7 +47,7 @@ export function applyChapters(entry, chapters, now = Date.now(), { complete = tr
     // the same chapter: its address changed on the site (a partial list may only show another upload of it),
     // or you moved back since it was found (see freshNext) and the list says it is still the next one
     const moved = complete && link && link !== linkOf(entry, entry.next);
-    if (!entry.next || entry.next.chap !== n.chap || moved || (!freshNext(entry) && now > entry.progress.ts)) {
+    if (!entry.next || entry.next.chap !== n.chap || moved || (!freshNext(entry) && now > (entry.progress?.ts || 0))) {
       const next = { chap: n.chap };
       if (n.slug && typeof n.slug === 'string') next.slug = n.slug; // (a site's JSON may say anything: a list nested deep enough stopped every sync)
       if (n.id) next.id = String(n.id);
@@ -60,12 +60,12 @@ export function applyChapters(entry, chapters, now = Date.now(), { complete = tr
   return withField(out, 'ts', Math.max(now, entry.ts || 0, out.next?.ts || 0)); // (never older than what it holds)
 }
 
-/** Its own address, where that is a series page outside its path: its chapters live elsewhere (Add series on /manga/x/ of a /x-chapter-3/ site). */
+/** Its own address, where that is a series page outside its path (its chapters live elsewhere: Add series on /manga/x/ of a /x-chapter-3/ site) or names the series after the ? (?title_no=95). */
 function listPage(e, slug) {
   let u;
   try { u = new URL(e.url); } catch { return null; }
   const p = u.pathname.replace(/\/+$/, '');
-  if (!/^https?:$/.test(u.protocol) || u.hostname !== e.siteId || p === slug || p.startsWith(`${slug}/`)) return null;
+  if (!/^https?:$/.test(u.protocol) || u.hostname !== e.siteId || ((p === slug || p.startsWith(`${slug}/`)) && !idIn(e.url))) return null;
   return typeof seriesOf(u.href)?.chap === 'number' ? null : u.href;
 }
 /**
@@ -92,29 +92,33 @@ export const canCheck = (e) => !!(getAdapter(e.siteId)?.list || genericSeriesPag
  */
 export function genericChapterLinks(entry, text, baseUrl) {
   const lib = { entries: new Map([[entry.id, entry]]) };
-  const out = new Map();
+  const out = new Map(), aside = new Map();
   for (const u of urlsIn(text, baseUrl)) {
     const { entry: hit, match } = locate(lib, u.href);
-    if (!hit || match?.kind !== 'chapter' || typeof match.chap !== 'number' || out.has(match.chap)) continue;
-    out.set(match.chap, { chap: match.chap, slug: u.pathname + u.search, url: u.href });
+    if (!hit || match?.kind !== 'chapter' || typeof match.chap !== 'number') continue;
+    const to = match.aside ? aside : out; // ("season-2-chapter-5" only where there is no "chapter-5")
+    if (!to.has(match.chap)) to.set(match.chap, { chap: match.chap, slug: u.pathname + u.search, url: u.href });
   }
-  return [...out.values()];
+  return [...new Map([...aside, ...out]).values()];
 }
 
 /**
  * Fetch + parse one series. `fetchText(req)` performs a request ({url, method, headers}).
- * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean, locked: number[]}>}
- *   locked: chapters the site lists but still sells (paid early access): not out for you yet
+ * @returns {Promise<{chapters: Array<{chap:number, slug?:string, id?:string, url?:string}>, complete: boolean, locked: number[], none?: boolean}>}
+ *   locked: chapters the site lists but still sells (paid early access): not out for you yet; none: the site says it has no chapters
  */
+// what a site says of a chapter goes into the synced library: no number or address of a size no chapter has
+const fits = (v) => v === undefined || v === null || typeof v === 'number' || (typeof v === 'string' && v.length <= MAX_PATH);
+const sane = (list) => list.filter((c) => !(c.chap >= 1e6) && fits(c.slug) && fits(c.id));
 export async function fetchChapters(entry, fetchText) {
   const page = genericSeriesPage(entry);
   // a page may list only some chapters (manganato: the newest 50): never complete (see applyChapters)
-  if (page) return { chapters: genericChapterLinks(entry, await fetchText({ url: page }), page), complete: false, locked: [] };
+  if (page) return { chapters: sane(genericChapterLinks(entry, await fetchText({ url: page }), page)), complete: false, locked: [] };
   const reqs = listRequest(entry);
   if (!reqs) throw new Error(`${entry.siteId}: release checks not supported for this site`);
   const all = new Map();
   let ctx = {};
-  let complete = false, locked = [];
+  let complete = false, locked = [], none = false;
   for (const req of reqs) {
     const r = typeof req === 'function' ? req(ctx) : req;
     if (!r) continue;
@@ -122,13 +126,14 @@ export async function fetchChapters(entry, fetchText) {
     const res = extractChapters(entry, text, r, ctx);
     if (res.ctx) ctx = { ...ctx, ...res.ctx };
     locked = [...locked, ...res.locked];
+    none ||= res.none;
     for (const c of res.chapters) {
       const had = all.get(c.chap); // of several uploads of the next chapter, the one already linked stays
       if (!had || (res.complete && !(entry.next?.chap === c.chap && linkOf(entry, had) === linkOf(entry, entry.next)))) all.set(c.chap, c);
     }
     if (res.complete && res.chapters.length) complete = true;
   }
-  return { chapters: [...all.values()], complete, locked };
+  return { chapters: sane([...all.values()]), complete, locked, none };
 }
 
 /** Which entries are due for a check. `checked` = {id: lastCheckTs}. */

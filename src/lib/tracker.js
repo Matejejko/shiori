@@ -1,6 +1,6 @@
 // Tab URL -> pinned entry + chapter, and forward-only progress updates. Pure functions.
 
-import { MAX_PATH, matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn } from './adapters.js';
+import { MAX_PATH, matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn, idsDiffer } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
 
@@ -91,12 +91,17 @@ export function locator(lib) {
     try { u = new URL(url); } catch { return { entry: null, match: null }; }
     let path = u.pathname;
     try { path = decodeURI(path); } catch { /* keep raw */ }
-    let best = null;
+    let best = null, other = null; // other: only where nothing is under a series' own path; false: more than one could be it
     // shortcut: every link checks each series pinned on its host; index the paths if one host holds thousands
     for (const { e, s, paths } of generic(bareHost(u.hostname))) {
+      if (u.search && idsDiffer(url, e.url)) continue; // /list?titleId=2 is not the series /list?titleId=1
       for (const p of paths) {
         const rest = seriesRest(path, p);
         if (rest !== null && (!best || p.length > best.len)) best = { e, rest, len: p.length };
+        // its chapters elsewhere: /manga/x at /x-chapter-3/ (the MangaThemesia theme), /x/list at /x/ep-3/viewer (webtoons)
+        const name = p.slice(p.lastIndexOf('/')), under = p.replace(/\/list$/, '');
+        const there = path.startsWith(`${name}-`) ? seriesRest(path, name) : under !== p && path.startsWith(`${under}/`) ? path.slice(under.length) : null;
+        if (there !== null && genericChapter(there) !== null) other = other === null || other.e === e ? { e, rest: there } : false;
       }
       if (s && !s.includes('/')) {
         const i = path.indexOf('/' + s);
@@ -106,11 +111,16 @@ export function locator(lib) {
         }
       }
     }
+    best ||= other;
     if (!best) return { entry: null, match: null };
-    const chap = genericChapter(best.rest);
-    return { entry: best.e, match: { siteId: best.e.siteId, slug: best.e.slug, kind: chap === null ? 'series' : 'chapter', chap: chap ?? undefined, chapSlug: chap === null ? undefined : u.pathname, generic: true } };
+    const chap = SIDE_STORY.test(best.rest) ? null : genericChapter(best.rest); // (has numbers of its own)
+    return { entry: best.e, match: { siteId: best.e.siteId, slug: best.e.slug, kind: chap === null ? 'series' : 'chapter', chap: chap ?? undefined, chapSlug: chap === null ? undefined : u.pathname, generic: true, ...(chap === null || OWN_CHAPTER.test(best.rest) ? {} : { aside: true }) } };
   };
 }
+
+const SIDE_STORY = /^\/(?:side[-_]?stor(?:y|ies)|spin[-_]?offs?|extras?|bonus|specials?|omake)[-_/]/i;
+// what follows the series path in the address of one of its own chapters (aside: "/season-2-chapter-5", which may be another 5 than "/chapter-5")
+const OWN_CHAPTER = /^[-/](?:vol(?:ume)?[-_.]?\d{1,3}\/|[a-z]{2}\/)?(?:chapter|chap|ch|episode|ep)(?![a-z])/i;
 
 /** If `path` is the series path `p` (or below it), the remainder; else null. */
 function seriesRest(path, p) {
@@ -184,7 +194,8 @@ export function nextUp(lib, folder, exceptId, min = 1) {
 // a site's list of its series (/manga/, /series, /en/, /en/manga/…) is none of them: as a series it would take over every one under it
 const LANG = '(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?';
 const LIST_PATH = new RegExp(`^/(?:${LANG}|(?:${LANG}/)?(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?))$`, 'i');
-const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/(?:p\/)?\d{1,4})?\/?$/i;
+// (and what may follow it: a page of the chapter, /2, /p/2, /page-2, /2.html, /all-pages, or its language, /en)
+const GENERIC_CHAPTER_TAIL = /(?:\/|-)(?:(?:chapter|chap|ch|episode|ep)[-_ .]?|(?:chapter|episode)\/)\d[^/]*(?:\/(?:p\/|page[-/]?)?\d{1,4}(?:\.html?)?|\/all-pages|\/[a-z]{2})?\/?$/i;
 const VIEWER_TAIL = /\/(?:[^/]*[-_])?(?:chapter|chap|ch|episode|ep)[-_.]?\d[^/]*\/viewer\/?$/i; // webtoons: /<series>/season-3-ep-200/viewer
 const VOLUME = /\/vol(?:ume)?[-_.]?\d{1,3}$/i; // /<series>/volume-2/chapter-12
 export const SEEN_MAX = 100;
@@ -204,7 +215,8 @@ export function seriesOf(url) {
   // generic site: like MangaPin's local sites, the slug is the series path on that host
   const tail = VIEWER_TAIL.exec(u.pathname) || GENERIC_CHAPTER_TAIL.exec(u.pathname);
   const slug = (tail ? u.pathname.slice(0, tail.index).replace(VOLUME, '') : u.pathname).replace(/\/+$/, '') || '/';
-  if (LIST_PATH.test(slug)) return null;
+  // ("/manga/chapter-2-life": not chapter 2 of the list, but a series with a title like that)
+  if (LIST_PATH.test(slug)) return tail && /\/[^/]*\d[-_][a-z][^/]*\/?$/i.test(tail[0]) ? { siteId: u.hostname, slug: u.pathname.replace(/\/+$/, ''), chap: null, chapSlug: undefined, generic: true } : null;
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
   const chap = genericChapter(tail ? tail[0] : u.pathname);
   return { siteId: u.hostname, slug, chap, chapSlug: chap === null ? undefined : u.pathname, generic: true };
@@ -225,12 +237,12 @@ export function chapterSeries(s, html, url) {
     const under = (u) => u.hostname === s.siteId && !/\.(?:jpe?g|png|webp|avif|gif)$/i.test(u.pathname) && genericChapter(seriesRest(u.pathname, whole) ?? '') !== null;
     return urlsIn(html, url).some(under) ? whole : s.slug;
   }
-  const tail = s.slug.slice(s.slug.lastIndexOf('/'));
+  const tail = s.slug.slice(s.slug.lastIndexOf('/')), under = s.slug.replace(/\/list$/, ''); // (webtoons: /x/list, its episodes /x/ep-3/viewer)
   let other = null;
   for (const u of urlsIn(html, url)) {
     const o = seriesOf(u.href);
     if (!o || o.siteId !== s.siteId || typeof o.chap !== 'number') continue;
-    if (o.slug === s.slug) return s.slug;
+    if (o.slug === s.slug || o.slug === under) return o.slug;
     if (!other && o.slug.slice(o.slug.lastIndexOf('/')) === tail) other = o.slug;
   }
   return other ?? s.slug;
@@ -363,15 +375,15 @@ export function seriesChapters(lib, pageUrl, candidates) {
   const its = entry && locator({ entries: new Map([[entry.id, entry]]) });
   const page = entry ? null : seriesOf(pageUrl);
   const key = page && `${page.siteId}|${slugKey(page.siteId, page.slug)}`;
-  const out = [];
+  const out = [], asides = [];
   for (const u of readable(candidates)) {
     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
-    let chap = null;
-    if (entry) { const l = its(u).entry && find(u); if (l && l.entry === entry && l.match && l.match.kind === 'chapter') chap = l.match.chap; }
+    let chap = null, aside = false;
+    if (entry) { const l = its(u).entry && find(u); if (l && l.entry === entry && l.match && l.match.kind === 'chapter') ({ chap, aside } = l.match); }
     else if (key) { const s = seriesOf(u); if (s && `${s.siteId}|${slugKey(s.siteId, s.slug)}` === key) chap = s.chap; }
-    if (isNum(chap)) out.push({ chap, url: u.split('#')[0] });
+    if (isNum(chap)) (aside ? asides : out).push({ chap, url: u.split('#')[0] });
   }
-  return out;
+  return [...out, ...asides]; // (nextOf takes the first of one number)
 }
 
 /**

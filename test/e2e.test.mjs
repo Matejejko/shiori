@@ -1367,7 +1367,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     await app.click('#folderTabs button[data-folder=""]');
   });
 
-  await t.test('notices: one stays at the top right until you act; its fix applies', async () => {
+  await t.test('notices: one stays above the page until you act; its fix applies', async () => {
     const id = await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).order[0]);
     await sw.evaluate((i) => self.shiori.handlers.setProgress({ id: i, chap: 50, manual: true }), id); // the progress that "came back"
     await sw.evaluate(async (id) => {

@@ -93,7 +93,7 @@ export function renderPageIndicator(info) {
   style.textContent = `
     /* !important here wins over the page's own styles for the box: with letter-spacing and the like it could
        tell from the box's size which series "Next: …" names */
-    :host { all: initial !important; }
+    :host { all: initial !important; direction: ltr !important; } /* (all leaves out the direction) */
     [data-t]::before { content: attr(data-t); }
     .box, .tab { color-scheme: ${dark ? 'dark' : 'light'};
       ${dark ? '--bg: #22201d; --ink: #ece8e1; --ink2: #a39d93; --line: #37332e; --hover: rgba(255,255,255,.08); --shadow: rgba(0,0,0,.5);'

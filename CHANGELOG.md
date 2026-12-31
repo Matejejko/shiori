@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.8.5
+
+Fixes from an audit of 0.8.4. **Update soon:** the first fix keeps chapters you read from being lost. It syncs with 0.7 and
+0.8, so you can update your computers in any order.
+
+**How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in `chrome://extensions`.
+
+### Reading
+
+- **On a domain you switched a site to, every chapter counts again.** After Shiori's background had slept (30 seconds
+  without use), the next chapter you opened there could go unsaved.
+- **Sites Shiori doesn't know:** chapters count and are found where the site keeps them outside the series' own address
+  (`/solo-chapter-6/` for a series at `/manga/solo`, as after some imports; Webtoons). A reader that adds a page or a language after the
+  chapter (`/chapter-5/page-2`, `/chapter-5/en`) is still that chapter, and a side story's chapter 9 no longer counts as yours.
+- **Undo is there for the first chapter** of a series you had not started.
+- **Two series that differ only after the `?`** of their address (`?titleId=1`, `?titleId=2`) are no longer taken for one:
+  adding the second one says that Shiori can't tell them apart.
+
+### New chapters
+
+- **A site that has no chapters for you yet** (nothing in English on MangaDex, all of them still paid) is no failed check any more.
+- **Next stays in the main story** on sites Shiori doesn't know, where a season has a chapter of the same number.
+- Chapter lists with ports, `//` addresses or letters such as é and ソ in them are read.
+
+### Sync and import
+
+- **A chapter read on one computer after you deleted and restored the series on the other** is kept.
+- **Progress you set back stays back**, also when your other computer's clock runs ahead.
+- **A cover cut off on your server** is uploaded again.
+- **Import says more before you confirm:** folder names, the reading log and the trash it changes, and the address of each
+  series on a site Shiori doesn't know. Its button counts deleted and restored series too.
+- **CSV from other trackers:** a score or chapter of 0 is "none yet", scores up to 100 are divided by 10, Excel's `sep=;` line
+  is understood, and columns that are not used are named.
+
+### Security
+
+- **Only the domains Shiori lists, and the one you switched to, count as a site.** Any domain with MangaNato's name did, so
+  whoever registered one could change your progress.
+- **An address in an imported file is opened only if it is a series page** of its site.
+- **Huge chapter numbers and addresses** a site sends no longer get into your library.
+- **Copy diagnostics** leaves out the names of cover files.
+
+### Library page
+
+- **Search** finds words in any order, without accents or apostrophes, a site by its name, and a series by its pasted address.
+- **Notices** no longer cover the buttons at the top right: they stand above the page.
+- **Select:** a double click ticks a series once.
+- **"Finished before":** Escape cancels the save, and no longer keeps the old date without saying so. Closing the page with
+  unsaved edits asks first.
+- On a very narrow window all of the series window can be reached. A theme you change shows in every open window of Shiori.
+
 ## 0.8.4
 
 It syncs with 0.7 and 0.8, so you can update your computers in any order.
@@ -446,7 +497,7 @@ library (sync brings it back).
 ### Reading box
 
 - **Next** is opened by Shiori, not the page: the site never learns which series you read next.
-- A page can't hide, fade or cover the box to make you click through it.
+- A page can't hide or fade the box to make you click through it.
 - Pin and Edit keep your chapter out of the form fields, and the box uses only the system font: a page
   can't read your series or chapter from it.
 - "caught up ✓" shows again, and Pin no longer fills your tags with a site's whole genre list.

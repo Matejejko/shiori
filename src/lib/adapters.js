@@ -59,12 +59,16 @@ export function getAdapter(siteId) {
   return { id: siteId, ...s, host: h, mirrors: (s.mirrors || []).filter((m) => bare(m) !== bare(h)), legacyHosts: [s.host, ...(s.legacyHosts || [])].filter((m) => bare(m) !== bare(h)) };
 }
 
-/** A stored address of a built-in site on the domain in use (an old domain's address rebuilt there). */
+/**
+ * A stored address of a built-in site on the domain in use (an old domain's address rebuilt there). Null when it is no page of a
+ * series there: an imported file may name any address (a look-alike, or one that does something when opened).
+ */
 export function liveUrl(siteId, url) {
   const a = getAdapter(siteId);
   if (!a || typeof url !== 'string') return url;
-  let u;
-  try { u = new URL(url); } catch { return url; }
+  const m = matchUrl(url);
+  if (m?.siteId !== siteId || !m.kind) return null;
+  const u = new URL(url);
   if (!(a.legacyHosts || []).map(bare).includes(bare(u.hostname))) return url;
   u.hostname = a.host;
   return u.href;
@@ -73,9 +77,8 @@ export function siteName(siteId) { const a = getAdapter(siteId); return a ? a.na
 
 export function adapterForHost(hostname) {
   const h = bare(hostname);
+  // (only domains Shiori lists, and the one you switched to: anyone can register another of a site's name)
   for (const id of Object.keys(SITES)) if (compiled(id).hosts.includes(h)) return getAdapter(id);
-  // a domain the site gave itself that Shiori doesn't list yet (its own family pattern)
-  for (const id of Object.keys(SITES)) if (SITES[id].family && new RegExp(SITES[id].family, 'i').test(h)) return getAdapter(id);
   return null;
 }
 
@@ -248,9 +251,8 @@ function resolveMangaPinUrl(a, s, kind) {
   // template; failing that, the host is swapped (MangaPin's rule).
   let u;
   try { u = new URL(s); } catch { return null; }
-  const live = [a.host, ...(a.mirrors || [])].map(bare);
-  if (live.includes(bare(u.hostname))) return u.href;
-  const m = matchUrl(u.href);
+  const live = [a.host, ...(a.mirrors || [])].map(bare), m = matchUrl(u.href);
+  if (live.includes(bare(u.hostname))) return kind === 'series' && !m?.slug ? null : u.href; // (see liveUrl)
   if (m && m.slug && kind === 'series' && m.kind === 'series') return seriesUrl({ siteId: a.id, slug: m.slug });
   if (m && m.slug && kind === 'chapter' && m.kind === 'chapter') return chapterUrl({ siteId: a.id, slug: m.slug }, { chap: m.chap, slug: m.chapSlug, id: m.cid });
   u.hostname = a.host;
@@ -273,7 +275,7 @@ export function seriesUrl(entry, { link = false } = {}) {
     return null;
   }
   if (isAbs(s)) return resolveMangaPinUrl(a, s, 'series');
-  if (s.startsWith('/')) return `https://${a.host}${s}`;
+  if (s.startsWith('/')) return matchUrl(`https://${a.host}${s}`)?.slug ? `https://${a.host}${s}` : null; // (see liveUrl)
   const slug = link && a.linkSlug === 'base' && a.slugBase ? a.slugBase(s) : s;
   try { return `https://${a.host}${fill(a.seriesUrl, { slug })}`; } catch { return null; }
 }
@@ -322,8 +324,8 @@ export function listRequest(entry) {
 }
 
 // Every URL-ish string in the text (HTML attributes, JSON strings with escaped slashes).
-const URLISH = /(?:https?:\/\/[a-z0-9.-]+)?(?:\/[A-Za-z0-9._~%!$&'()*+,;=:@-]+)+\/?/gi;
-const unescapeText = (t) => t.replace(/\\u002[fF]/g, '/').replace(/\\\//g, '/').replace(/&#x2[fF];|&#47;/g, '/').replace(/&amp;/g, '&');
+const URLISH = /(?:(?:https?:)?\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?)?(?:\/[A-Za-z0-9._~%!$&'()*+,;=:@\u00a1-\u1fff\u3001-\uffff-]+)+\/?/gi;
+const unescapeText = (t) => t.replace(/\\u([0-9a-f]{4})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))).replace(/\\\//g, '/').replace(/&#x2[fF];|&#47;/g, '/').replace(/&amp;/g, '&');
 
 /** Every URL-ish string in a page/JSON body, made absolute against `base`. */
 export function urlsIn(text, base) {
@@ -351,17 +353,25 @@ export function extractChapterLinks(entry, text, baseUrl) {
 
 const helpers = { extractChapterLinks, parseChapNumber };
 
-/** Parse one fetched response. Returns {chapters, complete, locked, ctx?} (locked: see fetchChapters). */
+/** Parse one fetched response. Returns {chapters, complete, locked, none, ctx?} (locked, none: see fetchChapters). */
 export function extractChapters(entry, text, req, ctx = {}) {
   const a = getAdapter(entry.siteId);
-  if (!a || !a.list) return { chapters: [], complete: false, locked: [] };
+  if (!a || !a.list) return { chapters: [], complete: false, locked: [], none: false };
   const e = { ...entry, slug: entrySlug(entry) };
   const r = a.list.parse ? a.list.parse(e, text, req, ctx, helpers) || {} : { chapters: extractChapterLinks(e, text, req.url) };
-  return { chapters: r.chapters || [], complete: r.complete ?? a.list.complete !== false, locked: r.locked || [], ctx: r.ctx };
+  return { chapters: r.chapters || [], complete: r.complete ?? a.list.complete !== false, locked: r.locked || [], none: r.none === true, ctx: r.ctx };
 }
 
+/** Which series an address names after the ? (?titleId=183559): a site Shiori doesn't know may tell its series apart only there. */
+export const idIn = (url) => [...String(url || '').matchAll(/[?&]((?!chap|ch_?id|ep|page|user|session|ref)(?:[a-z_]*id|title_no)=\d+)/gi)].map((m) => m[1]).join('&');
+/** Do two addresses name different series there (?titleId=1, ?titleId=2)? Not where only one of them has such an id. */
+export function idsDiffer(a, b) {
+  const ids = (u) => new Map(idIn(u).toLowerCase().split('&').filter(Boolean).map((p) => p.split('=')));
+  const x = ids(a);
+  return [...ids(b)].some(([k, v]) => x.has(k) && x.get(k) !== v);
+}
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
-export const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug // the series path as the site writes it (an added "/" can redirect to plain http)
+export const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug + (idIn(href) && `?${idIn(href)}`) // the series path as the site writes it (an added "/" can redirect to plain http)
   : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
 // ---- covers for series that have none ----------------------------------------------------
@@ -396,7 +406,7 @@ export const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u
 /** Page title -> series name: drop "Read … Online", "- Arenascans"-style site suffixes. */
 export function cleanName(s, hostname = '', chapterPage = false) {
   let n = String(s || '').replace(CONTROLS, '').replace(/\s+/g, ' ').trim();
-  n = n.replace(/^read\s+/i, '').replace(/(?:\s*[|–—]|\s+-)\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
+  n = n.replace(/^read\s+(?!or\b)/i, '').replace(/(?:\s*[|–—]|\s+-)\s*(read|manga|manhwa|manhua|comic|webtoon|scans?)\b.*$/i, '');
   n = n.replace(/\s+(manga|manhwa|manhua)\s*(\[latest chapters\]|online)?$/i, '').replace(/\s*\[latest chapters\]$/i, '');
   const label = hostname.toLowerCase().replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/g, '');
   const m = /^(.*\S)\s+[|–—-]\s+([^|–—-]+)$/.exec(n);

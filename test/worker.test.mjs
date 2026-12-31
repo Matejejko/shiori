@@ -40,16 +40,20 @@ globalThis.chrome = {
   await store.setConfig({ autoSync: false, releaseChecks: false });
   await store.withLock(async () => {
     const lib = await store.loadLibrary();
-    for (const [id, siteId, slug, chap] of [['WeebCent01', 'weebcentral', series, 4], ['ArenaSolo1', 'arena', 'solo-max', 5], ['ArenaOther', 'arena', 'other-one', 7]]) {
+    for (const [id, siteId, slug, chap] of [['WeebCent01', 'weebcentral', series, 4], ['ArenaSolo1', 'arena', 'solo-max', 5], ['ArenaOther', 'arena', 'other-one', 7], ['ThunderEar', 'thunder', 'early', 4]]) {
       lib.entries.set(id, { id, siteId, slug, name: id, folder: 1, tags: [], cLang: 'en', progress: { chap, ts: 5 }, ts: 5, createTs: 5 });
       lib.order.push(id);
     }
+    lib.sites = { thunder: { host: 'en-thunderscans.example', ts: 5 } };
     await store.saveLibrary(lib);
   });
   await local.set({ chapterIds: [[`weebcentral|${chapter}`, { slug: series, chap: 5 }]] });
 }
 const { cleanName } = await import('../src/lib/adapters.js');
 await import('../src/background.js');
+// a chapter opened as the worker wakes, on a domain you switched its site to: the sites are not loaded yet when its 5 s begin
+const early = { id: 71, url: 'https://en-thunderscans.example/early-chapter-5/', status: 'complete', active: true };
+tabs.set(71, early); for (const f of on.updated) f(71, { url: early.url }, early);
 const { store, trackTab, runReleaseChecks, handlers } = globalThis.shiori;
 /** A click in the reading box of that tab. */
 const box = (tabId, msg) => new Promise((done) => on.message[0]({ url: tabs.get(tabId).url, ...msg }, { id: 'shiori', url: tabs.get(tabId).url, tab: tabs.get(tabId) }, done));
@@ -67,6 +71,11 @@ test('Undo stays in every tab when two tabs save, or one closes, at the same mom
   assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [6, 8]);
   assert.deepEqual([await box(2, { type: 'undoRead' }), await box(3, { type: 'undoRead' })], [{ ok: true }, { ok: true }]);
   assert.deepEqual([await progress('ArenaSolo1'), await progress('ArenaOther')], [5, 7]);
+});
+
+test('a chapter opened as the worker wakes, on a domain you switched the site to, counts after its 5 seconds', async () => {
+  for (let i = 0; i < 60 && (await progress('ThunderEar')) !== 5; i++) await wait(100);
+  assert.equal(await progress('ThunderEar'), 5);
 });
 
 test('chapters open while Shiori is updated count and get their box; a tab Chrome put to sleep keeps its Undo', async () => {
@@ -573,4 +582,18 @@ test('a chapter page whose title comes late (a slow site, a bot check first) cou
 test('a hyphen inside a title is no site suffix ("The Well-Read Princess")', () => {
   for (const t of ['The Well-Read Princess', 'My Web-Comic Hero', 'Semi-Manga Artist', 'Pre-Scan']) assert.equal(cleanName(t), t);
   assert.deepEqual(['Berserk - Read Manga Online', 'Berserk -Read Online', 'Berserk| Manga', 'Berserk – Scans', 'Read Berserk Manga Online'].map((t) => cleanName(t)), Array(5).fill('Berserk'));
+});
+
+test('the first chapter of a series you had not started has an Undo: back to not read', async () => {
+  await store.withLock(async () => {
+    const lib = await store.loadLibrary();
+    lib.entries.set('NotBegun01', { id: 'NotBegun01', siteId: 'arena', slug: 'not-begun', name: 'N', folder: 1, tags: [], cLang: 'en', ts: 5, createTs: 5 }); lib.order.push('NotBegun01');
+    await store.saveLibrary(lib);
+  });
+  const url = 'https://arenascan.com/not-begun-chapter-1/';
+  tabs.set(61, { id: 61, url, status: 'complete' });
+  await trackTab(61, url);
+  assert.equal(await progress('NotBegun01'), 1);
+  assert.deepEqual(await box(61, { type: 'undoRead' }), { ok: true });
+  assert.equal(await progress('NotBegun01'), 0);
 });

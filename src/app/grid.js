@@ -1,6 +1,8 @@
 // Library tab: filters and the grid of series.
 import { h, clear, send, fmtChap, coverUrl, ago } from '../ui/dom.js';
 import { tagKey, tagSearch } from '../lib/labels.js';
+import { siteName } from '../lib/adapters.js';
+import { locate } from '../lib/tracker.js';
 import { load, showTab } from './app.js';
 import { openEditor } from './editor.js';
 import { $, announce, confirmBox, distinct, fillTagPicker, knownKeys, labelFor, pickedTags, state, unreadBy } from './shared.js';
@@ -11,7 +13,7 @@ function fillSelect(sel, all, items) {
   sel.value = items.some(([v]) => String(v) === cur) ? cur : '';
 }
 export function renderFilters() {
-  fillSelect($('fType'), 'Any type', knownKeys('type').map((f) => [f, labelFor('type', f)]));
+  fillSelect($('fType'), 'Any type', distinct(state.lib.entries.map((e) => e.type ?? 1)).map((f) => [f, labelFor('type', f)]));
   // only worth showing when the library mixes comics with novels/anime (no type = comic)
   $('fType').hidden = new Set(state.lib.entries.map((e) => e.type ?? 1)).size < 2;
   fillTagPicker($('fTag'), knownKeys('tag'), new Set(pickedTags($('fTag'))), 'Any tag');
@@ -43,11 +45,24 @@ export function holdPlace() {
   };
 }
 
+/** Text to search in: case, accents, apostrophes and punctuation don't count. */
+const words = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f'’‘`]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+/** What the search box finds: the text as typed, its words in any order, a tag, or the series of a pasted address. */
+function searchFor(q) {
+  const inTag = tagSearch(q), all = words(q).split(' ').filter(Boolean);
+  const at = /^https?:\/\//.test(q) ? locate({ entries: new Map(state.lib.entries.map((e) => [e.id, e])) }, $('q').value.trim()).entry?.id : null;
+  return (e) => {
+    const text = `${e.name} ${e.siteId} ${siteName(e.siteId)} ${e.slug}`, series = String(state.lib.urls[e.id]?.series ?? '').toLowerCase().replace(/\/+$/, '');
+    return text.toLowerCase().includes(q) || (all.length > 0 && ((t) => all.every((w) => t.includes(w)))(words(text)))
+      || (Array.isArray(e.tags) && e.tags.some(inTag)) || e.id === at || (!!series && (q === series || q.startsWith(`${series}/`)));
+  };
+}
+
 export function renderGrid() {
-  const q = $('q').value.trim().toLowerCase(), inTag = tagSearch(q);
+  const q = $('q').value.trim().toLowerCase(), found = q && searchFor(q);
   const f = { folder: state.folder, type: $('fType').value, tags: pickedTags($('fTag')), site: $('fSite').value, unread: $('fUnread').checked };
   let list = state.lib.entries.filter((e) => {
-    if (q && !(`${e.name} ${e.siteId} ${e.slug}`.toLowerCase().includes(q) || (Array.isArray(e.tags) && e.tags.some(inTag)))) return false;
+    if (q && !found(e)) return false;
     if (f.folder && String(e.folder) !== f.folder) return false;
     if (f.type && String(e.type ?? 1) !== f.type) return false;
     if (f.tags.length && !f.tags.every((t) => Array.isArray(e.tags) && e.tags.some((x) => tagKey(x) === tagKey(t)))) return false; // all ticked tags, any spelling
@@ -77,7 +92,7 @@ export function renderGrid() {
   for (const e of list) {
     const n = unreadBy(e);
     const err = state.lib.relerr?.[e.id];
-    const t = h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: (ev) => (picked ? pick(ev.currentTarget) : openEditor(e.id)) }, attrs: { title: e.name, 'aria-pressed': picked && String(picked.has(e.id)) } },
+    const t = h('button', { type: 'button', class: 'tile', dataset: { id: e.id }, on: { click: (ev) => ev.detail < 2 /* a double click ticks it once */ && (picked ? pick(ev.currentTarget) : openEditor(e.id)) }, attrs: { title: e.name, 'aria-pressed': picked && String(picked.has(e.id)) } },
       h('span', { class: 'spine' },
         art(e),
         n > 0 ? h('span', { class: 'badge new', text: `+${fmtChap(n)}` }) : null),
@@ -85,7 +100,7 @@ export function renderGrid() {
         h('span', { class: 'name', text: e.name }),
         h('span', { class: 'line' }, h('span', { class: 'site', text: e.siteId }), h('span', { class: 'folder', text: labelFor('folder', e.folder) })),
         typeof e.progress?.chap === 'number' && typeof e.latest?.chap === 'number' ? h('progress', { attrs: { max: e.latest.chap, value: Math.min(e.progress.chap, e.latest.chap), 'aria-hidden': 'true' } }) : null,
-        h('span', { class: 'small read', text: typeof e.progress?.chap === 'number' ? `Read ${fmtChap(e.progress.chap)} / ${fmtChap(e.latest?.chap)}` : `Not started${typeof e.latest?.chap === 'number' ? ` · ${fmtChap(e.latest.chap)} ch` : ''}` }),
+        h('span', { class: 'small read', text: typeof e.progress?.chap === 'number' ? `Read ${fmtChap(e.progress.chap)}${e.latest?.chap < e.progress.chap ? '' : ` / ${fmtChap(e.latest?.chap)}`}` : `Not started${typeof e.latest?.chap === 'number' ? ` · ${fmtChap(e.latest.chap)} ch` : ''}` }),
         err ? h('span', { class: 'small err-text chip', text: 'check failed', attrs: { title: err.error } }) : null,
         // the list view's own columns (hidden in the grid, where the badge sits on the cover)
         n > 0 ? h('span', { class: 'badge new unread', text: `+${fmtChap(n)}` }) : null,
@@ -96,7 +111,7 @@ export function renderGrid() {
   }
   if (focusId) [...grid.children].find((t) => t.dataset.id === focusId)?.focus({ preventScroll: true });
   if (picked) showPicked();
-  if (!list.length) grid.append(state.lib.entries.length ? h('p', { class: 'muted empty', text: 'No series match the filters.' }) : welcome());
+  if (!list.length) grid.append(state.lib.entries.length ? h('p', { class: 'muted empty', text: f.folder && !q && !f.type && !f.tags.length && !f.site && !f.unread ? 'No series in this folder.' : 'No series match the filters.' }) : welcome());
 }
 
 // Select: a click on a series ticks it instead of opening it, and the bar acts on all ticked ones

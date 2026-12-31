@@ -1,10 +1,10 @@
 // Pure library operations: import planning (dry run + apply), backup export, local edits.
 
-import { referencedImgKeys, verifyCover, withField, ID_RE } from './mangapin.js';
-import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash } from './merge.js';
+import { referencedImgKeys, verifyCover, withField, ID_RE, parseLibrary } from './mangapin.js';
+import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash, mergeDays, mergeLabels, canonical } from './merge.js';
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
-import { getAdapter, matchUrl, liveUrl, chapterUrl } from './adapters.js';
+import { getAdapter, matchUrl, liveUrl, chapterUrl, seriesUrl } from './adapters.js';
 import { SITES } from './sites.js';
 import { sameLook } from './cover.js';
 import { HIATUS, PLANNED, COMPLETED } from './labels.js';
@@ -27,7 +27,7 @@ export function exportBackup(lib, coverData, now = Date.now()) {
 /** Import file (Shiori backup, server snapshot or MangaPin export) -> { kind, lib, covers: Map<key,b64>, problems }. */
 function readImportFile(text) {
   let d;
-  try { d = JSON.parse(text); } catch (err) { throw new Error(`not valid JSON (${err.message}). A spreadsheet? Choose "CSV" above`); }
+  try { d = parseLibrary(text); } catch (err) { throw new Error(`not valid JSON (${err.message}). A spreadsheet? Choose "CSV" above`); }
   if (d && d.format === BACKUP_FORMAT) {
     if (!(typeof d.version === 'number' && d.version <= BACKUP_VERSION)) throw new Error(`this backup was made by a newer Shiori (format ${d.version}) — update Shiori first`);
     const covers = new Map(Object.entries(d.covers && typeof d.covers === 'object' ? d.covers : {}).filter(([, v]) => typeof v === 'string'));
@@ -40,7 +40,8 @@ function readImportFile(text) {
   return { kind: 'mangapin', lib: { ...emptyLibrary(), order: mp.order, entries: mp.entries, meta: mp.meta }, covers: mp.covers, problems: mp.problems, dropped: mp.dropped };
 }
 
-const short = (e) => ({ id: e.id, name: typeof e.name === 'string' ? e.name : '', siteId: e.siteId });
+// (at: on a site Shiori doesn't know, the address the file gives: release checks will ask it)
+export const short = (e) => ({ id: e.id, name: typeof e.name === 'string' ? e.name : '', siteId: e.siteId, ...(getAdapter(e.siteId) ? {} : { at: seriesUrl(e) || e.url }) });
 
 /** Short stable fingerprint of what an import will do (dry run vs apply must agree). */
 export function planId(mode, summary) {
@@ -102,6 +103,8 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     && [SITES[id].host, ...(SITES[id].mirrors || []), ...(SITES[id].legacyHosts || [])].map(bare).includes(bare(host));
   file.sites = Object.fromEntries(Object.entries(capAll(file.sites)).filter(([id, v]) => own(id, v && v.host)));
   file.seen = capAll(file.seen);
+  // a count no one reads in a day could never be lowered again (merge.mergeDays keeps the highest)
+  file.days = Object.fromEntries(Object.entries(file.days || {}).map(([dev, days]) => [dev, Object.fromEntries(Object.entries(days || {}).filter(([, n]) => n <= 10000))]));
   file.labels = { ...file.labels, folder: capAll(file.labels && file.labels.folder) };
   const capEntry = (e) => {
     let x = capT(e.ts) === e.ts ? e : withField(e, 'ts', now);
@@ -207,6 +210,12 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
       summary.missingCovers.push({ ...short(e), img: e.img });
     }
   }
+  // what else of yours it changes, which no list of series shows
+  const count = (l) => Object.values(l.trash || {}).filter((t) => t.e).length, same = (a, b) => canonical(a) === canonical(b);
+  const names = (l) => mergeLabels(l.labels, emptyLabels()).folder, was = names(local);
+  summary.folders = Object.entries(names(lib)).filter(([k, v]) => v.name !== was[k]?.name).map(([k, v]) => [Number(k), v.name]);
+  summary.daysChanged = !same(mergeDays(lib.days, {}), mergeDays(local.days, {}));
+  summary.trash = count(lib) - count(local);
   summary.planId = planId(mode, summary);
 
   const used = new Set(referencedImgKeys([...lib.entries.values(), ...Object.values(lib.trash || {}).map((t) => t.e)]));
@@ -323,18 +332,20 @@ export function setProgress(lib, id, chap, { manual = false, slug, now = Date.no
   if (!manual && cur && typeof cur.chap === 'number' && chap <= cur.chap) return false;
   if (manual && cur && cur.chap === chap) return false;
   const ts = now > (e.ts || 0) ? now : (e.ts || 0) + 1; // strictly newer than the entry
+  const m = metaOf(e, lib.meta.get(id));
+  // after every read it knows; not after a release check or an edit: another device's reads since the undone one still count
+  const at = Math.max(now, ...[cur, ...(m.pf || []), { ts: m.pm }].map((p) => (p?.ts || 0) + 1));
   const progress = { chap };
   if (slug !== undefined && slug !== null && slug !== '') progress.slug = String(slug);
-  progress.ts = ts;
+  progress.ts = at;
   let out = withField(e, 'progress', progress);
-  out = withField(out, 'ts', ts);
+  out = withField(out, 'ts', Math.max(ts, at));
   lib.entries.set(id, out);
-  const m = metaOf(e, lib.meta.get(id));
   // the new read is newer than every earlier event and (auto) further than all of them,
   // so it dominates the whole frontier
   const meta = { ...m };
   delete meta.pf; delete meta.pm;
-  if (manual) meta.pm = ts;
+  if (manual) meta.pm = at;
   else if (m.pm !== undefined) meta.pm = m.pm;
   lib.meta.set(id, meta);
   return true;

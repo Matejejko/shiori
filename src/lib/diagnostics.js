@@ -14,8 +14,10 @@ const ago = (ts, now) => {
 /** Error text may carry an address, your server or your username: those become placeholders. */
 export function scrub(text, cfg = {}) {
   let t = String(text || '').replace(/https?:\/\/[^\s"'<>)]+/gi, '<address>');
-  for (const [v, ph] of [[hostOf(cfg.davUrl), '<server>'], [cfg.user, '<user>']]) if (v) t = t.split(v).join(ph);
-  return t;
+  if (hostOf(cfg.davUrl)) t = t.split(hostOf(cfg.davUrl)).join('<server>');
+  // (a whole word: "me" in "some" would tell it)
+  if (cfg.user) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${cfg.user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu'), '<user>');
+  return t.replace(/\d+-[0-9a-f]{32}\.webp/gi, '<cover>'); // (its fingerprint says which series it is)
 }
 
 /**

@@ -24,6 +24,8 @@ async function closeEditor() {
 }
 // click on the backdrop (outside the window) closes the series dialog and the confirmation
 closeOutside($('edit'), closeEditor);
+// closing or reloading the page with unsaved edits: the browser asks
+addEventListener('beforeunload', (ev) => { const d = $('edit'); if (d.open && d.isDirty?.()) ev.preventDefault(); });
 // back to its tile, also when the library was drawn again meanwhile (the browser only knows the old tile)
 $('edit').addEventListener('close', (ev) => {
   const at = document.activeElement;
@@ -94,7 +96,9 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     // finished before and moved to Completed again: keep that date or use today (the reading box asks the same)
     if (cur.folder === COMPLETED && init.folder !== COMPLETED && e.endTs && cur.endTs === e.endTs) {
       const was = new Date(e.endTs).toLocaleDateString();
-      if (await confirmBox('Finished before', `You finished this series on ${was}. Keep that date, or use today?`, 'Use today', `Keep ${was}`)) cur.endTs = Date.now();
+      const today = await confirmBox('Finished before', `You finished this series on ${was}. Keep that date, or use today?`, 'Use today', `Keep ${was}`);
+      if (today === null) throw new Error('Not saved: choose which Finished date to keep.');
+      if (today) cur.endTs = Date.now();
     }
     const patch = formPatch(e, init, cur);
     // what is saved is what the next Save compares with: a Move that fails after it leaves the window open

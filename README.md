@@ -87,7 +87,7 @@ Shiori is not in the Chrome Web Store. You install it from this repository, in C
 Vivaldi or another Chromium browser (version 123 or newer).
 
 1. **Download** the newest release from the [Releases page](https://github.com/Matejejko/shiori/releases):
-   **shiori-*version*.zip**, or *Source code (zip)* (its files are inside a `shiori-version` folder).
+   **Source code (zip)**, under *Assets* (its files are inside a `shiori-version` folder).
    Put the files in a folder you will keep, for example `Documents/Shiori`, so that `manifest.json` is
    directly in it. (Or clone the repository with git.)
 2. **Load it into your browser:** open `chrome://extensions` (in Edge `edge://extensions`), turn on

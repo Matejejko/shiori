@@ -149,14 +149,15 @@ the library meanwhile):
   before applying.
   For series in both, MangaPin's `ts` counts as the edit time of name/folder/tags (MangaPin also bumps
   `ts` on its own release checks, so a later MangaPin export can win over an older Shiori edit).
-- **CSV** (merge only, `src/lib/csv.js`): comma, semicolon or tab, found from the header line; RFC 4180
+- **CSV** (merge only, `src/lib/csv.js`): comma, semicolon or tab, found from the header line or Excel's `sep=` line; RFC 4180
   quoting (a quote never closed refuses the file); at most 20,000 rows. A file that isn't UTF-8 (Excel's
   plain *CSV* on Windows) gets a warning: its accents came through as �, so save it as *CSV UTF-8*. Columns by name, case and `_`/`-`
   ignored; of two columns for one thing, the one first here wins: *Name / Series name / Title / Series*,
   *Address / Series URL / URL / Link* (required), *Folder / Reading status / List / Status* (your folder
   names, or words like *plan to read* or *on hold*; unknown → Reading, with a warning), *Last chapter read
-  / Chapters read / Progress / Chapter*, *Tags / Genres* (split on `,` `;` `|`; at most 80), *Score /
-  Rating*, *Started*, *Finished*, *Added*, *Last read* (dates as `YYYY-MM-DD`, or that with a time; a date
+  / Chapters read / Current chapter / Progress / Chapter*, *Tags / Genres* (split on `,` `;` `|`; at most 80), *Score /
+  Rating*, *Started*, *Finished*, *Added*, *Last read* (a chapter or score of 0 is none yet, and scores are divided by 10
+  where the file has one above 10; not in Shiori's own export; columns not used are named in Warnings; dates as `YYYY-MM-DD`, or that with a time; a date
   that is no real day is left empty, with a warning; no *Last read*: read at no known time, not now). Each
   address goes through the same rules as Pin (built-in sites, or the page's host and path; `www.` or not is
   one series). *Umineko Episode 1* at `/manga/umineko-episode-1-…` is a series, not chapter 1 of `/manga/umineko`: the name in
@@ -266,7 +267,7 @@ could have set that address. The site's chapter list can't tell a peek from a re
 ## Notices
 
 When a sync or import changes something you may not expect, or something needs you, a notice appears
-at the top right of the library page and the popup, in your accent colour, and stays until you press × (keep
+at the top of the library page and the popup (in the page, not over it), in your accent colour, and stays until you press × (keep
 the change) or its fix:
 
 - **A deleted series came back** (a backup was imported on another device): **Delete it again** (into the
@@ -537,7 +538,7 @@ one anyway and the box asks before it counts, as for a skip.
 | valir | page data (Next.js), newest first | series over 100 chapters: the newest 100 (treated as partial) |
 | mangareadorg | chapter links in page, else Madara `POST …/ajax/chapters/` | |
 | kagane | — | Cloudflare everywhere; reader URLs carry opaque ids, so chapters can't be tracked from the URL |
-| manganato | its JSON API `/api/manga/{slug}/chapters` | one site on manganato.gg, natomanga.com, mangakakalot.gg, nelomanga.net, saiyanmanga.com (any domain of that name pattern counts) |
+| manganato | its JSON API `/api/manga/{slug}/chapters` | one site on manganato.gg, natomanga.com, mangakakalot.gg, nelomanga.net, saiyanmanga.com; another domain of its name counts once you switch to it |
 | weebcentral | `/series/{id}/full-chapter-list` | chapter addresses are ids only: which series and chapter is learnt from the chapter page (title, series link), its series page and the list, never from a page that lists many series; bot check from datacenters, fine in your browser |
 | mangadex | public API `api.mangadex.org`, English | chapter addresses are ids (learnt like Weeb Central); not testable from here (bot check): built to its documented API |
 | mangafire | — | chapter numbers from the page title (addresses carry an id); its list comes from a signed, scrambled API, so no new-chapter checks |

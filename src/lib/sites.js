@@ -19,7 +19,7 @@
 //   list                             how release checks fetch the chapter list (see adapters.js)
 //   family                           regex source: domains that are this site (its other and future domains,
 //                                    e.g. comix.li); default: the host's name with any ending (comix.*).
-//                                    When set, pages on any such domain are recognised as this site too
+//                                    Only to find and offer a new domain: pages count on the ones listed here, and the one you switched to
 //   domainPages[]                    the site's own page that lists its working domains (when it moves)
 //   readerList                       {open, item, num} selectors of the reader's own chapter list: the box's
 //                                    Next goes through it when no address of the next chapter is known
@@ -312,6 +312,7 @@ export const SITES = {
     // the same addresses on each; it moves often (manganato.com, chapmanganato.to before)
     // (its chapter pages link their neighbours on yet another one: saiyanmanga.com)
     name: 'MangaNato', host: 'www.manganato.gg', mirrors: ['www.natomanga.com', 'www.mangakakalot.gg', 'www.nelomanga.net', 'www.saiyanmanga.com'],
+    legacyHosts: ['manganato.com', 'readmanganato.com', 'chapmanganato.com', 'chapmanganato.to', 'mangakakalot.com'],
     family: '^(www\\.)?(manganato|natomanga|mangakakalot|nelomanga|saiyanmanga|chapmanganato|readmanganato)\\.[a-z]{2,}$',
     seriesRe: [`^/manga/(?<slug>${SEG})/?$`],
     chapterRe: [`^/manga/(?<slug>${SEG})/(?<cslug>chapter-(?<chap>${NUM_DASH}))/?$`],
@@ -366,7 +367,7 @@ export const SITES = {
         const chapters = list.filter((c) => typeof c?.attributes?.chapter === 'string' && c.attributes.chapter.trim()) // a oneshot has none (not "0")
           .map((c) => ({ chap: Number(c.attributes.chapter), id: String(c.id || ''), slug: String(c.id || '') }))
           .filter((c) => Number.isFinite(c.chap) && c.id);
-        return { chapters, complete: !(d && d.total > list.length) };
+        return { chapters, complete: !(d && d.total > list.length), none: d?.total === 0 }; // (none in English)
       },
     },
   },

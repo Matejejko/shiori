@@ -2,7 +2,7 @@
 // Covers are content-addressed files /Shiori/covers/<bytes>-<md5>.webp, uploaded once.
 
 import { mergeLibraries, libraryFingerprint, metaOf, emptyLabels, mergeSites, mergeTrash } from './merge.js';
-import { coverKeyToFile, parseCoverKey, verifyCover, referencedImgKeys, usableEntry } from './mangapin.js';
+import { coverKeyToFile, parseCoverKey, verifyCover, referencedImgKeys, usableEntry, parseLibrary } from './mangapin.js';
 import { md5 } from './md5.js';
 import { b64ToBytes, bytesToB64 } from './base64.js';
 import { DavError } from './webdav.js';
@@ -70,8 +70,7 @@ const FIX_DOC = ' Delete it on your server and the next sync writes it again fro
 export function fromDoc(text) {
   let d;
   if (/^\s*</.test(text)) throw new DavError('The server answered with a web page (a sign-in page?) instead of library.json. Nothing was changed; the next sync tries again.', 0, 'format');
-  // a time no clock can show (only a broken or tampered file has one) would win over all you do, and over every backup
-  try { d = JSON.parse(text, (k, v) => (typeof v === 'number' && Math.abs(v) > 8.64e15 ? undefined : v)); } catch { throw new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'); }
+  try { d = parseLibrary(text); } catch { throw new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'); }
   return libFromDoc(d, 'library.json on the server');
 }
 
@@ -243,7 +242,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
   // the listing grows with the covers (~400 B each on OpenCloud): 5,000 of them are 2 MB, more than 30 s on a slow link
   const listing = await dav.propfind(COVERS + '/', 1, { size: needed.length * 500 });
   if (listing === null) { await store.setSyncState({ dirsOk: false }); throw new DavError('covers folder missing on server', 404); }
-  const remoteFiles = new Set(listing.filter((x) => !x.self && !x.dir).map((x) => x.name));
+  const remoteFiles = new Map(listing.filter((x) => !x.self && !x.dir).map((x) => [x.name, x.size]));
   const localKeys = new Set(await store.coverKeys());
 
   // one cover the server refuses must not stop the others: remember the first error, go on
@@ -253,12 +252,14 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const file = coverKeyToFile(key);
     if (!file) continue; // not a local:<bytes>:<md5>.webp key (e.g. a plain URL) — nothing to sync
     try {
-    if (localKeys.has(key) && !remoteFiles.has(file)) {
+    // cut off there (its name says its size): written again by a device that has it
+    const cut = remoteFiles.get(file) > 0 && remoteFiles.get(file) !== parseCoverKey(key).bytes;
+    if (localKeys.has(key) && (!remoteFiles.has(file) || cut)) {
       const b64 = await store.getCover(key);
       if (!verifyCover(key, b64)) { log(`cover ${key} does not match its key — kept locally, not uploaded`); continue; }
       const bytes = b64ToBytes(b64);
       try {
-        await dav.put(`${COVERS}/${file}`, bytes, { ifNoneMatch: '*', contentType: 'image/webp' });
+        await dav.put(`${COVERS}/${file}`, bytes, { ...(cut ? {} : { ifNoneMatch: '*' }), contentType: 'image/webp' });
       } catch (err) {
         if (err.status !== 412) throw err; // 412: someone uploaded it meanwhile — same content by construction
       }

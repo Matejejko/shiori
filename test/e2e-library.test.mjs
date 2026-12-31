@@ -95,12 +95,15 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await library([
       { id: 'TaggedSoL1', name: 'Quiet Days', tags: ['Slice of Life', 'Drama'] },
       { id: 'NamedLife1', name: 'My Life', tags: ['Action'] },
-      { id: 'OtherOne01', name: 'Sword', tags: ['Action'] },
+      { id: 'OtherOne01', name: 'Sword', tags: ['Action'], siteId: 'arena', slug: 'the-kings-swordéclair' },
     ]);
     const shown = () => app.$$eval('#grid .tile', (l) => l.map((x) => x.dataset.id).sort());
     const search = async (text, want) => { await app.fill('#q', text); await app.waitForFunction((n) => document.querySelectorAll('#grid .tile').length === n, want.length); assert.deepEqual(await shown(), want); };
     await search('life', ['NamedLife1', 'TaggedSoL1']);
     await search('drama', ['TaggedSoL1']);
+    // words in any order, without accents or apostrophes; the site's name; a pasted address, of a chapter too
+    for (const [text, id] of [['days quiet', 'TaggedSoL1'], ['king’s eclair', 'OtherOne01'], ['Arena Scans', 'OtherOne01'], ['https://old.example/manga/namedlife1/chapter-3?x=1', 'NamedLife1'], ['https://arenascan.com/manga/the-kings-sword%C3%A9clair/', 'OtherOne01']]) { await search('', ['NamedLife1', 'OtherOne01', 'TaggedSoL1']); await search(text, [id]); }
+    await search('days sword', []);
     await search('', ['NamedLife1', 'OtherOne01', 'TaggedSoL1']);
     const focused = () => app.evaluate(() => document.activeElement?.id || document.activeElement?.className);
     await app.focus(tile('OtherOne01'));
@@ -131,6 +134,10 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await app.click('#pick');
     assert.equal(await count(), '0 selected');
     assert.equal(await app.isDisabled('#pickBar [data-do=delete]'), true);
+    await app.dblclick(tile('PickDddd01'));
+    assert.equal(await count(), '1 selected', 'a double click ticks once');
+    await app.waitForTimeout(700); // (else the browser counts this one as a third click)
+    await app.click(tile('PickDddd01'));
     for (const id of ['PickAaaa01', 'PickBbbb01', 'PickCccc01']) await app.click(tile(id));
     assert.equal(await app.$('dialog#edit[open]'), null, 'a click ticks, it opens nothing');
     assert.equal(await count(), '3 selected');
@@ -730,7 +737,7 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await merge().filter({ hasText: 'Merge 2 changes' }).waitFor();
     await sw.evaluate(() => self.shiori.handlers.setProgress({ id: 'PlanChang1', chap: 8, manual: false }));
     await merge().click();
-    await merge().filter({ hasText: 'Merge 1 changes' }).waitFor();
+    await merge().filter({ hasText: 'Merge 1 change' }).waitFor();
     await app.waitForFunction(() => /^Nothing is imported yet: your library changed/.test(document.querySelector('#summary').textContent));
     assert.equal(await sw.evaluate(async () => (await self.shiori.store.loadLibrary()).entries.size), 1);
     await merge().click();
@@ -777,6 +784,8 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     };
     const button = '#notices .notice button:not(.x)';
     await say([{ kind: 'quiet', id: 'arena', name: 'Arena Scans', why: 'layout', since, series: 1 }]);
+    const [box, bar] = await app.$$eval('#notices, .toolbar, #tab-sites', (l) => l.filter((x) => x.offsetHeight).map((x) => x.getBoundingClientRect()).map((r) => ({ top: r.top, bottom: r.bottom })));
+    assert.ok(box.bottom <= bar.top, 'above the page, not over its buttons');
     assert.match(await app.textContent('#notices'), /Arena Scans: checks for new chapters fail.*None has worked for 5 days: the site shows no chapter list.*your 1 series there.*Open Sites/);
     await app.click(button);
     await app.waitForSelector('#tab-sites:not([hidden])');
@@ -972,6 +981,18 @@ test('e2e: the library page', { skip: !pw && 'playwright not installed (npm i -D
     await save(); await app.waitForFunction(() => !document.querySelector('#edit').open);
     const e = await entry('EditTold01');
     assert.deepEqual([e.startTs, e.score, e.tags], [startTs, 9.5, []]);
+  });
+
+  await t.test('the series window: Escape on "Finished before" saves nothing and says so; the button keeps the date', async () => {
+    await library([{ id: 'FinishedB4', endTs: 12345 }]);
+    await app.click(tile('FinishedB4')); await app.click('#edit button:has-text("Edit details")');
+    await app.locator('#edit label').filter({ hasText: 'Folder' }).locator('select').selectOption('4');
+    await app.click('#edit button[type=submit]'); await app.waitForSelector('#confirm[open]'); await app.keyboard.press('Escape');
+    await app.waitForFunction(() => /Not saved: choose/.test(document.querySelector('#edit .ed-foot').textContent));
+    assert.equal((await entry('FinishedB4')).folder, 1);
+    await app.click('#edit button[type=submit]'); await app.click('#confirm button[value=cancel]');
+    await app.waitForFunction(() => !document.querySelector('#edit').open);
+    assert.deepEqual([(await entry('FinishedB4')).folder, (await entry('FinishedB4')).endTs], [4, 12345]);
   });
 
   await t.test('the page left last time is back before the covers; Sites keeps "Checking…" and the failure when the library changes', async () => {

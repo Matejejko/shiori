@@ -90,7 +90,7 @@ test('CSV import, new series: address on any site, folder by name or status word
   assert.equal(by('/manga/yours').folder, 2, 'your own folder name');
   assert.equal(by('/manga/odd').folder, 1, 'an unknown folder: Reading');
   assert.equal(by('/manga/odd').startTs, undefined, 'a date it can\'t read is left empty');
-  assert.deepEqual([by('/manga/no-name-given').name, by('/manga/no-name-given').progress.chap], ['no name given', 0]);
+  assert.deepEqual([by('/manga/no-name-given').name, by('/manga/no-name-given').progress], ['no name given', undefined] /* 0 read: not started */);
   assert.equal(p.summary.added.length, 4);
   assert.equal(p.summary.dropped, 2);
   assert.deepEqual(p.summary.problems, [
@@ -298,4 +298,17 @@ test('Export CSV: a NUL in front does not hide a formula (LibreOffice drops it, 
   addEntry(lib, { siteId: 'arena', slug: 'solo', name: '\0=1+41', folder: 1, tags: ['\0=2+2x', 'a;\0=3+3'], ts: 5, createTs: 5, id: 'AAAAAAAAA1' }, 5);
   const row = libraryCsv(lib).split('\r\n')[1];
   assert.ok(!row.includes('\0') && row.startsWith("'=1+41,") && row.includes("'=2+2x") && row.includes("a;'=3+3"), JSON.stringify(row));
+});
+
+test('CSV import from another tracker: Excel\'s sep= line, scores up to 100, 0 for "none yet", and the columns it does not use', () => {
+  const p = planCsv(emptyLibrary(), 'sep=;\r\nTitle;URL;Current chapter;Score;Volumes\r\nA;https://x.example/manga/a;7;85;2\r\nB;https://x.example/manga/b;0;0;\r\nC;;1;;\r\n', NOW);
+  const [a, b] = [...p.lib.entries.values()];
+  assert.deepEqual([a.progress.chap, a.score, b.progress, b.score], [7, 8.5, undefined, undefined]);
+  assert.deepEqual(p.summary.problems, ['Not used: "volumes"', 'The scores in this file go up to 100: each is divided by 10', 'Row 5: no address: left out']);
+  assert.equal(p.summary.added[0].at, 'https://x.example/manga/a/'); // the dry run shows where an unknown site's series is
+  // Shiori's own export keeps what it says: started over (0), a score of 0
+  const lib = emptyLibrary();
+  addEntry(lib, { siteId: 'asura', slug: 'x-1', name: 'X', folder: 1, tags: [], progress: { chap: 0, ts: 5 }, score: 0, id: 'Xxxxxxxxx1' }, 5);
+  const [x] = [...planCsv(emptyLibrary(), libraryCsv(lib), NOW).lib.entries.values()];
+  assert.deepEqual([x.progress.chap, x.score], [0, 0]);
 });

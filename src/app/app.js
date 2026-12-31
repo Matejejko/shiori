@@ -147,6 +147,9 @@ api.runtime.onMessage.addListener((m) => {
   if (m && (m.type === 'changed' || m.type === 'sync')) reload();
 });
 
+// your look, changed in another window of Shiori
+addEventListener('storage', (ev) => { if (ev.key === 'shiori.look') reload(); });
+
 // the tab you left (or the one the popup asks for): read before load() shows the library and saves that
 let lastTab = 'library', lastFolder = '';
 try { lastTab = localStorage.getItem('shiori.tab') || 'library'; lastFolder = localStorage.getItem('shiori.folder') || ''; } catch { /* ignore */ }

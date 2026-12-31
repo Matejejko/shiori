@@ -51,7 +51,7 @@ async function renderCurrent(lib, cfg) {
         h('div', { class: 'grow' },
           h('div', { class: 'title', text: e.name }),
           h('div', { class: 'muted small line' }, h('span', { text: cur.site || e.siteId }), h('span', { text: folderName(lib.labels, e.folder) })),
-          h('div', { class: 'small read', text: `Read ${fmtChap(p)} / latest ${fmtChap(l)}` }),
+          h('div', { class: 'small read', text: `Read ${fmtChap(p)}${l < p ? '' : ` / latest ${fmtChap(l)}`}` }),
           typeof p === 'number' && typeof l === 'number' ? h('progress', { attrs: { max: l, value: Math.min(p, l), 'aria-hidden': 'true' } }) : null,
           chapHere !== null && chapHere !== undefined ? h('div', { class: 'small', text: `This page: chapter ${fmtChap(chapHere)}` }) : null,
         ),

@@ -3,10 +3,10 @@
 // chapter (its name, folder, tags, score and dates stay yours).
 import { md5 } from './md5.js';
 import { seriesOf, locator, trackerHost, chapterWords } from './tracker.js';
-import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS, cleanName } from './adapters.js';
+import { matchUrl, seriesUrl, liveUrl, keepUrl, CONTROLS, cleanName, idIn } from './adapters.js';
 import { folderChoices, normalizeTags } from './labels.js';
 import { ENTRY_FIELD_ORDER, withField } from './mangapin.js';
-import { addEntry, setProgress, planId } from './library.js';
+import { addEntry, setProgress, planId, short } from './library.js';
 import { seriesKey, metaOf } from './merge.js';
 
 export const MAX_ROWS = 20000;
@@ -44,9 +44,11 @@ export function libraryCsv(lib) {
 export function parseCsv(input) {
   let s = String(input);
   if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
+  const sep = /^sep=(.)(?=[\r\n])/i.exec(s); // Excel's own first line: which separator the file uses
+  if (sep) s = s.slice(sep[0].length).replace(/^\r?\n|^\r/, '');
   const end = s.search(/[\r\n]/), head = (end < 0 ? s : s.slice(0, end)).replace(/"[^"]*"/g, ''); // a separator in quotes doesn't count
-  const delim = [',', ';', '\t'].map((d) => [d, head.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const rows = [];
+  const delim = sep?.[1] ?? [',', ';', '\t'].map((d) => [d, head.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = sep ? [['']] : []; // (that line, empty: the row numbers stay the file's)
   let row = [], field = '', quoted = false, opened = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
@@ -73,7 +75,7 @@ const norm = (t) => String(t).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/
 const ALIASES = {
   name: ['name', 'series name', 'series title', 'title', 'series', 'manga'],
   url: ['address', 'series url', 'series link', 'url', 'link'],
-  chap: ['last chapter read', 'last read chapter', 'chapters read', 'read chapter', 'progress', 'chapter'],
+  chap: ['last chapter read', 'last read chapter', 'chapters read', 'read chapter', 'current chapter', 'progress', 'chapter'],
   folder: ['folder', 'reading status', 'list', 'shelf', 'status'],
   tags: ['tags', 'tag', 'genres', 'genre'],
   score: ['score', 'rating'],
@@ -105,9 +107,6 @@ const nameFromSlug = (slug) => {
   const last = String(slug).split('/').filter(Boolean).pop() || String(slug);
   try { return decodeURIComponent(last).replace(CONTROLS, '').replace(/[-_]+/g, ' ').trim() || last; } catch { return last; }
 };
-/** Which series an address names after the ? (?titleId=183559): a site Shiori doesn't know may tell its series apart only there. */
-const idIn = (url) => [...String(url || '').matchAll(/[?&](?:[a-z_]*id|title_no)=\d+/gi)].map((m) => m[0].slice(1).toLowerCase()).join('&');
-const short = (e) => ({ id: e.id, name: e.name, siteId: e.siteId });
 
 /**
  * What importing this CSV would do, as planImport says it ({ summary, lib, covers }), merge only. A row
@@ -136,6 +135,13 @@ export function planCsv(local, input, now = Date.now(), device = '') {
   const warn = (msg) => { summary.problemCount++; if (summary.problems.length < 50) summary.problems.push(msg); };
   // saved in another encoding than UTF-8 (Excel's "CSV" on Windows): its letters with accents arrived as �
   if (String(input).includes('\uFFFD')) warn('This file is not UTF-8 text: letters with accents came through as �. Save it as "CSV UTF-8" (Excel: Save As) and import that instead.');
+  if (!own) {
+    const used = Object.values(col), left = lines.length ? head.filter((n, i) => n && !used.includes(i)) : [];
+    if (left.length) warn(`Not used: ${left.slice(0, 12).map((n) => `"${n.slice(0, 40)}"`).join(', ')}${left.length > 12 ? ` and ${left.length - 12} more columns` : ''}`);
+  }
+  // another tracker's list: scores can go up to 100, and 0 is "none yet" (chapters too)
+  const of100 = !own && lines.some(([r]) => { const n = Number(String(r[col.score] ?? '').trim()); return n > 10 && n <= 100; });
+  if (of100) warn('The scores in this file go up to 100: each is divided by 10');
   const inFile = new Map(); // id -> the entry as it was here (null: added by this file)
   for (const [r, line] of lines) {
     const cell = (f) => {
@@ -149,6 +155,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
       warn(`Row ${line}: ${label} "${v.slice(0, 40)}" is not a number: left empty`);
       return undefined;
     };
+    const given = (f, label) => { const n = number(f, label); return n === 0 && !own ? undefined : n; };
     const time = (f, label) => {
       const v = cell(f);
       if (!v) return undefined;
@@ -181,7 +188,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     const have = bySeries.get(key) ?? (title && at.match?.kind === 'chapter' ? undefined : at?.entry?.id);
     // a chapter's page whose row has no chapter (a bookmark): the one in its address, as Add series does, and not in the name
     const here = own ? null : have && have === at?.entry?.id ? at.match.chap : s.chap, onPage = Number.isFinite(here);
-    const chap = onPage && !cell('chap') ? here : number('chap', 'Chapter');
+    const chap = onPage && !cell('chap') ? here : given('chap', 'Chapter');
     const typed = cell('name'), says = onPage && [...typed.matchAll(/\b(?:chapter|ch\.?|episode|ep\.?)\s*(\d+(?:\.\d+)?)/gi)].some((m) => Number(m[1]) === here);
     const name = says ? cleanName(typed, new URL(u).hostname, true) : typed.replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
     if (have && words && name && inFile.get(have) === null && norm(name) !== norm(lib.entries.get(have).name)) {
@@ -189,7 +196,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
       warn(`Row ${line}: "${href.slice(0, 80)}" looks like a chapter of “${String(lib.entries.get(have).name).slice(0, 80)}”, another row of this file: left out. If it is a series of its own, add it with Add series`);
       continue;
     }
-    if (have && s.generic && idIn(u) !== idIn(lib.entries.get(have).url)) { // its chapter would go to the other one
+    if (have && s.generic && idIn(u).toLowerCase() !== idIn(lib.entries.get(have).url).toLowerCase()) { // its chapter would go to the other one
       summary.fileEntries--; summary.dropped++;
       warn(`Row ${line}: "${href.slice(0, 80)}" differs from “${String(lib.entries.get(have).name).slice(0, 80)}” only after the ?, and Shiori can't tell such series apart: left out`);
       continue;
@@ -206,7 +213,7 @@ export function planCsv(local, input, now = Date.now(), device = '') {
     const status = cell('folder');
     let folder = folders.get(norm(status)) ?? (Object.hasOwn(STATUS, norm(status)) ? STATUS[norm(status)] : undefined); // ("constructor" is no status)
     if (folder === undefined) { if (status) warn(`Row ${line}: no folder "${status.slice(0, 40)}": put in Reading`); folder = 1; }
-    const score = number('score', 'Score');
+    const points = given('score', 'Score'), score = of100 && points !== undefined ? points / 10 : points;
     const fields = {
       siteId: s.siteId, slug: s.slug, url: keepUrl(s.siteId, s.slug, matchUrl(u), u),
       name: name || nameFromSlug(s.slug),

@@ -92,6 +92,19 @@ export function usableEntry(e) {
   return !unfit(e);
 }
 
+// a time no clock can show (only a broken or tampered file has one) would win over all you do, and over every backup
+export function parseLibrary(text) {
+  const d = JSON.parse(text), todo = [d]; // (a list, not a reviver: absurd nesting would overflow the stack and refuse the whole file)
+  while (todo.length) {
+    const o = todo.pop();
+    for (const k in o) {
+      if (typeof o[k] === 'number' && Math.abs(o[k]) > 8.64e15) delete o[k];
+      else if (o[k] && typeof o[k] === 'object') todo.push(o[k]);
+    }
+  }
+  return d;
+}
+
 /** Light validation; returns list of problems (strings). Never mutates. */
 export function validateEntry(e) {
   const p = [];
@@ -112,7 +125,7 @@ export function validateEntry(e) {
  */
 export function parseExport(text) {
   let data;
-  try { data = JSON.parse(text); } catch (err) { throw new Error('not valid JSON: ' + err.message); }
+  try { data = parseLibrary(text); } catch (err) { throw new Error('not valid JSON: ' + err.message); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a MangaPin export (top level is not an object)');
   if (!Array.isArray(data.entries)) throw new Error('not a MangaPin export (no "entries" array)');
   if (data.imgs !== undefined && (typeof data.imgs !== 'object' || data.imgs === null || Array.isArray(data.imgs))) {

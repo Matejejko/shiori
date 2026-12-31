@@ -12,7 +12,7 @@ import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck, isBlockedPage, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS, cleanName } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, idsDiffer, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS, cleanName } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, quiet, SITE_GONE, iconLinks } from './lib/sitehealth.js';
@@ -24,7 +24,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.8.4'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '0.8.5'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -564,7 +564,7 @@ function startDwell(tabId, url, tries = 0) {
       // not in front (any more): it waits for tabs.onActivated
       // shortcut: "in front" is the active tab of its window, so another window's front tab (even unfocused or
       // minimized, or restored with the session) counts too; check windows.get(t.windowId) if that matters
-      if (readingKey(t.url) !== key || !t.active) return;
+      if (!sameRead(t.url, url) || !t.active) return; // (both read now: the sites may not have been loaded when the 5 s began)
       await setWaiting(tabId, null);
       await trackTab(tabId, t.url);
       // its title says which chapter it is, and may come later (a slow site, a bot check first): looked at again, for a minute
@@ -648,7 +648,8 @@ async function trackTab(tabId, url, { confirmed = false, synced = false } = {}) 
     if (id) {
       if (!undone) countRead(lib, await store.deviceId());
       await store.saveLibrary(lib);
-      if (typeof prev === 'number') saved = { url, id, prev, prevSlug: prevP.slug, chap: lib.entries.get(id).progress.chap };
+      const chap = lib.entries.get(id).progress.chap;
+      if (chap !== (prev ?? 0)) saved = { url, id, prev: prev ?? 0, prevSlug: prevP?.slug, chap }; // (not started: back to 0)
     } else if (!locate(lib, url).entry) {
       // not pinned (yet): remember how far you read, so pinning later starts there
       // known manga sites only: on any other site a "chapter-4" or "ep-12" path is not manga
@@ -708,10 +709,18 @@ api.tabs.onReplaced?.addListener(async (now, was) => {
   const [undo, held] = [await getUndo(was), await getHeld(was)];
   setUndo(now, undo); setHeld(now, held); setUndo(was, null); setHeld(was, null);
 });
+// a page that keeps changing its address gets its box drawn every 300 ms, not each time: each drawing reads the library and the page
+const drawing = new Map(); // tabId -> the address to draw next
+function showSoon(tabId, url) {
+  if (drawing.has(tabId)) { drawing.set(tabId, url); return; }
+  drawing.set(tabId, null);
+  showIndicator(tabId, url);
+  setTimeout(() => { const next = drawing.get(tabId); drawing.delete(tabId); if (next) showSoon(tabId, next); }, 300);
+}
 // after the tracking listener (listeners run in order): the indicator shows the chapter just saved
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
   // page loaded, or a site's in-page navigation changed the address
-  if (/^https?:/.test(tab.url || '') && (change.status === 'complete' || (change.url && tab.status === 'complete'))) showIndicator(tabId, tab.url);
+  if (/^https?:/.test(tab.url || '') && (change.status === 'complete' || (change.url && tab.status === 'complete'))) showSoon(tabId, tab.url);
   if (change.status === 'complete' && /^https?:/.test(tab.url || '')) checkWhileOpen(tab.url).catch((e) => console.warn('[shiori releases]', e));
 });
 
@@ -838,8 +847,9 @@ async function fetchText(req, siteId = null, got = {}) { // got.url: the address
 }
 
 async function checkOne(entry) {
-  const { chapters, complete, locked } = await fetchChapters(entry, (r) => fetchText(r, entry.siteId));
+  const { chapters, complete, locked, none } = await fetchChapters(entry, (r) => fetchText(r, entry.siteId));
   if (getAdapter(entry.siteId)?.fromPage && learnChapters(entry.siteId, chapters.map((c) => ({ id: c.id, slug: entry.slug, chap: c.chap })))) await saveLearnt();
+  if (!chapters.length && (none || locked.length)) return { id: entry.id, changed: false, locked }; // none out for you yet: the check worked
   if (!chapters.length) {
     // sent to another domain of the site: the chapters there have that domain's addresses, which count as this site only once you Switch
     const to = movedTo.get(entry.siteId), host = getAdapter(entry.siteId)?.host;
@@ -1348,6 +1358,8 @@ function addSeries({ siteId, slug, url, name, cover, read, folder, tags }) {
   return store.withLock(async () => {
     const lib = await store.loadLibrary();
     const dup = findBySeries(lib, siteId, slug);
+    // (/list?titleId=1 and ?titleId=2: their chapters would go to one another)
+    if (dup && !getAdapter(siteId) && idsDiffer(url, dup.url)) throw new Error(`This address differs from “${String(dup.name).slice(0, 80)}” in your library only after the ?, and Shiori can't tell such series apart.`);
     if (dup) return { already: true, id: dup.id };
     const now = Date.now(), into = Number(folder) || 1;
     const fields = {

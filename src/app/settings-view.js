@@ -218,7 +218,7 @@ $('saveLabels').addEventListener('click', async () => {
       const [k, n] = row.querySelectorAll('input');
       if (k.value === '' && !n.value.trim()) continue; // an empty new row
       const num = Number(k.value);
-      if (!Number.isInteger(num) || num < 1) return fail(`Folder numbers are whole numbers from 1 (“${k.value}”).`);
+      if (!Number.isSafeInteger(num) /* (1e21 has no plain digits) */ || num < 1) return fail(`Folder numbers are whole numbers from 1 (“${k.value}”).`);
       if (used.has(num)) return fail(`Folder ${num} is listed twice: change one number.`);
       used.add(num);
       if (n.value.trim()) labels[kind][String(num)] = n.value.trim().slice(0, 40);
