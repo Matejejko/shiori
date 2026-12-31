@@ -18,6 +18,8 @@ for self-hosted servers.
   forward, and only to the next chapter by itself: a skip ahead (22 → 66, or chapter 103 of a series you
   haven't started) asks first in the box, **Save ch 66** or **No**. Moved by mistake? **Undo** in the box,
   or set the chapter in the popup.
+- **A site Shiori can't follow:** open the chapter, click Shiori's icon, type the chapter number and save it, as a new series or to
+  one you have on that site. Where the address has that number in it, the next chapters count by themselves.
 - **Next chapter:** the box's **Next ch N** button, the **›** on the small tab at the screen's edge, or a
   keyboard shortcut: Library → ☰ → Settings → Reading indicator → *Choose keys…*.
 - **New chapters:** checked every 6 hours for the series in your release-check folder (*Reading* by

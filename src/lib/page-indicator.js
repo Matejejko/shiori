@@ -32,9 +32,11 @@ export function renderPageIndicator(info) {
   // `root` would be the box, open for the page to read and press
   const st = Object.hasOwn(globalThis, '__shioriIndicator') ? globalThis.__shioriIndicator : (globalThis.__shioriIndicator = {});
   const SHRINK_MS = 4000;
-  const page = location.href.split('#')[0];
+  // ("/#/manga/x/5": there the # says which page it is, as in lib/shapes.js dropHash)
+  const bare = (a) => (/^https?:\/\/[^/?#]+\/(?:index\.\w{2,5})?#!?\//i.test(a) ? a : a.split('#')[0]);
+  const page = bare(location.href);
   // a slow render for the page before an in-page navigation must not land on this one
-  if (info && typeof info.url === 'string' && info.url.split('#')[0] !== page) return;
+  if (info && typeof info.url === 'string' && bare(info.url) !== page) return;
   if (!info || info.hide) { st.form = null; st.sig = null; if (st.host) st.host.remove(); return; }
   if (st.form && ((st.form.key || st.form.page) !== (info.key || page) || !st.host || !st.host.isConnected)) st.form = null;
   if (st.form) { st.later = info; return; } // you are filling in the pin/edit form: a refresh must not wipe it
@@ -47,7 +49,7 @@ export function renderPageIndicator(info) {
   const orphan = () => { let id; try { id = chrome.runtime && chrome.runtime.id; } catch { /* context gone */ } return !id; };
   if (!st.watch) st.watch = setInterval(() => {
     if (orphan()) { clearInterval(st.watch); if (st.host) st.host.remove(); return; }
-    if (st.host && st.host.isConnected && !st.form && location.href.split('#')[0] !== st.page) { st.sig = null; st.host.remove(); }
+    if (st.host && st.host.isConnected && !st.form && bare(location.href) !== st.page) { st.sig = null; st.host.remove(); }
   }, 700);
   // nothing changed since the last draw: leave the box alone (no flicker, an open tab stays open)
   const sig = JSON.stringify(info);

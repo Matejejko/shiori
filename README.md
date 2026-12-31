@@ -193,7 +193,8 @@ colours, and stats.
 
 Shiori works on most manga sites. 13 have built-in support (reading, and checks for new chapters). On
 any other site, a page that looks like a manga series or chapter gets the box, and Shiori reads the
-chapter list from the page; sites whose chapter addresses contain no chapter number can't be tracked.
+chapter list from the page. It finds the chapter in the address or in the page's title. Where neither says it, type the
+chapter in the popup: that works on any site.
 The [site list](docs/how-it-works.md#sites) says what works where.
 
 ## Permissions and privacy

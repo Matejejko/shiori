@@ -305,14 +305,34 @@ light or dark look.
 **Other manga sites** get the box too, with Pin, the next chapter and tracking once pinned. Shiori has no
 adapter for them, so it asks the page itself. The box shows only when all of these hold:
 - the address looks like a series (`/manga/title`, `/series/title`, …) or a chapter of one (`…/title/chapter-12`,
-  `…/chapter/12`, `…/title-chapter-12`),
+  `…/chapter/12`, `…/title-chapter-12`, `…/title_ch12`, `…/title/c012`, `/chapters/<id>/title-chapter-12`, `?titleId=1&no=12`, also *capitulo*, *chapitre*, *kapitel*, *capitolo*,
+  *bab*, *bolum*, *chuong*, *rozdzial*, *glava*), or the page's title says its chapter (below),
 - the page links to that series' chapters (a chapter page: to its series page or another chapter),
 - and the site calls itself a manga site somewhere: title, description, site name or host name (manga,
   manhwa, manhua, webtoon, comic, scans, toon). A book or documentation site with chapter-N pages gets no box.
 
-Checked on manganato.gg, kunmanga.online and nyxscans.com (2026-12). Sites whose chapter addresses don't
-name the series or the chapter (mangadot's `/chapter/3355938`) can't be followed from the address and get
-no box. Start points at chapter 1 only when the page links it: these sites often list only the newest
+Checked on manganato.gg, kunmanga.online, nyxscans.com, webtoons.com, mangapill.com, dynasty-scans.com, mangatown.com and
+mangahere.cc (2026-12). Where chapters are not under the series' own address (mangapill, Dynasty Scans, the MangaThemesia theme),
+the series page has no box until you pin the series, from the popup or one of its chapters.
+
+**Chapter addresses that don't say so** (`src/lib/shapes.js`, `learnPage` in `tracker.js`). Where the title of a page names a
+chapter, Shiori reads the page's title and links (nothing is sent anywhere):
+- `/manga/title/5` titled "Title Chapter 5": the number is there, so `/manga/title/6` is chapter 6. No title is needed after
+  that: the address of the chapter you are at is in the library (`progress.slug`, as on every site) and shows it on your other
+  computer too. A number inside a name, or there twice (`/title/1/1`), shows nothing.
+- `/series/title/98121`, `/chapter/98121`: an id. The title says the chapter; the series is the path above it, or the link on
+  the page whose text is exactly the name in the title. It holds for that address only, so where the ids stand under no series the box has
+  no Next. Chapters a series' page links under its own path are learnt from their text ("Chapter 6"), in release checks too.
+- `/#/manga/title/5`: what follows the `#` is the page. It can't be checked for new chapters: a site is never sent it.
+
+What pages said is kept in session storage, until the browser closes. An address that names its chapter is always believed
+over the title, which some sites change late.
+
+**By hand:** the popup takes a chapter number on any page. On a page Shiori can't tell the series of, choose *A new series* or
+one you have on that site. If the address has that number, the chapters after it count by themselves. A site's start page or
+list of series is refused: every series there would count as that one.
+
+Start points at chapter 1 only when the page links it: these sites often list only the newest
 chapters first (manganato: 99 down to 50), so their lowest link is no first chapter.
 
 **Pin and Add series** there take the series from the address: its path up to the chapter part
@@ -520,7 +540,7 @@ On **MangaFire**, Shiori tracks your reading but can't check for new chapters. *
 but its chapters can't be tracked (its addresses carry no chapter number).
 
 **Most other manga sites work too.** On a page that looks like a manga series or chapter, Shiori shows its box
-and reads the chapter list from the page. Sites whose chapter addresses contain no chapter number can't be tracked.
+and reads the chapter list from the page. Where an address contains no chapter number, the page's title says it, or you do in the popup.
 
 Chapters still in paid / coin early access are not counted as out (asura, vortex, thunder, ezmanga,
 valir): a series shows them as new when they are free to read, and *next* never points at a paywall. Open

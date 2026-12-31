@@ -33,6 +33,8 @@ node --test test/*.test.mjs
   drives it over Marionette from plain Node (`test/firefox.mjs`), so there is nothing to install but Firefox itself
   (Mozilla's archive has 128.0) and `openssl`. It can't click inside the reading box (a closed shadow root), and
   doesn't sync with a real server.
+- **Sites Shiori doesn't know:** `test/shapes.test.mjs` (every kind of chapter address: box, pin, reading on, release check) and
+  `test/e2e-unknown.test.mjs` (the same in a browser, and saving by hand). A site that isn't followed: add its addresses to the first.
 - **The background without a browser** (`test/worker.test.mjs`): `src/background.js` in Node with a made-up `chrome`,
   for timing, release checks and notices.
 
@@ -50,7 +52,8 @@ src/lib/                 modules without UI or browser events: mangapin (MangaPi
                          folder names), merge (the rules two devices converge by), library (every change to a library,
                          imports), store (chrome.storage), sync (one sync round, the server's backups), webdav, adapters
                          + sites (site table), sitehealth (sites that stop working or move), move-all (addresses on a
-                         new site), tracker (address -> series and chapter), releases (new chapters), cover (cover
+                         new site), tracker (address -> series and chapter), shapes (addresses on
+                         sites Shiori does not know), releases (new chapters), cover (cover
                          images, the home-network rules), stats, diagnostics (Copy diagnostics), md5, base64;
                          and page-indicator (the box on manga pages, injected by the background)
 src/ui/                  shared UI: dom (safe DOM helper, theme), base.css (tokens), theme-boot (look before paint),

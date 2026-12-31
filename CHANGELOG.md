@@ -2,10 +2,18 @@
 
 ## 0.8.5
 
-Fixes from an audit of 0.8.4. **Update soon:** the first fix keeps chapters you read from being lost. It syncs with 0.7 and
-0.8, so you can update your computers in any order.
+Any manga site can be followed or noted by hand, and fixes from an audit of 0.8.4. **Update soon:** one fix keeps chapters
+you read from being lost. It syncs with 0.7 and 0.8, so you can update your computers in any order.
 
 **How to update:** the release's files into the **same folder**, then ↻ on Shiori's card in `chrome://extensions`.
+
+### Any manga site
+
+- **Shiori follows many more sites it doesn't know:** chapter addresses with only a number (`/manga/solo/5`), an id
+  (`/chapter/98121`, the page's title says the chapter), after a `?` or a `#`, and in other languages (`capitulo-5`, `bab-5`).
+- **Note a chapter by hand on any site:** the popup has a chapter field. Save it as a new series, or to one you have there. Where
+  the address has the number in it, the next chapters count by themselves.
+- Where a site's chapter addresses are ids that stand under no series, the box has no Next, and new chapters can't be checked.
 
 ### Reading
 
@@ -15,8 +23,7 @@ Fixes from an audit of 0.8.4. **Update soon:** the first fix keeps chapters you 
   (`/solo-chapter-6/` for a series at `/manga/solo`, as after some imports; Webtoons). A reader that adds a page or a language after the
   chapter (`/chapter-5/page-2`, `/chapter-5/en`) is still that chapter, and a side story's chapter 9 no longer counts as yours.
 - **Undo is there for the first chapter** of a series you had not started.
-- **Two series that differ only after the `?`** of their address (`?titleId=1`, `?titleId=2`) are no longer taken for one:
-  adding the second one says that Shiori can't tell them apart.
+- **Two series that differ only after the `?`** of their address (`?titleId=1`, `?titleId=2`) are no longer taken for one.
 
 ### New chapters
 

@@ -8,6 +8,7 @@
 
 import { SITES } from './sites.js';
 import { privateUrl } from './cover.js';
+import { withoutChapter } from './shapes.js';
 
 const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 const isAbs = (s) => /^https?:\/\//i.test(s);
@@ -271,7 +272,7 @@ export function seriesUrl(entry, { link = false } = {}) {
   if (!a) {
     const host = String(entry.siteId || '');
     if (isAbs(s)) return s;
-    if (s.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return `${originOf(entry)}${s}${s.endsWith('/') ? '' : '/'}`;
+    if (s.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return `${originOf(entry)}${s}${/\/$|[?#]/.test(s) ? '' : '/'}`;
     return null;
   }
   if (isAbs(s)) return resolveMangaPinUrl(a, s, 'series');
@@ -327,6 +328,17 @@ export function listRequest(entry) {
 const URLISH = /(?:(?:https?:)?\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?)?(?:\/[A-Za-z0-9._~%!$&'()*+,;=:@\u00a1-\u1fff\u3001-\uffff-]+)+\/?/gi;
 const unescapeText = (t) => t.replace(/\\u([0-9a-f]{4})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))).replace(/\\\//g, '/').replace(/&#x2[fF];|&#47;/g, '/').replace(/&amp;/g, '&');
 
+/** A page's links, as [absolute address, its text]: what tracker learnPage reads. */
+export function anchorsIn(html, base) {
+  const out = [];
+  for (const [, attrs, inner] of String(html).matchAll(/<a\s([^<>]{1,2000})>((?:(?!<\/a>)[^]){0,400})/gi)) {
+    const m = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    if (m) { try { out.push([new URL(decodeHtml(m[1] ?? m[2]), base).href, decodeHtml(inner.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 80)]); } catch { /* not an address */ } }
+    if (out.length >= 3000) break;
+  }
+  return out;
+}
+
 /** Every URL-ish string in a page/JSON body, made absolute against `base`. */
 export function urlsIn(text, base) {
   const out = [];
@@ -371,7 +383,7 @@ export function idsDiffer(a, b) {
   return [...ids(b)].some(([k, v]) => x.has(k) && x.get(k) !== v);
 }
 /** The series address to keep: the page itself, except on sites whose addresses rotate (their stable form). */
-export const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug + (idIn(href) && `?${idIn(href)}`) // the series path as the site writes it (an added "/" can redirect to plain http)
+export const keepUrl = (siteId, slug, match, href) => (!getAdapter(siteId) && String(slug).includes('?') ? withoutChapter(href) : !getAdapter(siteId) && String(slug).startsWith('/') ? new URL(href).origin + slug + (idIn(href) && `?${idIn(href)}`) // the series path as the site writes it (an added "/" can redirect to plain http)
   : match && match.kind === 'series' && getAdapter(siteId)?.linkSlug !== 'base' ? href.split('#')[0] : seriesUrl({ siteId, slug }, { link: true }) || undefined);
 
 // ---- covers for series that have none ----------------------------------------------------
@@ -414,8 +426,8 @@ export function cleanName(s, hostname = '', chapterPage = false) {
     const suffix = m[2].toLowerCase().replace(/[^a-z0-9]/g, '');
     if (suffix && (suffix.startsWith(label) || label.startsWith(suffix))) n = m[1];
   }
-  // pinned from a chapter page: "Title Chapter 12" is the series "Title"
-  if (chapterPage) n = n.replace(/\s*(?:[-–—|·:]\s*)?\b(?:chapter|ch\.?|episode|ep\.?)\s*\d+(?:\.\d+)?\s*$/i, '');
+  // pinned from a chapter page: "Title Chapter 12" is the series "Title", also with the chapter's name or the site after it
+  if (chapterPage) n = n.replace(/\s*(?:[-–—|·:]\s*)?(?:\b(?:chapter|ch\.?|episode|ep\.?|cap[ií]tulo|cap\.?|chapitre|kapitel|capitolo|bab|b[oö]l[uü]m|ch[uư][oơ]ng|rozdzia[lł])\s*\d+(?:\.\d+)?|(?<!\d)\d+\s?(?:화|話|话))(?:\s*[|:·–—].*|\s+-\s.*)?\s*$/i, '');
   return n.trim().slice(0, 300);
 }
 

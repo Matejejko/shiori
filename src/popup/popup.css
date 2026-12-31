@@ -19,6 +19,7 @@ body { width: 380px; max-height: 600px; padding: var(--s3) var(--s4) var(--s4); 
 #current .correct input.chap { width: 76px; min-height: 30px; }
 #current .correct button { min-height: 30px; }
 #current .stack input { width: 100%; }
+#current .stack #chapterRead { width: 76px; }
 #current:has(> p:only-child) { padding: var(--s2) var(--s3); background: transparent; border-style: dashed; }
 #current > p { margin: 0; }
 

@@ -9,10 +9,11 @@ import { planImport, exportBackup, editEntry, setProgress, setLatest, trashEntry
 import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
-import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext } from './lib/tracker.js';
+import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext, learnPage, worthLearning, seriesLink } from './lib/tracker.js';
+import { dropHash, pageOf, plainPath, shapeOf, taughtAll, setTaught } from './lib/shapes.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck, isBlockedPage, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
-import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, idsDiffer, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, keepUrl, CONTROLS, cleanName } from './lib/adapters.js';
+import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, idsDiffer, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, anchorsIn, keepUrl, CONTROLS, cleanName } from './lib/adapters.js';
 import { b64ToBytes } from './lib/base64.js';
 import { titleIn, likeAddresses, ID_SITES } from './lib/move-all.js';
 import { failKind, isFamily, findDomains, verified, moveNotice, siteState, quiet, SITE_GONE, iconLinks } from './lib/sitehealth.js';
@@ -41,6 +42,7 @@ api.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.cfg
 const sitesReady = Promise.all([
   store.loadLibrary().then((l) => setSiteHosts(l.sites), () => {}),
   api.storage.local.get('chapterIds').then((o) => setLearntChapters(o.chapterIds), () => {}), // see learnFromPage
+  api.storage.session.get('taught').then((o) => setTaught(o.taught), () => {}),
   store.getConfig().then((c) => setGuard(c.davUrl), () => setGuard()), // and all work waits for the rules above
 ]);
 // series pinned on a site before it was built in (stored by host name) move to the built-in site:
@@ -700,7 +702,7 @@ async function noteSkip(far, url, why) {
   await editNotices((list) => {
     const had = list.find((n) => n.kind === 'skipped' && n.id === far.id);
     if (had && had.chap >= far.chap) return list;
-    return newest20([...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: url.split('#')[0], nid: `${now}-s-${far.id}`, at: now, ...(why ? { why } : {}) }]);
+    return newest20([...list.filter((n) => n !== had), { kind: 'skipped', id: far.id, name: String(e.name || e.slug).slice(0, 300), chap: far.chap, url: dropHash(url), nid: `${now}-s-${far.id}`, at: now, ...(why ? { why } : {}) }]);
   });
 }
 api.tabs.onRemoved.addListener((tabId) => { lastSeen.delete(tabId); since.delete(tabId); if (boxTabs.delete(tabId)) saveBoxTabs(); setUndo(tabId, null); setWaiting(tabId, null); setHeld(tabId, null); stopDwell(tabId); });
@@ -1004,15 +1006,21 @@ async function tellQuiet(sites, checked, asked) {
 // number): learnt from their pages (title, chapter links) and chapter lists (adapters.learnChapters)
 
 const saveLearnt = () => api.storage.local.set({ chapterIds: learntChapters() }).catch(() => {});
+const saveTaught = () => api.storage.session.set({ taught: taughtAll() }).catch(() => {});
 const since = new Map(); // tabId -> { url, at }: when its address was first looked at (chaptersOnPage: sure)
 /** Read what the open page says about its chapters, before it is tracked or gets the box. */
-async function learnFromPage(tabId, url) {
+async function learnFromPage(tabId, url, asked = false) {
   const m = matchUrl(url);
-  if (!m || !getAdapter(m.siteId)?.fromPage) return;
+  // a site Shiori doesn't know: for this browser session (what you read there keeps its address in the library)
+  const unknown = !m && /^https?:/.test(url || '') && (asked || worthLearning(url, (await api.tabs.get(tabId).catch(() => null))?.title));
+  if (!unknown && !getAdapter(m?.siteId)?.fromPage) return;
   const [r] = await api.scripting.executeScript({ target: { tabId }, func: () => ({
+    href: location.href,
     title: document.title,
+    titles: [document.title, document.querySelector('h1')?.textContent, document.querySelector('meta[property="og:title"]')?.getAttribute('content')].map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 500)),
     links: [...document.querySelectorAll('a[href]')].slice(0, 3000).map((x) => [x.href, x.textContent.replace(/\s+/g, ' ').trim().slice(0, 80)]),
   }) }).catch(() => []);
+  if (unknown) { if (r?.result && r.result.href === url && learnPage(url, r.result)) await saveTaught(); return; } // (else the tab went on meanwhile)
   if (since.get(tabId)?.url !== url) since.set(tabId, { url, at: Date.now() });
   if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, { ...r.result, sure: Date.now() - since.get(tabId).at > 20e3 }))) await saveLearnt();
 }
@@ -1307,22 +1315,30 @@ function editPage(url, { folder, chap, replaceEnd = false }) {
 /** chap: where progress starts — undefined: the chapter on the page or read before pinning; null: not started. */
 async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {}) {
   const tab = await api.tabs.get(tabId);
+  await learnFromPage(tabId, tab.url, true);
+  if (typeof chap === 'number' && learnPage(tab.url, { typed: chap })) await saveTaught(); // the chapter you say it is, where its address has that number
   const lib0 = await store.loadLibrary();
   if (url && pageSeries(lib0, url) !== pageSeries(lib0, tab.url)) throw new Error('The page changed: open Pin again.');
   const { entry, match } = locate(lib0, tab.url);
   if (entry) return { already: true, id: entry.id };
-  let siteId, slug, elsewhere = false;
+  let siteId, slug, elsewhere = null;
   if (match && match.siteId && !match.slug) throw new Error('This page is not a series or chapter page.');
   if (match && match.siteId) { siteId = match.siteId; slug = match.slug; }
   else {
     const s = seriesOf(tab.url); // generic site: the series path on that host
-    if (!s || s.slug === '/') throw new Error('Open a series or chapter page of a manga site to pin it.');
-    if (trackerHost(s.siteId)) throw new Error(`${s.siteId} is a tracker, not a site you read on: pin the series on the site you read it on.`);
-    ({ siteId, slug } = s);
+    const u = new URL(tab.url), at = pageOf(u).replace(/\/+$/, '');
+    if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: pin the series on the site you read it on.`);
+    if (!s || s.slug === '/') {
+      // by hand: the page itself is the series. Not a site's list of series: every one under it would count as this one
+      if (typeof chap !== 'number' || plainPath(at)) throw new Error(typeof chap === 'number' ? 'This page is the site\'s start page or a list: open the series or a chapter of it.' : 'Shiori can\'t tell the series from this page: type the chapter you read, or open the series page.');
+      siteId = u.hostname; slug = at;
+    } else ({ siteId, slug } = s);
     // a series page whose chapters are elsewhere under its name (/x-chapter-3/): that is the series, as in Add series (and
     // a title with "Episode 1" in it is no chapter)
-    slug = chapterSeries(s, ((await scanPage(tabId).catch(() => null))?.links || []).join('\n'), tab.url);
-    elsewhere = slug !== s.slug;
+    const links = (await scanPage(tabId).catch(() => null))?.links || [];
+    if (slug === s?.slug) slug = chapterSeries(s, links.join('\n'), tab.url);
+    // from a chapter page: the series page it links, which may be elsewhere too
+    if (s && slug !== s.slug) elsewhere = dropHash(tab.url); else if (typeof s?.chap === 'number') elsewhere = seriesLink(slug, links);
   }
   let scraped = { h1: '', ogTitle: '', title: tab.title || '', imgs: [] };
   try {
@@ -1336,11 +1352,14 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     try { cover = await makeCover(await coverImage(src, siteId)); break; } catch { /* try next */ }
   }
   const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
+  if (read && !read.slug && !getAdapter(siteId)) read.slug = addressAs(tab.url, read.chap);
   // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
   const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || slug;
-  return addSeries({ siteId, slug, url: elsewhere ? tab.url.split('#')[0] : keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
+  return addSeries({ siteId, slug, url: elsewhere ? dropHash(elsewhere) : keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
 }
 
+/** The page's address, where it has that chapter's number: it says how a site Shiori doesn't know numbers its chapters (tracker locator). */
+const addressAs = (url, chap) => { const at = pageOf(new URL(url)); return shapeOf(at, chap) ? at : undefined; };
 const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
@@ -1391,7 +1410,7 @@ async function addByUrl({ url, name: typed, folder, chap, again = false }) {
   const lib0 = await store.loadLibrary();
   const { entry, match } = locate(lib0, u.href);
   if (entry) return { already: true, id: entry.id };
-  const s = seriesOf(u.href);
+  let s = seriesOf(u.href);
   if (!s || s.slug === '/') throw new Error(match?.kind === 'chapter' ? 'Shiori can\'t tell the series from this chapter\'s address: paste the address of its series page.' : 'That address is not a series or chapter page.');
   const { siteId } = s;
   let name = typed ? typedName(typed) : '';
@@ -1399,6 +1418,7 @@ async function addByUrl({ url, name: typed, folder, chap, again = false }) {
   let html = null, why = '';
   const got = {};
   try { html = await fetchText({ url: u.href }, getAdapter(siteId) ? siteId : null, got); } catch (e) { why = e.message; if (e.kind === 'missing') throw new Error(`That page doesn't exist (${why}): check the address.`); }
+  s = learnFrom(html, u.href) ?? s;
   // the site sends it on to another series address of its own (a renamed series, an old link): that one is the series
   const to = got.url ? seriesOf(got.url) : null;
   if (!again && to && to.siteId === siteId && to.slug !== '/' && to.slug !== s.slug) {
@@ -1414,6 +1434,14 @@ async function addByUrl({ url, name: typed, folder, chap, again = false }) {
   }
   // its chapters elsewhere: the page you pasted stays its address (and is known as it)
   return addSeries({ siteId, slug, url: slug === s.slug ? keepUrl(siteId, slug, match, u.href) : u.href.split('#')[0], name, cover: null, read, folder });
+}
+
+/** On a site Shiori doesn't know: what the page says its address is, a series or one of its chapters ("/manga/x/5"). */
+function learnFrom(html, href) {
+  if (!html || matchUrl(href)) return null;
+  const t = htmlTitles(html);
+  if (learnPage(href, { titles: [t.title, t.h1, t.ogTitle], links: anchorsIn(html, href) })) saveTaught();
+  return seriesOf(href);
 }
 
 /**
@@ -1432,7 +1460,7 @@ async function newHome(url) {
   if (!/^https?:$/.test(u.protocol)) throw new Error('The address must start with http(s)://');
   if (privateUrl(u.href)) throw new Error('That address is on this machine or the home network: Shiori doesn\'t ask it.');
   if (trackerHost(u.hostname)) throw new Error(`${u.hostname} is a tracker, not a site you read on: paste the series' address on the site you read it on.`);
-  const s = seriesOf(u.href);
+  let s = seriesOf(u.href);
   if (!s || s.slug === '/') throw new Error('That page is not a series or chapter page.');
   let html = '', err = null;
   const got = {};
@@ -1440,6 +1468,7 @@ async function newHome(url) {
     if (e.kind === 'missing') throw Object.assign(new Error(`That page doesn't exist (${e.message}): check the address.`), { kind: e.kind });
     err = e.kind === 'busy' ? Object.assign(new Error(`${u.host} asks Shiori to slow down (HTTP 429)`), { kind: e.kind }) : e; // (its own words are for release checks)
   }
+  s = learnFrom(html, u.href) ?? s;
   const home = homeAt(u.href, s, html);
   return { ...home, chapter: typeof s.chap === 'number' && home.slug === s.slug, html, err, sentTo: got.url };
 }
@@ -1455,6 +1484,9 @@ const namedAs = (names, name) => { const k = titleKey(name); return !!k && names
 // ---------------------------------------------------------------------------------------
 // messages from popup / app page
 
+/** The series pinned on the site of an address, where Shiori doesn't know that site. */
+const onHost = (lib, url) => { const h = (x) => String(x).toLowerCase().replace(/^www\./, ''), host = h(new URL(url).hostname); return [...lib.entries.values()].filter((e) => !getAdapter(e.siteId) && h(e.siteId) === host); };
+
 const handlers = {
   async state() {
     const [cfg, token, sync, lib, coverKeys] = await Promise.all([store.getConfig(), store.getToken(), store.getSyncState(), store.loadLibrary(), store.coverKeys()]);
@@ -1462,18 +1494,22 @@ const handlers = {
   },
   async currentTab({ tabId }) {
     const tab = await api.tabs.get(tabId);
+    await learnFromPage(tabId, tab.url, true);
     const lib = await store.loadLibrary();
     const { entry, match } = locate(lib, tab.url || '');
-    let seen = null;
+    let seen = null, here = null, others = [];
     if (!entry) {
       const s = seriesOf(tab.url || '');
       if (s) seen = seenFor(lib.seen, s.siteId, s.slug);
+      here = s?.chap ?? null;
+      // a page Shiori can't tell the series of: you can say which of that site's it is
+      if (!match && /^https?:/.test(tab.url || '')) others = onHost(lib, tab.url).map((e) => ({ id: e.id, name: String(e.name || e.slug), read: e.progress?.chap ?? null }));
     }
-    return { url: tab.url, title: tab.title, entry, match, seen, site: match ? siteName(match.siteId) : null };
+    return { url: tab.url, title: tab.title, entry, match, seen, here, others, site: match ? siteName(match.siteId) : null };
   },
-  async pin({ tabId, name, folder, url }) {
+  async pin({ tabId, name, folder, url, chap }) {
     // its cover can take two minutes (20 s per image that hangs), and the popup that asked is gone at your first click
-    const r = await keepingAlive(() => pinTab(tabId, { name, folder, url: typeof url === 'string' ? url : undefined })); // (the page it showed: still the series?)
+    const r = await keepingAlive(() => pinTab(tabId, { name, folder, chap: chap === null || (Number.isFinite(chap) && chap >= 0 && chap < 1e6) ? chap : undefined, url: typeof url === 'string' ? url : undefined })); // (the page it showed: still the series?)
     api.tabs.get(tabId).then((t) => showIndicator(tabId, t.url), () => {});
     return r;
   },
@@ -1483,11 +1519,13 @@ const handlers = {
     if (r.pinned) keepingAlive(() => findCover(r.id, { ifMissing: true })).catch((e) => console.info('[shiori covers]', e.message));
     return r;
   },
-  async setProgress({ id, chap, manual = true }) {
+  /** url: the open page you set it on (popup). */
+  async setProgress({ id, chap, manual = true, url }) {
     return store.withLock(async () => {
       const lib = await store.loadLibrary();
       if (!lib.entries.has(id)) throw new Error(GONE); // else the window closes as if it were saved
-      const ok = setProgress(lib, id, Number(chap), { manual });
+      const its = typeof url === 'string' && onHost(lib, url).some((e) => e.id === id);
+      const ok = setProgress(lib, id, Number(chap), { manual, slug: its ? addressAs(url, Number(chap)) : undefined });
       if (ok) await store.saveLibrary(lib);
       return { ok };
     });
@@ -1989,7 +2027,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       (async () => {
         await sitesReady;
         const u = await getUndo(tabId);
-        if (!u || u.undone || !sameRead(u.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to undo here.');
+        if (!u || u.undone || !sameRead(u.url, sender.tab.url) || msg.url !== dropHash(sender.tab.url)) throw new Error('Nothing to undo here.');
         await store.withLock(async () => {
           const lib = await store.loadLibrary();
           if (lib.entries.get(u.id)?.progress?.chap !== u.chap) throw new Error('Progress changed meanwhile.');
@@ -2013,7 +2051,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const u = await getUndo(tabId);
         if (!h && u && u.undone && sameRead(u.url, url)) h = { url }; // Save after Undo (on any page of that chapter)
         // nothing held for it (not yet, or the browser restarted since): the box's page, if it is still this tab's and still a skip
-        if (!h && typeof msg.url === 'string' && msg.url === url.split('#')[0] && farRead(await store.loadLibrary(), msg.url, await gapFor(msg.url))) h = { url };
+        if (!h && typeof msg.url === 'string' && msg.url === dropHash(url) && farRead(await store.loadLibrary(), msg.url, await gapFor(msg.url))) h = { url };
         if (!h) throw new Error('Nothing to save here.');
         await trackTab(tabId, url, { confirmed: true });
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
@@ -2024,7 +2062,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       (async () => {
         await sitesReady;
         const h = await getHeld(tabId);
-        if (!h || h.declined || !sameRead(h.url, sender.tab.url) || msg.url !== sender.tab.url.split('#')[0]) throw new Error('Nothing to answer here.');
+        if (!h || h.declined || !sameRead(h.url, sender.tab.url) || msg.url !== dropHash(sender.tab.url)) throw new Error('Nothing to answer here.');
         await setHeld(tabId, { ...h, declined: true });
         await showIndicator(tabId, sender.tab.url, false);
       })().then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));

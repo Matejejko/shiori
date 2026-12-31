@@ -227,8 +227,13 @@ test('a site that tells its series apart only after the ? (?titleId=): a row nev
   const lib = emptyLibrary(), at = (id) => `https://comic.naver.com/webtoon/list?titleId=${id}`;
   addEntry(lib, { siteId: 'comic.naver.com', slug: '/webtoon/list', url: at(1), name: 'Mine', folder: 1, tags: [], ts: 5, createTs: 5, id: 'AAAAAAAAA1', progress: { chap: 10, ts: 5 } }, 5);
   const p = planCsv(lib, `Name,URL,Chapter\nOther,${at(2)},600\nMine,${at(1)}&page=2,12\n`, NOW);
-  assert.deepEqual([[...p.lib.entries.values()].map((e) => [e.name, e.progress.chap]), p.summary.dropped, p.summary.fileEntries], [[['Mine', 12]], 1, 1]);
-  assert.match(p.summary.problems[0], /Row 2: .*titleId=2.* “Mine” only after the \?/);
+  assert.deepEqual([[...p.lib.entries.values()].map((e) => [e.name, e.progress.chap]), p.summary.dropped, p.summary.fileEntries], [[['Mine', 12], ['Other', 600]], 0, 2]);
+  // a path with a name of its own: which part says the series is not known, so the row is left out
+  const odd = (id) => `https://app.example/my-shelf?titleId=${id}`, lib2 = emptyLibrary();
+  addEntry(lib2, { siteId: 'app.example', slug: '/my-shelf', url: odd(1), name: 'Mine', folder: 1, tags: [], ts: 5, createTs: 5, id: 'AAAAAAAAA1', progress: { chap: 10, ts: 5 } }, 5);
+  const p2 = planCsv(lib2, `Name,URL,Chapter\nOther,${odd(2)},600\n`, NOW);
+  assert.deepEqual([[...p2.lib.entries.values()].map((e) => e.progress.chap), p2.summary.dropped], [[10], 1]);
+  assert.match(p2.summary.problems[0], /Row 2: .*titleId=2.* “Mine” only after the \?/);
 });
 
 test('a series you have that a CSV moves on was read when the file says, not just now; it still counts in a sync with a chapter you set back', () => {

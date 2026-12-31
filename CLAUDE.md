@@ -15,7 +15,7 @@ Look here before building something: it may exist. Details in `docs/how-it-works
   chapters on; *Latest chapter* can be corrected (merge metadata `lm`, `lw`).
 - **Library:** folders, tags, score, dates, search, filters, sorts, grid/list, Select (several at once), Add series,
   Duplicates, Trash (30 days, synced), covers, Stats, themes and accents.
-- **Sites:** 15 in the table (`src/lib/sites.js`), any other manga page by its look; a site that moves domain is
+- **Sites:** 15 in the table (`src/lib/sites.js`), any other manga page by its look, its title, or by hand in the popup (`src/lib/shapes.js`); a site that moves domain is
   found and offered; one series or all of a site can move to another site.
 - **Sync:** WebDAV, `If-Match`, a merge that doesn't depend on order; daily backups on the server, restored from
   Import / Export.

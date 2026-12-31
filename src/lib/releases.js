@@ -1,8 +1,9 @@
 // Release checks: fetch a series' chapter list, update latest/next.
 
 import { withField } from './mangapin.js';
-import { getAdapter, listRequest, extractChapters, urlsIn, chapterUrl, originOf, idIn, MAX_PATH } from './adapters.js';
-import { locate, seriesOf, freshNext } from './tracker.js';
+import { getAdapter, listRequest, extractChapters, urlsIn, anchorsIn, chapterUrl, originOf, idIn, MAX_PATH } from './adapters.js';
+import { locate, seriesOf, freshNext, learnPage } from './tracker.js';
+import { pageOf } from './shapes.js';
 import { privateUrl } from './cover.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
@@ -74,7 +75,8 @@ function listPage(e, slug) {
  */
 function genericSeriesPage(e) {
   // MangaPin's own reader (my.mangapin.com/read/…) draws everything by script: no chapter links to find
-  if (getAdapter(e.siteId) || /^(www\.)?my\.mangapin\.com$/i.test(String(e.siteId))) return null;
+  // (a page after a #, "/#/manga/x", is never sent to its site)
+  if (getAdapter(e.siteId) || /^\/#/.test(e.slug) || /^(www\.)?my\.mangapin\.com$/i.test(String(e.siteId))) return null;
   const s = String(e.slug ?? '');
   const url = /^https?:\/\//i.test(s) ? s
     : s.startsWith('/') && s !== '/' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(e.siteId)) ? listPage(e, s) ?? originOf(e) + s
@@ -93,11 +95,13 @@ export const canCheck = (e) => !!(getAdapter(e.siteId)?.list || genericSeriesPag
 export function genericChapterLinks(entry, text, baseUrl) {
   const lib = { entries: new Map([[entry.id, entry]]) };
   const out = new Map(), aside = new Map();
-  for (const u of urlsIn(text, baseUrl)) {
+  const links = anchorsIn(text, baseUrl);
+  learnPage(baseUrl, { links }); // the chapters whose address doesn't say it, by their text
+  for (const u of [...urlsIn(text, baseUrl), ...links.map(([href]) => new URL(href)).filter((l) => l.search)]) { // (urlsIn leaves out what follows a ?)
     const { entry: hit, match } = locate(lib, u.href);
     if (!hit || match?.kind !== 'chapter' || typeof match.chap !== 'number') continue;
     const to = match.aside ? aside : out; // ("season-2-chapter-5" only where there is no "chapter-5")
-    if (!to.has(match.chap)) to.set(match.chap, { chap: match.chap, slug: u.pathname + u.search, url: u.href });
+    if (!to.has(match.chap)) to.set(match.chap, { chap: match.chap, slug: pageOf(u), url: u.href });
   }
   return [...new Map([...aside, ...out]).values()];
 }

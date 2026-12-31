@@ -61,7 +61,7 @@ async function renderCurrent(lib, cfg) {
         const chap = input.value.trim() === '' ? NaN : Number(input.value);
         if (!Number.isFinite(chap) || chap < 0) { msg.textContent = 'Enter a chapter number'; return; }
         try {
-          const r = await send('setProgress', { id: e.id, chap, manual: true });
+          const r = await send('setProgress', { id: e.id, chap, manual: true, url: cur.url });
           msg.textContent = said = r.ok ? 'Saved' : 'Unchanged';
           refresh();
         } catch (err) { msg.textContent = err.message; }
@@ -81,23 +81,38 @@ async function renderCurrent(lib, cfg) {
     const name = h('input', { type: 'text', placeholder: 'Name (leave empty: taken from the page)', attrs: { 'aria-label': 'Name' }, class: 'grow' });
     const folder = h('select', { attrs: { 'aria-label': 'Folder' } }, // every folder you have; starts in the release-check one
       folderChoices(lib.labels, lib.entries).map(([f, n]) => h('option', { value: f, text: n, selected: f === cfg.releaseFolder })));
-    const status = h('span', { class: 'muted small' });
+    const at = Math.max(cur.here ?? -1, cur.seen?.chap ?? -1), from = at < 0 ? '' : String(at);
+    const chapter = h('input', { type: 'number', step: 'any', min: 0, value: from, attrs: { id: 'chapterRead' } });
+    const status = h('span', { class: 'muted small', text: flash, attrs: { role: 'status' } });
     const btn = h('button', { type: 'submit', text: 'Pin series' });
+    // a page of a series you have, which its address doesn't say: the chapter goes to that one
+    const which = cur.others.length ? h('select', { attrs: { 'aria-label': 'Series' }, on: { change: () => {
+      for (const el of [name, folder]) el.hidden = !!which.value;
+      btn.textContent = which.value ? 'Save chapter' : 'Pin series';
+    } } }, h('option', { value: '', text: 'A new series' }), cur.others.map((o) => h('option', { value: o.id, text: typeof o.read === 'number' ? `${o.name} (at ${fmtChap(o.read)})` : o.name }))) : null;
     box.append(
       h('div', { class: 'title', text: supported ? `${cur.site} series` : new URL(cur.url).hostname }),
       h('div', { class: 'muted small', text: supported
         ? (cur.match.kind === 'chapter' ? `Chapter ${fmtChap(cur.match.chap)} of “${cur.match.slug}”` : `“${cur.match.slug}”`)
-        : 'Shiori follows this site by its addresses: pin from the series page or one of its chapters.' }),
+        : cur.here !== null ? `This page: chapter ${fmtChap(cur.here)}` : 'No chapter found on this page. On a chapter, type its number: Shiori follows on from there where it can.' }),
       cur.seen ? h('div', { class: 'small read', text: `You've read up to chapter ${fmtChap(cur.seen.chap)}. Pinning starts there.` }) : '', // (native append would print null)
       h('form', { class: 'stack', on: { submit: async (ev) => {
         ev.preventDefault();
-        btn.disabled = true; status.textContent = 'Pinning… (fetching cover)';
+        const chap = chapter.value.trim() === '' ? null : Number(chapter.value);
+        if (which?.value && chap === null) { status.textContent = 'Enter a chapter number'; return; }
+        btn.disabled = true; status.textContent = which?.value ? 'Saving…' : 'Pinning… (fetching cover)';
         try {
-          const r = await send('pin', { tabId, name: name.value, folder: Number(folder.value), url: cur.url }); // (a page's script may have moved it on since)
+          if (which?.value) {
+            const r = await send('setProgress', { id: which.value, chap, manual: true, url: cur.url });
+            status.textContent = said = r.ok ? 'Saved' : 'Unchanged';
+            refresh();
+            return;
+          }
+          const r = await send('pin', { tabId, name: name.value, folder: Number(folder.value), chap: chapter.value === from ? undefined : chap, url: cur.url }); // (a page's script may have moved it on since)
           status.textContent = said = r.already ? 'Already pinned.' : r.cover ? 'Pinned.' : 'Pinned (no cover found).';
           refresh();
         } catch (err) { status.textContent = err.message; btn.disabled = false; }
-      } } }, name, h('div', { class: 'row tight' }, folder, btn, status)),
+      } } }, which ?? '', name, h('div', { class: 'row tight' }, h('label', { class: 'small', text: 'Chapter', attrs: { for: 'chapterRead' } }), chapter, folder), h('div', { class: 'row tight' }, btn, status)),
     );
   }
 }
