@@ -1,7 +1,7 @@
 // Pure library operations: import planning (dry run + apply), backup export, local edits.
 
 import { referencedImgKeys, verifyCover, withField, ID_RE, parseLibrary } from './mangapin.js';
-import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash, mergeDays, mergeLabels, canonical } from './merge.js';
+import { mergeLibraries, metaOf, tombTime, emptyLabels, seriesKey, mergeTrash, trashTimes, mergeDays, mergeLabels, canonical } from './merge.js';
 import { docOf, libFromDoc } from './sync.js';
 import { readMangaPin } from './mangapin-import.js';
 import { getAdapter, matchUrl, liveUrl, chapterUrl, seriesUrl } from './adapters.js';
@@ -112,17 +112,18 @@ export function planImport(local, localCovers, text, mode, now = Date.now(), sou
     return x;
   };
   for (const [id, e] of file.entries) file.entries.set(id, capEntry(e));
-  for (const [id, m] of file.meta) { // edit, correction and restore times, older names (b, pe) too
-    if (!m || typeof m !== 'object') continue;
+  const capMeta = (m) => { // edit, correction and restore times, older names (b, pe) too
+    if (!m || typeof m !== 'object') return m;
     const c = { ...m };
     for (const k of ['r', 'b', 'pm', 'pe', 'rs', 'lm']) if (k in c) c[k] = capT(c[k]);
     if (c.f && typeof c.f === 'object') c.f = Object.fromEntries(Object.entries(c.f).map(([k, t]) => [k, capT(t)]));
     if (Array.isArray(c.pf)) c.pf = c.pf.map(cap);
-    file.meta.set(id, c);
-  }
+    return c;
+  };
+  for (const [id, m] of file.meta) file.meta.set(id, capMeta(m));
   for (const [id, t] of file.tombs) file.tombs.set(id, capT(t));
   // its trash too: a delete dated ahead would never leave it, and Restore would bring the series back dated ahead
-  file.trash = Object.fromEntries(Object.entries(mergeTrash(file.trash, {}, now)).map(([id, t]) => [id, t.e ? { at: capT(t.at), e: capEntry(t.e) } : { at: capT(t.at), gone: capT(t.gone) }]));
+  file.trash = Object.fromEntries(Object.entries(mergeTrash(file.trash, {}, now)).map(([id, t]) => [id, t.e ? { at: capT(t.at), e: capEntry(t.e), ...(t.m ? { m: capMeta(t.m) } : {}) } : { at: capT(t.at), gone: capT(t.gone) }]));
   const summary = {
     mode,
     kind: read.kind,
@@ -390,7 +391,7 @@ export function trashEntries(lib, ids, now = Date.now()) {
     const e = lib.entries.get(id);
     if (!e) continue;
     // at its tombstone's time: after a restore of its id (a replace import), also one stamped while another clock ran ahead
-    trash[id] = { at: tombTime(metaOf(e, lib.meta.get(id)), now), e };
+    trash[id] = { at: tombTime(metaOf(e, lib.meta.get(id)), now), e, m: trashTimes(e, lib.meta.get(id)) };
     deleteEntry(lib, id, now);
     n++;
   }
@@ -398,7 +399,7 @@ export function trashEntries(lib, ids, now = Date.now()) {
   return n;
 }
 
-/** The edit times of a series from the trash: its chapter and its empty fields are your last word (without a time, an older backup's further chapter or cleared score came back). */
+/** The edit times of a series from the trash, where it has none (deleted by a Shiori up to 0.8.4): its chapter and its empty fields are your last word (without a time, an older backup's further chapter or cleared score came back). */
 const trashMeta = (e) => metaOf(e, { r: e.ts, f: Object.fromEntries(['score', 'startTs', 'endTs', 'type', 'img'].filter((k) => !(k in e)).map((k) => [k, e.ts])), pm: e.progress?.ts });
 
 /**
@@ -414,7 +415,7 @@ export function restoreEntry(lib, id, now = Date.now()) {
   const fresh = newId(new Set([...lib.entries.keys(), ...lib.tombs.keys(), ...Object.keys(lib.trash)]));
   const e = withField(withField(t.e, 'id', fresh), 'ts', Math.max(now, (t.e.ts || 0) + 1));
   addEntry(lib, e, now);
-  lib.meta.set(fresh, trashMeta(e));
+  lib.meta.set(fresh, t.m ? metaOf(e, t.m) : trashMeta(e));
   takeSeen(lib, fresh, t.at, now); // read on while it was in the trash
   const at = Math.max(now, t.at); // (see purgeTrash)
   lib.trash = { ...lib.trash, [id]: { at, gone: at } };

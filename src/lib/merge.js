@@ -34,7 +34,7 @@
 // last correction of `latest` and the wrong chapter it replaced (release checks skip it, see
 // releases.applyChapters). It lives in Shiori's storage and library.json, next to the entries (never inside them).
 
-import { withField, usableEntry } from './mangapin.js';
+import { withField, usableEntry, unfit } from './mangapin.js';
 import { slugKey, getAdapter, idIn } from './adapters.js';
 import { SEEN_MAX, SEEN_TTL } from './tracker.js';
 
@@ -69,7 +69,7 @@ export function metaOf(entry, meta) {
   // pm: manual-correction time (older builds called it `pe`, with 0 meaning "none")
   const pm = typeof meta?.pm === 'number' ? meta.pm : typeof meta?.pe === 'number' && meta.pe > 0 ? meta.pe : NEG;
   const rs = typeof meta?.rs === 'number' ? meta.rs : NEG;
-  const pf = Array.isArray(meta?.pf) ? meta.pf.filter((x) => isObj(x)) : [];
+  const pf = Array.isArray(meta?.pf) ? meta.pf.filter((x) => isObj(x) && !unfit(x)) : []; // (crafted: nested absurdly deep, it broke every merge)
   const out = { r };
   // a field time equal to the base says nothing for a field the entry has: drop it, so equal states
   // compare equal; for a missing field it is when it was deleted, so it stays
@@ -295,7 +295,7 @@ export function mergeSites(a, b) {
 }
 
 /**
- * The trash ({ oldId: {at, e} }): series you deleted, as they were, for 30 days after `at`; a series you
+ * The trash ({ oldId: {at, e, m?} }): series you deleted, as they were (m: with their edit times, since 1.0.0), for 30 days after `at`; a series you
  * restored or deleted for good becomes {at, gone}, so a device that has not heard of that yet can't bring
  * it back. Per id the latest event wins: a delete at `at`, a restore or a delete for good at `gone` (a tie:
  * gone), so a series deleted again after a replace import brought its id back stays in the trash. A marker is
@@ -304,6 +304,8 @@ export function mergeSites(a, b) {
  * its own clock.
  */
 export const TRASH_MS = 30 * 86400e3;
+/** The edit times a series keeps in the trash (not when its id was restored: it gets a new one). */
+export const trashTimes = (e, meta) => { const { rs, ...m } = metaOf(e, meta); return m; };
 export function mergeTrash(a, b, now = Date.now()) {
   const out = new Map();
   for (const src of [a, b]) {
@@ -312,9 +314,9 @@ export function mergeTrash(a, b, now = Date.now()) {
       if (id === '__proto__' || !isObj(v) || typeof v.at !== 'number' || !(v.at > now - TRASH_MS)) continue;
       const gone = typeof v.gone === 'number' ? v.gone : null;
       if (gone === null && !(usableEntry(v.e) && v.e.id === id)) continue; // crafted: neither a series nor a marker
-      const item = gone === null ? { at: v.at, e: v.e } : { at: v.at, gone };
+      const item = gone === null ? { at: v.at, e: v.e, ...(isObj(v.m) ? { m: trashTimes(v.e, v.m) } : {}) } : { at: v.at, gone };
       const o = out.get(id);
-      if (!o || (cmp(item.gone ?? item.at, o.gone ?? o.at) || cmp(item.gone !== undefined, o.gone !== undefined) || cmpEvent(item.e?.progress ?? {}, o.e?.progress ?? {}) || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
+      if (!o || (cmp(item.gone ?? item.at, o.gone ?? o.at) || cmp(item.gone !== undefined, o.gone !== undefined) || cmpEvent(item.e?.progress ?? {}, o.e?.progress ?? {}) || cmp(!!item.m, !!o.m) /* (a Shiori up to 0.8.4 drops it) */ || cmp(canonical(item), canonical(o))) > 0) out.set(id, item);
     }
   }
   return Object.fromEntries([...out].sort((x, y) => cmp(x[0], y[0])));
@@ -365,9 +367,14 @@ export function mergeLibraries(base, other) {
   const folds = new Set([...(base.folds || []), ...(other.folds || [])]);
   const trash = mergeTrash(base.trash, other.trash);
   // read on, on a device that had not heard of the delete yet: those chapters go to the trash with it, for Restore
-  for (const [id, { entry: { progress: p } }] of dead) {
+  for (const [id, { entry, meta: dm }] of dead) {
     const t = trash[id], was = t?.e?.progress;
-    if (t?.e && num(p?.chap) > num(was?.chap) && num(p.ts) > num(was?.ts)) trash[id] = { at: t.at, e: withField(t.e, 'progress', p) };
+    if (!t?.e) continue;
+    // (with its times: as if it were not deleted; without them only what was read later than its last chapter)
+    const j = t.m ? mergeEntry(t.e, t.m, entry, dm) : { entry }, p = j.entry.progress;
+    if (!(num(p?.chap) > num(was?.chap) && (t.m || num(p.ts) > num(was?.ts)))) continue;
+    const e = withField(t.e, 'progress', p);
+    trash[id] = { at: t.at, e, ...(t.m ? { m: trashTimes(e, { ...t.m, pm: j.meta.pm, pf: j.meta.pf }) } : {}) };
   }
   // you deleted the series after a folded copy was last read or edited (on a device that was off since): that copy stays
   // deleted too, also when you have pinned the series again (merged into the new pin, its old chapter came back)

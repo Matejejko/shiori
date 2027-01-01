@@ -7,8 +7,8 @@
 **栞, "bookmark": a manga tracker that lives in your browser and syncs through your own cloud.**
 
 For anyone who reads manga, manhwa or manhua on websites and loses track of where they are.<br>
-Pin a series once: Shiori saves the chapter you are on, tells you when new chapters are out,<br>
-and keeps your library the same on every computer. No account, no server, no tracking.
+Pin a series once: Shiori saves the chapter you are on and tells you when new chapters are out.<br>
+No Shiori account, no tracking. With a cloud of your own (WebDAV), every computer has the same library.
 
 [![Latest release](https://img.shields.io/github/v/release/Matejejko/shiori?include_prereleases&label=release&color=c2410c)](https://github.com/Matejejko/shiori/releases)
 ![Chrome, Edge, Brave 123+](https://img.shields.io/badge/Chromium-123%2B-c2410c)
@@ -38,13 +38,13 @@ and keeps your library the same on every computer. No account, no server, no tra
   other clouds support. Two devices that read offline merge cleanly, and your progress never goes backwards.
 - 🧭 **Sites move, your library follows.** When a site changes its domain, Shiori finds the new one, checks
   that your series are there, and asks before it switches.
-- 🌐 **Works on most manga sites.** Built-in support for 13 sites, and on other sites any page that looks
+- 🌐 **Works on most manga sites.** Built-in support for 15 sites, and on other sites any page that looks
   like a manga series or chapter. [Which sites](docs/how-it-works.md#sites).
 - 🔒 **Your data stays yours.** You can export everything to one file or to a spreadsheet (CSV), and your
   cloud keeps a backup from each day you change something, which you can bring back from inside Shiori. A series you
   delete waits 30 days in the trash.
-  Shiori also imports MangaPin exports and CSV lists from other trackers, and shows you what will change
-  before anything does.
+  Shiori also imports MangaPin exports and CSV lists that have each series' address on a manga site (not MyAnimeList or
+  AniList lists), and shows you what will change before anything does.
 
 <table>
 <tr>
@@ -91,7 +91,8 @@ Vivaldi or another Chromium browser (version 123 or newer).
    Put the files in a folder you will keep, for example `Documents/Shiori`, so that `manifest.json` is
    directly in it. (Or clone the repository with git.)
 2. **Load it into your browser:** open `chrome://extensions` (in Edge `edge://extensions`), turn on
-   **Developer mode**, click **Load unpacked** and choose the folder that contains `manifest.json`.
+   **Developer mode**, click **Load unpacked** and choose the folder that contains `manifest.json`. Leave Developer mode on and
+   the folder where it is: Shiori runs from it. A **Warnings** button on its card about `background.scripts` is normal: that line is for Firefox.
 3. **Pin Shiori to the toolbar** (the puzzle-piece icon → pin) so its popup is one click away. Manga
    tabs that were already open get Shiori's box once you reload them.
 
@@ -103,6 +104,11 @@ Vivaldi or another Chromium browser (version 123 or newer).
 > have. Keep the same folder: Chrome treats an unpacked extension loaded from another folder as a different
 > extension, and that extension starts with an empty library and no sync settings on this device. If you sync,
 > set it up there again (with a new app password) and it brings the library back.
+
+> [!CAUTION]
+> **Never press Remove on Shiori's card, also not to update: it deletes your library on that computer.** Export a backup first
+> (☰ → Import / Export → **Export backup**). Loaded another folder and the library is empty? The old one is still in the
+> old install: load the old folder again, export a backup there, and import it in the new one.
 
 > [!NOTE]
 > **Firefox (128 or newer) is for testers for now.** Shiori runs there as a temporary add-on
@@ -150,7 +156,8 @@ lists the fixes.
 
 In a folder called `Shiori`:
 
-- `library.json`: your library.
+- `library.json`: your library, your folder names and reading log, and how far you read in series you didn't pin (built-in sites
+  only, the newest 100, for 30 days), so that pinning one later starts at the right chapter.
 - `covers/`: the cover images, each uploaded once.
 - `backups/`: your library as it was before the first change of each day (the newest 14 are kept).
 
@@ -204,15 +211,21 @@ The [site list](docs/how-it-works.md#sites) says what works where.
 | `storage`, `unlimitedStorage` | Keep your library and covers in the browser |
 | `alarms` | Sync every 15 minutes, check for new chapters every 6 hours (Hiatus: once a week) |
 | `tabs` | See the address of the page you are reading, to track chapters |
-| `scripting` | Read the series name and cover when you pin, and show the reading box |
+| `scripting` | Read the series name and cover when you pin, show the reading box, and see whether a page really loaded |
 | `declarativeNetRequestWithHostAccess` | Stop Shiori's own requests to your home network, also when a site redirects one there (your sync server is let through). No warning at install |
 | Access to all sites | Check manga sites for new chapters, fetch covers, talk to your cloud |
 
 Shiori ignores private windows: it can't be switched on for them, and nothing you read there is noted.
 
+**What Shiori looks at:** the address of each page you open. Where you stay 5 seconds, it asks the page whether it loaded or
+failed. Only where the address or title looks like a manga chapter does it read the page's title and links too. What it finds stays in
+your browser, and pages that aren't manga are not kept. Your library and the app password are stored in your browser
+profile without encryption: whoever can use your computer account can read them.
+
 Shiori collects nothing. It only connects to the manga sites of your series and their image servers
 (for chapters, covers and site icons), a site's own page that lists its new domains when the site stops
-answering (comix: mycomix.info), the cloud you set up, and, at most once a day, this repository's
+answering (comix: mycomix.info), other addresses of the same name when a site moved (to see if up to three of your series
+are there), the cloud you set up, and, at most once a day, this repository's
 `sites.json`: the newest version of Shiori (for the update notice) and the domains manga sites have moved
 to. These requests carry no cookies and nothing from your library beyond the address being asked for, with one
 exception: when a site's bot check stops Shiori and you have that site open in a tab, the page (or cover) is asked for

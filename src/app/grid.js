@@ -178,10 +178,11 @@ function welcome() {
       h('li', {}, h('strong', { text: 'Read as usual. ' }), 'A chapter counts once its tab has been in front for 5 seconds, and the box takes you to the next one.'),
       h('li', {}, h('strong', { text: 'New chapters. ' }), 'Shiori checks the series in your Reading folder every 6 hours. The number on its toolbar icon says how many of them have new chapters.')),
     h('div', { class: 'row tight' },
-      h('button', { type: 'button', text: 'Import a backup or MangaPin export', on: { click: () => showTab('io') } }),
-      h('button', { type: 'button', class: 'ghost', text: 'Add a series by its address', on: { click: openAdd } }),
+      h('button', { type: 'button', text: 'Add a series by its address', on: { click: openAdd } }),
+      h('button', { type: 'button', class: 'ghost', text: 'Import a library', on: { click: () => showTab('io') } }),
       h('button', { type: 'button', class: 'ghost', text: 'Set up sync (optional)', on: { click: () => showTab('settings') } })),
-    h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }));
+    h('p', { class: 'muted small', text: 'Sync keeps one library on all your computers through your own WebDAV cloud (Nextcloud, OpenCloud and others). Without it, export a backup now and then: ☰ → Import / Export.' }),
+    h('p', { class: 'muted small', text: 'Had a library on this computer before? You may have loaded Shiori from another folder. Load the old folder again, export a backup there, and import it here.' }));
 }
 
 // Add series: a series by its address, on a site Shiori knows or not (like Pin)

@@ -49,7 +49,7 @@ export function renderStatus(st) {
     s.lastError ? [h('dt', { text: 'Last error' }), h('dd', { class: 'err-text', text: s.lastError })] : null,
     s.snapError ? [h('dt', { text: 'Server snapshots' }), h('dd', { class: 'err-text', text: `Today's copy failed, so the undo for a wrong delete or import is missing: ${s.snapError}` })] : null,
     s.authPaused ? [h('dt', { text: 'Automatic sync' }), h('dd', { class: 'err-text', text: 'Paused: the server refused the password. Fix it and Save, or press Sync now. (Repeated failed logins make servers lock out your whole connection.)' })] : null,
-    s.lastStats ? [h('dt', { text: 'Last sync' }), h('dd', { text: `pushed: ${s.lastStats.pushed ? 'yes' : 'no'}, pulled ${s.lastStats.pulled} entries, covers ↑${s.lastStats.coversUp} ↓${s.lastStats.coversDown}, 412 retries ${s.lastStats.conflicts}` })] : null,
+    s.lastStats ? [h('dt', { text: 'Last sync' }), h('dd', { text: `your changes ${s.lastStats.pushed ? 'uploaded' : 'needed no upload'}, ${s.lastStats.pulled} series changed here, covers: ${s.lastStats.coversUp} uploaded, ${s.lastStats.coversDown} downloaded${s.lastStats.conflicts ? `, tried again ${s.lastStats.conflicts}× because another computer saved meanwhile` : ''}` })] : null,
   ));
 }
 

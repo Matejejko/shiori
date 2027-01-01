@@ -26,6 +26,9 @@ device wrote in between; Shiori then reads again and merges again). It runs 5 s 
 Each device drops covers that no series uses any more (deleted series, once they leave the trash); the
 server keeps them all.
 
+An upload of `library.json` that breaks off can leave half a file on some servers (rclone, WsgiDAV). The device that wrote it knows it had
+begun (`docPut` in its sync state) and writes it again; the others say that the file is not valid JSON, and leave it alone until then.
+
 When nothing changed here or on the server, a sync is one `HEAD` of `library.json`. The full file is read
 at least hourly anyway, and the `covers/` folder is listed only then, after a change, or after covers that
 did not all go through.
@@ -66,14 +69,15 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
 - **MangaPin has exactly one way in:** `src/lib/mangapin-import.js` turns a MangaPin export (Import →
   MangaPin export) into Shiori's form — tag numbers become names, MangaPin's `ts` becomes the edit time.
   Nothing else in Shiori reads MangaPin's numbers; tools/shiori-to-mangapin.html is the way back.
-- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e} }`: the series you
-  deleted, as they were (`e`), for 30 days after `at`. One restored or deleted for good becomes
+- `library.json` is format 5 since 0.7.0: it adds `trash`, `{ id: {at, e, m?} }`: the series you
+  deleted, as they were (`e`), for 30 days after `at`. `m`, since 1.0.0: their edit times, so that after Restore everything counts as if
+  the series had not been deleted; a Shiori up to 0.8.4 leaves it out, and Restore then takes the last chapter read as your last word. One restored or deleted for good becomes
   `{at, gone}`, so a device that hasn't heard yet can't bring it back. Per id the latest event wins: a
   delete at `at`, a restore or delete for good at `gone` (a tie: `gone`; they write `at` = `gone` = their
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
   an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id, keeps the old
   one's tombstone and folds the old id into the new one (below): what you read on a device that still holds the old copy is
-  not lost, unless you read another chapter on this one after it (then Restore's chapter stands). If that device syncs before the Restore, its further chapter goes to the trash with the series (of two copies of
+  not lost. If that device syncs before the Restore, its further chapter goes to the trash with the series (of two copies of
   one delete, the furthest chapter wins; a Shiori up to 0.8.2 may pick the other, so while one of your computers still has
   one, both can upload that chapter in turn: nothing in your library changes). Restore is refused when the series is in
   the library again. A chapter you read since the delete
@@ -367,7 +371,7 @@ distance from the corner grow with it. (Widths are the browser's: display scalin
   you (a skip not saved, see above; after **No** it stays small). A dot on it means there is something
   in the box for you. After **Pin** or **Save** the box shows the result, then gets small again after
   4 seconds (later while the mouse is on it or you use it with the keyboard). Settings → *Style: Always full* shows the full box instead; these settings are kept
-  per device, so your phone and PC can differ.
+  per device, so each computer can have its own.
 - **The main button:** on a chapter page always **Next ch N**, the chapter after this one, also when you
   re-read (on ch 8 with 14 read: Next ch 9). Sites with several groups' uploads of one series (comix) know
   only the same group's next chapter on a chapter page: where that group stops, Next comes from the chapter

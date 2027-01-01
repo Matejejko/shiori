@@ -36,7 +36,7 @@ for self-hosted servers.
   automatic sync has failed for a day, one leads to the Sync settings. Each comes once, until it works again.
 - **A wrong latest chapter** (the site listed 1223 for 123, so the cover says +1100): the series → *Edit details* →
   **Latest chapter**. Yours counts on all your computers, and checks skip the wrong one until the site lists a newer
-  chapter than it. (Is that number real later on, as the last chapter? Put it in yourself.) Shiori forgets the correction when you delete the series and restore it, or move it to another
+  chapter than it. (Is that number real later on, as the last chapter? Put it in yourself.) Shiori forgets the correction when you move the series to another
   site: correct it again if the wrong number returns. A computer with a Shiori older than 0.8.1 goes on showing the wrong one until you update it.
 - **The library** (popup → Library): folders across the top, search (names in any word order, tags, site, or a pasted address; **/**
   goes to it), tag and site filters, *Unread only*.

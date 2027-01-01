@@ -25,7 +25,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 // the token and the library are for Shiori's own pages and this worker, not for code injected into web
 // pages (the reading box never reads storage): a compromised page renderer can't read them (Chrome)
 api.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const VERSION = '0.8.5'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
+const VERSION = '1.0.0'; // as in manifest.json, but of this file: Chrome can go on running an older one (finishUpdate, ui/dom.js)
 const store = new Store(api.storage.local);
 // Shiori's own requests never reach this machine or the home network, not even by a redirect, but those to the sync
 // server: browser rules (cover.js guardRules), set before anything is asked.
@@ -225,7 +225,7 @@ function keepingAlive(work) {
 async function settingsChanged(dav) {
   const now = dav && await davFromSettings().catch(() => null);
   if (!now || (now.root === dav.root && now.auth === dav.auth)) return null;
-  await store.setSyncState({ running: false, dirsOk: false, etag: null, coversOk: false, snapDay: null }); // (as Save sets it)
+  await store.setSyncState({ running: false, dirsOk: false, etag: null, coversOk: false, snapDay: null, docPut: false }); // (as Save sets it)
   scheduleSync();
   return { ok: false, error: 'The sync settings changed meanwhile: sync again.' };
 }
@@ -1103,7 +1103,7 @@ async function siteList() {
     l = {
       at: Date.now(),
       sites: d && d.sites && typeof d.sites === 'object' ? d.sites : {},
-      latest: d && typeof d.latest === 'string' && /^\d+(\.\d+){0,3}$/.test(d.latest) ? d.latest : null,
+      latest: d && typeof d.latest === 'string' && /^\d{1,5}(\.\d{1,5}){0,3}$/.test(d.latest) ? d.latest : null,
     };
   } catch { l = { sites: {}, latest: null, ...had, at: Date.now() - 23 * 3600e3 }; } // not reachable: keep what it said, ask again in an hour
   await api.storage.local.set({ siteList: l });
@@ -1959,7 +1959,7 @@ const handlers = {
     else if (token === null) await store.setToken('');
     else if (await store.getToken()) await store.setToken(await store.getToken(), url); // same server: bind an older save
     const next = await store.setConfig(cfg);
-    await store.setSyncState({ dirsOk: false, etag: null, snapDay: null, authPaused: false, failSince: 0, fails: 0, failTold: false });
+    await store.setSyncState({ dirsOk: false, etag: null, snapDay: null, docPut: false, authPaused: false, failSince: 0, fails: 0, failTold: false });
     await dropNotice('sync');
     if (!next.releaseChecks) await dropNotice('quiet');
     updateBadge(); // it counts the release-check folder

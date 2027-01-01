@@ -35,7 +35,7 @@ export class WebDav {
   constructor({ url, user, token, fetch: f, timeoutMs = 30000 }) {
     if (!url) throw new DavError('No server URL configured', 0, 'config');
     let u;
-    try { u = new URL(url); } catch { throw new DavError('Server URL is not a valid URL', 0, 'config'); }
+    try { u = new URL(url); } catch { throw new DavError('That is no full address: start it with https://, as in https://cloud.example.com', 0, 'config'); }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new DavError('Server URL must be http(s)', 0, 'config');
     // (a browser refuses to ask such an address, and the password in it would be kept as part of it)
     if (u.username || u.password) throw new DavError('Leave the username and password out of the server address: they have fields of their own', 0, 'config');
@@ -216,7 +216,7 @@ export function parseMultistatus(xml, requestUrl) {
  */
 export async function findDavRoot({ url, user, token, fetch }) {
   let u;
-  try { u = new URL(url); } catch { throw new DavError('Server URL is not a valid URL', 0, 'config'); }
+  try { u = new URL(url); } catch { throw new DavError('That is no full address: start it with https://, as in https://cloud.example.com', 0, 'config'); }
   const tries = [u.href];
   if (u.pathname === '/' && !u.search) tries.push(`${u.origin}/remote.php/webdav/`, `${u.origin}/dav/files/${encodeURIComponent(user)}/`);
   let first = null;

@@ -70,7 +70,7 @@ const FIX_DOC = ' Delete it on your server and the next sync writes it again fro
 export function fromDoc(text) {
   let d;
   if (/^\s*</.test(text)) throw new DavError('The server answered with a web page (a sign-in page?) instead of library.json. Nothing was changed; the next sync tries again.', 0, 'format');
-  try { d = parseLibrary(text); } catch { throw new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'); }
+  try { d = parseLibrary(text); } catch { throw Object.assign(new DavError(`library.json on the server is not valid JSON, so Shiori won't overwrite it.${FIX_DOC}`, 0, 'format'), { torn: true }); }
   return libFromDoc(d, 'library.json on the server');
 }
 
@@ -183,7 +183,12 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       throw err;
     }
     checkClock(remote || { date: dav.lastDate }, now());
-    const remoteLib = remote ? fromDoc(remote.text) : null;
+    let remoteLib = null;
+    try { if (remote) remoteLib = fromDoc(remote.text); } catch (err) {
+      // this device's own upload of it broke off and the server kept the half: what it had read there is merged in here, so write it again
+      if (!err.torn || !(await store.getSyncState()).docPut) throw err;
+      log('library.json is cut off where this device wrote it: writing it again');
+    }
 
     // merge + persist locally under the store lock (tracker/UI edits wait for us)
     const plan = await store.withLock(async () => {
@@ -194,12 +199,13 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     });
     if (!plan.needPush) { merged = plan.m; await store.setSyncState({ etag: remote.etag || null, size: bytes(remote.text), readAt: now() }); break; }
     // nothing at all to create it from (a new device): one wrong 404 would put an empty library over everyone's
-    if (!remote && isEmpty(plan.m)) { merged = plan.m; break; }
+    if (!remoteLib && isEmpty(plan.m)) { merged = plan.m; break; }
 
-    if (remote) await snapshot(remote.text);
+    if (remoteLib) await snapshot(remote.text);
     const body = toDoc(plan.m, now());
     const cond = remote ? (remote.etag ? { ifMatch: remote.etag } : {}) : { ifNoneMatch: '*' };
     let res;
+    await store.setSyncState({ docPut: true }); // until it is through (also when the browser is closed meanwhile)
     try {
       res = await dav.put(DOC, body, { contentType: 'application/json', ...cond });
     } catch (err) {
@@ -225,7 +231,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     }
     stats.pushed = true;
     merged = plan.m;
-    await store.setSyncState({ etag: res.etag || null, size: bytes(body), readAt: now() });
+    await store.setSyncState({ etag: res.etag || null, size: bytes(body), readAt: now(), docPut: false });
   }
 
   // the library itself is on the server now: a cover failure below must not keep it "unsynced"

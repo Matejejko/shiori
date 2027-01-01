@@ -79,7 +79,7 @@ function maxNestedTs(e) {
 }
 
 // a value of its own under "toString" makes an object no text can be made of: it stopped the whole library page
-const unfit = (v, d = 0) => d > 50 || (!!v && typeof v === 'object' && (Object.hasOwn(v, 'toString') || Object.values(v).some((x) => unfit(x, d + 1))));
+export const unfit = (v, d = 0) => d > 50 || (!!v && typeof v === 'object' && (Object.hasOwn(v, 'toString') || Object.values(v).some((x) => unfit(x, d + 1))));
 /**
  * An entry Shiori can hold at all (crafted files): an object with a string id; siteId, slug and name are
  * text when present; not nested absurdly deep (that broke every merge, so every sync), nothing in it unfit for text; not "__proto__", which as

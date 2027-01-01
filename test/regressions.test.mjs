@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpers.mjs';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
-import { syncOnce, listBackups, readBackup, fromDoc } from '../src/lib/sync.js';
-import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, maybeSame, keepOne } from '../src/lib/library.js';
+import { syncOnce, listBackups, readBackup, fromDoc, toDoc } from '../src/lib/sync.js';
+import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, maybeSame, keepOne, trashEntry, restoreEntry } from '../src/lib/library.js';
 import { locate, seriesOf, trackVisit, pageInfo, nextUp } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
 import { matchUrl } from '../src/lib/adapters.js';
@@ -1898,4 +1898,44 @@ test('a daily copy whose upload broke off is taken again; an import while it is 
   assert.equal((await copies()).filter((b) => /before-import/.test(b.name)).length, 1);
   await Promise.all([store.setConfig({ theme: 'dark' }), store.setConfig({ unreadMin: 3 })]);
   assert.deepEqual([(await store.getConfig()).theme, (await store.getConfig()).unreadMin], ['dark', 3]);
+});
+
+test('library.json cut off while it was uploaded: the computer that wrote it writes it again, the others wait, nothing is lost', async () => {
+  const srv = fakeDav(); let cut = false;
+  const pc = () => { const store = new Store(new MemoryArea()), dav = new WebDav({ url: srv.root, user: srv.user, token: srv.token, fetch: async (u, i) => {
+    if (cut && i.method === 'PUT' && /library\.json$/.test(u)) { cut = false; await srv.fetch(u, { ...i, body: i.body.slice(0, i.body.length / 2) }); throw new TypeError('connection lost'); } // (the server keeps the half)
+    return srv.fetch(u, i);
+  } }); return { store, sync: () => syncOnce({ store, dav }), pin: (id) => store.withLock(async () => { const l = await store.loadLibrary(); addEntry(l, { id, siteId: 'arena', slug: id, name: id, folder: 1, progress: { chap: 1, ts: 1 }, ts: 1, createTs: 1 }, 1); await store.saveLibrary(l); }) }; };
+  const a = pc(), b = pc();
+  await a.pin('AAAAAAAAA1'); await a.sync(); await b.sync(); await b.pin('BBBBBBBBB1');
+  await a.pin('AAAAAAAAA2'); cut = true; await assert.rejects(a.sync());
+  await assert.rejects(b.sync(), /not valid JSON/); // not its own: left alone
+  await a.sync(); await b.sync(); await a.sync();
+  for (const x of [a, b]) assert.deepEqual([...(await x.store.loadLibrary()).entries.keys()].sort(), ['AAAAAAAAA1', 'AAAAAAAAA2', 'BBBBBBBBB1']);
+  assert.equal((await a.store.getSyncState()).docPut, false);
+});
+
+test('edit times nested absurdly deep (a crafted backup) do not break merges, in the library or in the trash', async () => {
+  let deep = 1; for (let i = 0; i < 5000; i++) deep = { a: deep };
+  const { mergeLibraries } = await import('../src/lib/merge.js');
+  const now = Date.now(), pf = [{ chap: 7, ts: now - 5, deep }], l = emptyLibrary();
+  for (const id of ['AAAAAAAAA1', 'AAAAAAAAA2']) addEntry(l, { id, siteId: 'arena', slug: id, name: id, folder: 1, progress: { chap: 1, ts: now - 9 }, ts: now - 9, createTs: 1 }, now - 9);
+  trashEntry(l, 'AAAAAAAAA2', now - 8);
+  l.meta.set('AAAAAAAAA1', { r: 1, pf }); l.trash.AAAAAAAAA2.m = { r: 1, pf };
+  const m = mergeLibraries(emptyLibrary(), l);
+  assert.equal(fromDoc(toDoc(mergeLibraries(m, l), now)).entries.size, 1);
+  assert.ok(m.trash.AAAAAAAAA2.e);
+});
+
+test('what 0.8.4 stored, synced and exported is read whole (made by 0.8.4 itself; add a file for a release that changes a format)', async () => {
+  const old = JSON.parse(readFileSync(new URL('./fixtures/v0.8.4.json', import.meta.url), 'utf8')), t = Date.parse('2026-12-31T12:00:00Z'), real = Date.now;
+  Date.now = () => t; // (its trash would be over 30 days old)
+  try {
+    const area = new MemoryArea(); await area.set(old.storage);
+    for (const l of [await new Store(area).loadLibrary(), fromDoc(old.library), planImport(emptyLibrary(), new Set(), old.backup, 'replace', t, 'shiori').lib]) {
+      assert.deepEqual([...l.entries.values()].map((e) => [e.slug, e.progress.chap, e.latest.chap, e.folder, e.score]).sort(), [['first', 10, 50, 1, 8], ['fourth', 40, 104, 4, undefined], ['second', 3, 102, 2, undefined]]);
+      const back = restoreEntry(l, 'OLDVERSIO3', t); // deleted by 0.8.4
+      assert.deepEqual([l.entries.get(back).slug, l.entries.get(back).progress.chap], ['third', 30]);
+    }
+  } finally { Date.now = real; }
 });

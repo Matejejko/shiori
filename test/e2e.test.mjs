@@ -78,7 +78,7 @@ test('e2e: extension in headless Chromium', { skip: !pw && 'playwright not insta
     // a new library shows how Shiori is used; its first button opens Import / Export
     await app.waitForSelector('#grid .welcome');
     assert.match(await app.textContent('#grid .welcome'), /Welcome to Shiori.*Pin a series.*Read as usual.*New chapters/);
-    await app.click('#grid .welcome button:not(.ghost)');
+    await app.getByRole('button', { name: 'Import a library' }).click();
     await app.waitForSelector('#tab-io:not([hidden])');
     await app.setInputFiles('#file', fixture.path);
     // "Shiori backup" is the default: a MangaPin file is refused with a hint, not guessed

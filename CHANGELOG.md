@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.5
+## 1.0.0
 
 Any manga site can be followed or noted by hand, and fixes from an audit of 0.8.4. **Update soon:** one fix keeps chapters
 you read from being lost. It syncs with 0.7 and 0.8, so you can update your computers in any order.
@@ -65,6 +65,12 @@ you read from being lost. It syncs with 0.7 and 0.8, so you can update your comp
 - **Select:** a double click ticks a series once.
 - **"Finished before":** Escape cancels the save, and no longer keeps the old date without saying so. Closing the page with
   unsaved edits asks first.
+- **Delete and Restore keep your furthest chapter.** One you read on another computer that had not synced yet is kept, also when
+  you read an earlier one here after it. So is a latest chapter you corrected here.
+- **A library.json cut off while it was uploaded** (the computer went to sleep, say) no longer stops sync on every computer until you
+  delete it on the server: the computer that wrote it writes it again.
+- A new library starts with *Add a series*, and says what to do if you loaded Shiori from another folder. Sync says more plainly what
+  it did and what is wrong with an address.
 - What you type in the series window during a Move, in Sync settings during a Save, or in the popup while covers load is kept.
 - The popup no longer stays empty while a page loads. The keyboard focus stays after you remove a folder or import a file.
 - On a very narrow window all of the series window can be reached. A theme you change shows in every open window of Shiori.

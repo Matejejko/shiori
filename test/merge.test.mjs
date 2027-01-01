@@ -427,3 +427,26 @@ test('two series are never folded into one: ids after the ?, or in capitals and 
   assert.deepEqual(both(a, pc('BBBBBBBBB1', '/webtoon/weekday/detail', '/webtoon/weekday/detail?titleId=1')), [1, 1]);
   assert.deepEqual(both(pc('AAAAAAAAA1', '/manga/4UIh', '/manga/4UIh'), pc('BBBBBBBBB1', '/manga/4uiH', '/manga/4uiH')), [2, 2]);
 });
+
+test('a chapter read further on the other computer before your last one here, and not synced yet, survives delete and restore here; a correction does too', () => {
+  const T = Date.now() - 10 * 86400e3, h = (n) => T + n * 3600e3, start = () => { const l = emptyLibrary(); addEntry(l, { ...baseEntry(T), id: 'AAAAAAAAA1', progress: { chap: 5, ts: T }, latest: { chap: 1223, ts: T }, createTs: T }, T); return l; };
+  const chaps = (a, b) => [mergeLibraries(a, b), mergeLibraries(b, a)].map((m) => [...m.entries.values()].map((e) => e.progress.chap).join());
+  const one = start(), two = start();
+  setProgress(two, 'AAAAAAAAA1', 9, { now: h(1) }); setProgress(one, 'AAAAAAAAA1', 6, { now: h(2) }); setLatest(one, 'AAAAAAAAA1', 12, h(3));
+  trashEntry(one, 'AAAAAAAAA1', h(4));
+  // it syncs before the restore: its chapter goes to the trash
+  const met = mergeLibraries(one, two), same = mergeLibraries(two, one);
+  assert.equal(met.trash.AAAAAAAAA1.e.progress.chap, 9);
+  assert.equal(libraryFingerprint(met), libraryFingerprint(same));
+  // or after it
+  const back = restoreEntry(one, 'AAAAAAAAA1', h(5));
+  assert.deepEqual(chaps(one, two), ['9', '9']);
+  assert.equal(one.meta.get(back).lw, 1223); // the wrong latest chapter you corrected stays known
+  // set back here by hand after that read: that is your last word
+  const set = start(); setProgress(set, 'AAAAAAAAA1', 2, { manual: true, now: h(2) });
+  trashEntry(set, 'AAAAAAAAA1', h(4)); restoreEntry(set, 'AAAAAAAAA1', h(5));
+  assert.deepEqual(chaps(set, two), ['2', '2']);
+  // a trash without the times (a Shiori up to 0.8.4 wrote it last) loses to one with them, whichever side it is on
+  const x = start(), y = start(); trashEntry(x, 'AAAAAAAAA1', h(4)); trashEntry(y, 'AAAAAAAAA1', h(4)); delete y.trash.AAAAAAAAA1.m;
+  for (const m of [mergeLibraries(x, y), mergeLibraries(y, x)]) assert.ok(m.trash.AAAAAAAAA1.m);
+});

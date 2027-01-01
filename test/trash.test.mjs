@@ -32,7 +32,7 @@ test('delete → trash → restore: everything comes back under a new id; refuse
   const x = entry('XXXXXXXXX1', 'kept', { tags: ['Drama'], score: 8, startTs: NOW - 9e6 });
   const l = lib(x, entry('YYYYYYYYY1', 'other'));
   assert.equal(trashEntry(l, x.id, NOW - 100), true);
-  assert.deepEqual([l.entries.has(x.id), l.tombs.has(x.id), l.trash[x.id]], [false, true, { at: NOW - 100, e: x }]);
+  assert.deepEqual([l.entries.has(x.id), l.tombs.has(x.id), l.trash[x.id]], [false, true, { at: NOW - 100, e: x, m: { r: x.ts } }]);
   const id = restoreEntry(clone(l), x.id, NOW);
   assert.notEqual(id, x.id);
   const r = clone(l);
