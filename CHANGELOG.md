@@ -13,6 +13,8 @@ you read from being lost. It syncs with 0.7 and 0.8, so you can update your comp
   (`/chapter/98121`, the page's title says the chapter), after a `?` or a `#`, and in other languages (`capitulo-5`, `bab-5`).
 - **Note a chapter by hand on any site:** the popup has a chapter field. Save it as a new series, or to one you have there. Where
   the address has the number in it, the next chapters count by themselves.
+- **MangaDot, Atsumaru and Chikari** are followed, with the box on the series' page and on its chapters. Shiori also takes the chapter
+  from a reader's button ("Chapter 1 / 20") where the page has no title.
 - Where a site's chapter addresses are ids that stand under no series, the box has no Next, and new chapters can't be checked.
 
 ### Reading

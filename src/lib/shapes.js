@@ -46,9 +46,10 @@ export function querySeries(u) {
 /** The series' address, from one of its chapters' there: without the chapter. */
 export const withoutChapter = (href) => dropHash(href).replace(CHAPTER_PARAM, (m) => (m[0] === '?' ? '?' : '')).replace(/\?&?$/, '').replace('?&', '?');
 
-/** What tells a page from the site's others: its path, and what follows the ? where the path names nothing (not a page number, nor where you came from). */
+const ID_PAGE = /^\/(?:chapters?|episodes?|read|viewer?)\/\d{3,}\/?$/i; // "/chapter/363822?source=user": another source may number another chapter so
+/** What tells a page from the site's others: its path, and what follows the ? where the path names nothing but an id (not a page number, nor where you came from). */
 export function pageOf(u) {
-  const q = u.search && plainPath(u.pathname) ? u.search.slice(1).split('&').filter((p) => p && !/^(?:page|p|ref|from|utm_\w+)(?:=|$)/i.test(p)).join('&') : '';
+  const q = u.search && (plainPath(u.pathname) || ID_PAGE.test(u.pathname)) ? u.search.slice(1).split('&').filter((p) => p && !/^(?:page|p|ref|from|utm_\w+)(?:=|$)/i.test(p)).join('&') : '';
   return routeOf(u) + (q && `?${q}`);
 }
 

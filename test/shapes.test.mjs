@@ -76,6 +76,43 @@ for (const [what, series, five, six, title, next = 'chapter page'] of SITES) {
   });
 }
 
+test('mangadot.net, atsu.moe and chikari.moe, as their pages are (2027-01)', () => {
+  const box = (url, p) => { setTaught([]); learnPage(url, p); return genericPage(url, { links: p.links.map(([l]) => l), text: `${p.titles[0]} ${p.about ?? ''}` }); };
+  const at = (url) => { const s = seriesOf(url); return [s.slug, s.chap]; };
+  // the series' page lists its chapters by links without a text; a chapter's page links back with "Ch. 1"
+  const D = 'https://mangadot.net', dot = { titles: ['No Mercy — Chapter 1 | MangaDot', 'No Mercy — Chapter 1'], links: [[`${D}/manga/26226`, 'Ch. 1'], [`${D}/chapter/363823?source=user`, '']], now: ['Next chapter\nCh. 2', '1 / 11\n· 9%'] };
+  assert.ok(box(`${D}/manga/26226`, { titles: ['No Mercy Manhwa – Read Online | MangaDot', 'No Mercy'], links: [[`${D}/chapter/363822?source=user`, 'Start Reading'], ['https://www.mangaupdates.com/series/udoxp8x/', ''], [`${D}/chapter/3917198?source=user`, ''], [`${D}/group/magusmanga`, 'MagusManga']] }));
+  assert.ok(box(`${D}/chapter/363822?source=user`, dot));
+  assert.deepEqual(at(`${D}/chapter/363822?source=user`), ['/manga/26226', 1]);
+  assert.equal(seriesOf(`${D}/chapter/363822?source=user`).chapSlug, '/chapter/363822?source=user'); // "Back to ch 1" opens the same one
+  assert.ok(!box(`${D}/manga/latest`, { titles: ['Latest manga'], links: [[`${D}/chapter/363822`, 'Chapter 5'], [`${D}/chapter/3917198`, 'Chapter 6']] }), 'a list of many series');
+  // going on inside the page: the title is still the last chapter's for a moment
+  learnPage(`${D}/chapter/363823?source=user`, dot); 
+  learnPage(`${D}/chapter/363823?source=user`, { titles: ['No Mercy — Chapter 2 | MangaDot'], links: [[`${D}/manga/26226`, 'Ch. 2'], [`${D}/chapter/363824?source=user`, '']] });
+  assert.deepEqual(at(`${D}/chapter/363823?source=user`), ['/manga/26226', 2]);
+  // a reader that links two series says nothing of which it is
+  setTaught([]); learnPage(`${D}/chapter/5555`, { ...dot, links: [...dot.links, [`${D}/manga/300`, 'Other']] });
+  assert.deepEqual(taughtAll(), []);
+
+  // no title: the chapter is on a button, the series in both addresses
+  const A = 'https://atsu.moe', page = `${A}/read/4UIh/HSrXAc#rs=p:0`, atsu = { titles: ['', '', ''], links: [[`${A}/manga/4UIh`, 'Manhwa Info\nGot a Gallery in the Wild']], now: ['Chapter 1 / 20', 'Previous Chapter\nChapter 0 pre release', 'Next Chapter\nChapter 2', 'Chapters', '4'] };
+  assert.ok(box(page, atsu));
+  assert.deepEqual(at(page), ['/manga/4UIh', 1]);
+  setTaught([]); learnPage(page, { ...atsu, now: ['Chapter 1', 'Chapter 2', 'Chapter 3'] }); // its list of chapters is open
+  assert.deepEqual(taughtAll(), []);
+  assert.ok(box(`${A}/manga/4UIh`, { titles: ['Got a Gallery in the Wild (Manhwa)'], links: [[`${A}/read/4UIh/zXH8dd`, 'Start reading'], [`${A}/manga/4UIh/moments`, 'Moments'], [`${A}/read/4UIh/1QOdT5`, 'Chapter 20\nVortex\n9 minutes ago'], [`${A}/read/4UIh/qj63Hi`, 'Chapter 19\nVortex\n4 days ago'], [`${A}/read/9x6iM/abcdef`, 'Chapter 3']] }));
+  assert.deepEqual(at(`${A}/read/4UIh/1QOdT5`), ['/manga/4UIh', 20]);
+  const lib = emptyLibrary(); addEntry(lib, { id: 'A', siteId: 'atsu.moe', slug: '/manga/4UIh', url: `${A}/manga/4UIh`, name: 'x', folder: 1, tags: [], progress: { chap: 18, ts: 1 } }, 1);
+  assert.equal(readTarget(lib, `${A}/manga/4UIh`, [`${A}/read/4UIh/1QOdT5`, `${A}/read/4UIh/qj63Hi`], 18).url, `${A}/read/4UIh/qj63Hi`);
+  assert.equal(trackVisit(lib, `${A}/read/4UIh/qj63Hi`), 'A');
+
+  const S = 'https://chikari.moe/series/the-infinite-mage';
+  assert.ok(box(`${S}/200`, { titles: ['Chapter 200 · The Infinite Mage · chikari.moe'], links: [[S, 'The Infinite Mage']] }));
+  assert.deepEqual(at(`${S}/200`), ['/series/the-infinite-mage', 200]);
+  assert.ok(box(S, { titles: ['The Infinite Mage · chikari.moe'], links: [[`${S}/200`, ''], [`${S}/199`, '']] }));
+  setTaught([]);
+});
+
 test('titleChapter: the chapter a title names, in the languages manga sites use; a range is a list', () => {
   for (const [t, n] of [['Solo Chapter 5 - Read online', 5], ['Solo Ch.10.5', 10.5], ['Solo Capítulo 7 | Site', 7], ['Solo - Глава 12', 12], ['ソロ 第8話', 8], ['솔로 9화', 9], ['Solo Bölüm 3', 3], ['Solo Chương 4', 4],
     ['Solo Chapter 1-179 online', null], ['Solo Leveling 2', null], ['Batch 5', null], ['', null], [null, null]]) assert.equal(titleChapter(t), n, t);

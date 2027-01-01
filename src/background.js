@@ -10,7 +10,7 @@ import { exportFileName, ENTRY_FIELD_ORDER } from './lib/mangapin.js';
 import { planCsv, libraryCsv } from './lib/csv.js';
 import { makeCover, fetchImage, privateUrl, guardRules, GUARD_IDS } from './lib/cover.js';
 import { locate, trackVisit, seriesOf, trackerHost, chapterSeries, seenFor, noteSeen, pageInfo, readTarget, nextOf, seriesChapters, farRead, nextUp, pageAction, genericCandidate, genericPage, readingKey, freshNext, learnPage, worthLearning, seriesLink } from './lib/tracker.js';
-import { dropHash, pageOf, plainPath, shapeOf, taughtAll, setTaught } from './lib/shapes.js';
+import { dropHash, pageOf, plainPath, shapeOf, taughtAll, setTaught, titleChapter } from './lib/shapes.js';
 import { renderPageIndicator, ACCENTS, DEFAULT_ACCENT, accentOf } from './lib/page-indicator.js';
 import { applyChapters, fetchChapters, dueEntries, canCheck, isBlockedPage, CHECK_INTERVAL_MS, HIATUS_INTERVAL_MS } from './lib/releases.js';
 import { seriesUrl, chapterUrl, getAdapter, siteName, matchUrl, coverSource, coverFromResponse, setSiteHosts, liveUrl, idsDiffer, learnChapters, learntChapters, setLearntChapters, chaptersOnPage, HOST_RE, htmlTitles, anchorsIn, keepUrl, CONTROLS, cleanName } from './lib/adapters.js';
@@ -1014,13 +1014,14 @@ async function learnFromPage(tabId, url, asked = false) {
   // a site Shiori doesn't know: for this browser session (what you read there keeps its address in the library)
   const unknown = !m && /^https?:/.test(url || '') && (asked || worthLearning(url, (await api.tabs.get(tabId).catch(() => null))?.title));
   if (!unknown && !getAdapter(m?.siteId)?.fromPage) return;
-  const [r] = await api.scripting.executeScript({ target: { tabId }, func: () => ({
+  const [r] = await api.scripting.executeScript({ target: { tabId }, args: [unknown], func: (unknown) => ({
     href: location.href,
     title: document.title,
     titles: [document.title, document.querySelector('h1')?.textContent, document.querySelector('meta[property="og:title"]')?.getAttribute('content')].map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 500)),
-    links: [...document.querySelectorAll('a[href]')].slice(0, 3000).map((x) => [x.href, x.textContent.replace(/\s+/g, ' ').trim().slice(0, 80)]),
+    links: [...document.querySelectorAll('a[href]')].slice(0, 3000).map((x) => [x.href, unknown ? String(x.innerText ?? '').trim().slice(0, 200) /* as shown: "Chapter 20" and "9 minutes ago" are two lines */ : x.textContent.replace(/\s+/g, ' ').trim().slice(0, 80)]),
+    now: unknown ? [...document.querySelectorAll('button, [role="combobox"], option:checked')].slice(0, 300).map((x) => String(x.innerText ?? '').trim().slice(0, 60)) : [],
   }) }).catch(() => []);
-  if (unknown) { if (r?.result && r.result.href === url && learnPage(url, r.result)) await saveTaught(); return; } // (else the tab went on meanwhile)
+  if (unknown) { if (!r?.result || dropHash(r.result.href) !== dropHash(url)) return; if (learnPage(url, r.result)) await saveTaught(); return r.result; } // (else the tab went on meanwhile)
   if (since.get(tabId)?.url !== url) since.set(tabId, { url, at: Date.now() });
   if (r && r.result && learnChapters(m.siteId, chaptersOnPage(url, { ...r.result, sure: Date.now() - since.get(tabId).at > 20e3 }))) await saveLearnt();
 }
@@ -1315,7 +1316,7 @@ function editPage(url, { folder, chap, replaceEnd = false }) {
 /** chap: where progress starts — undefined: the chapter on the page or read before pinning; null: not started. */
 async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {}) {
   const tab = await api.tabs.get(tabId);
-  await learnFromPage(tabId, tab.url, true);
+  const read0 = await learnFromPage(tabId, tab.url, true);
   if (typeof chap === 'number' && learnPage(tab.url, { typed: chap })) await saveTaught(); // the chapter you say it is, where its address has that number
   const lib0 = await store.loadLibrary();
   if (url && pageSeries(lib0, url) !== pageSeries(lib0, tab.url)) throw new Error('The page changed: open Pin again.');
@@ -1354,12 +1355,14 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
   if (read && !read.slug && !getAdapter(siteId)) read.slug = addressAs(tab.url, read.chap);
   // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
-  const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || slug;
+  const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || linkName(read0?.links, slug) || slug;
   return addSeries({ siteId, slug, url: elsewhere ? dropHash(elsewhere) : keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
 }
 
 /** The page's address, where it has that chapter's number: it says how a site Shiori doesn't know numbers its chapters (tracker locator). */
 const addressAs = (url, chap) => { const at = pageOf(new URL(url)); return shapeOf(at, chap) ? at : undefined; };
+/** The series' name from a page's link to it, its last line, where the page has no title (atsu.moe: "Manhwa Info", then the name). */
+const linkName = (links, slug) => { const t = (links || []).find(([h]) => { const s = seriesOf(h); return s?.slug === slug && s.chap === null; })?.[1].split('\n').pop() ?? ''; return titleChapter(t) === null ? typedName(t) : ''; };
 const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */

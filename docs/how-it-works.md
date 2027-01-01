@@ -307,13 +307,15 @@ adapter for them, so it asks the page itself. The box shows only when all of the
 - the address looks like a series (`/manga/title`, `/series/title`, …) or a chapter of one (`…/title/chapter-12`,
   `…/chapter/12`, `…/title-chapter-12`, `…/title_ch12`, `…/title/c012`, `/chapters/<id>/title-chapter-12`, `?titleId=1&no=12`, also *capitulo*, *chapitre*, *kapitel*, *capitolo*,
   *bab*, *bolum*, *chuong*, *rozdzial*, *glava*), or the page's title says its chapter (below),
-- the page links to that series' chapters (a chapter page: to its series page or another chapter),
+- the page links to that series' chapters (a chapter page: to its series page or another chapter; links without a text count where
+  they are numbers under the series, or ids while the series' own address has a number: `/manga/26226` and `/chapter/363822`),
 - and the site calls itself a manga site somewhere: title, description, site name or host name (manga,
-  manhwa, manhua, webtoon, comic, scans, toon). A book or documentation site with chapter-N pages gets no box.
+  manhwa, manhua, webtoon, comic, scans, toon), or its domain ends in `.moe`. A book or documentation site with chapter-N pages gets no box.
 
 Checked on manganato.gg, kunmanga.online, nyxscans.com, webtoons.com, mangapill.com, dynasty-scans.com, mangatown.com and
 mangahere.cc (2026-12). Where chapters are not under the series' own address (mangapill, Dynasty Scans, the MangaThemesia theme),
-the series page has no box until you pin the series, from the popup or one of its chapters.
+the series page has no box until you pin the series, from the popup or one of its chapters. mangadot.net, atsu.moe and
+chikari.moe block automatic requests: built from what the owner's browser showed of the first two (2027-01), from search results for the last.
 
 **Chapter addresses that don't say so** (`src/lib/shapes.js`, `learnPage` in `tracker.js`). Where the title of a page names a
 chapter, Shiori reads the page's title and links (nothing is sent anywhere):
@@ -321,7 +323,9 @@ chapter, Shiori reads the page's title and links (nothing is sent anywhere):
   that: the address of the chapter you are at is in the library (`progress.slug`, as on every site) and shows it on your other
   computer too. A number inside a name, or there twice (`/title/1/1`), shows nothing.
 - `/series/title/98121`, `/chapter/98121`: an id. The title says the chapter; the series is the path above it, or the link on
-  the page whose text is exactly the name in the title. It holds for that address only, so where the ids stand under no series the box has
+  the page whose text is exactly the name in the title, the only series linked where that link says the same chapter ("Ch. 1", mangadot.net),
+  or the one whose id is in the address too (`/read/4UIh/HSrXAc` and `/manga/4UIh`, atsu.moe; without a title, the one button that
+  begins with a chapter says which). It holds for that address only, so where the ids stand under no series the box has
   no Next. Chapters a series' page links under its own path are learnt from their text ("Chapter 6"), in release checks too.
 - `/#/manga/title/5`: what follows the `#` is the page. It can't be checked for new chapters: a site is never sent it.
 

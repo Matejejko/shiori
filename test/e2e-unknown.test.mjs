@@ -9,7 +9,7 @@ import { loadPlaywright, launchShiori } from './helpers.mjs';
 
 const pw = await loadPlaywright();
 
-test('e2e: sites Shiori does not know', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 120_000 }, async (t) => {
+test('e2e: sites Shiori does not know', { skip: !pw && 'playwright not installed (npm i -D playwright)', timeout: 240_000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'shiori-unknown-'));
   const ctx = await launchShiori(pw, profile);
   t.after(async () => { await ctx.close(); rmSync(profile, { recursive: true, force: true }); });
@@ -106,6 +106,47 @@ test('e2e: sites Shiori does not know', { skip: !pw && 'playwright not installed
     await page.click('#next');
     await until(async () => (await all())[0].chap === 6, 'chapter 6 counted');
     await until(async () => (await box())?.go === 'https://hash.example/#/manga/solo/7', 'the box at chapter 6');
+  });
+
+  await t.test('mangadot.net, atsu.moe, chikari.moe as they are (2027-01): the box on both pages, pin, and the next chapter counts', async () => {
+    // drawn by script after loading, as they are
+    const late = (r, title, body) => html(r, '', `<div id="x"></div><script>setTimeout(() => { document.title = ${JSON.stringify(title)}; document.getElementById('x').innerHTML = ${JSON.stringify(body)}; }, 700)</script>`);
+    const path = (r) => new URL(r.request().url()).pathname;
+    await ctx.route('https://mangadot.net/**', (r) => {
+      const n = Number(/^\/chapter\/36382(\d)$/.exec(path(r))?.[1]) - 1;
+      return n ? late(r, `No Mercy — Chapter ${n} | MangaDot`, `<h1>No Mercy — Chapter ${n}</h1><a href="/manga/26226">Ch. ${n}</a><a href="/chapter/36382${n + 2}?source=user"><svg></svg></a><button>Next chapter<br>Ch. ${n + 1}</button>`)
+        : late(r, 'No Mercy Manhwa – Read Online | MangaDot', '<h1>No Mercy</h1><a href="/chapter/363822?source=user">Start Reading</a><a href="/chapter/363823?source=user"></a><a href="/group/magusmanga">MagusManga</a>');
+    });
+    const ids = ['zXH8dd', 'HSrXAc', 'qj63Hi'];
+    await ctx.route('https://atsu.moe/**', (r) => {
+      const n = ids.indexOf(path(r).split('/')[3]);
+      return n >= 0 ? late(r, '', `<a href="/manga/4UIh"><div>Manhwa Info</div><div>Got a Gallery in the Wild</div></a><button>Chapter ${n} / 20</button><button>Previous Chapter<br>Chapter ${n - 1}</button><button>Next Chapter<br>Chapter ${n + 1}</button><button>Chapters</button>`)
+        : late(r, 'Got a Gallery in the Wild (Manhwa)', `<h1>Got a Gallery in the Wild</h1>${ids.map((id, i) => `<a href="/read/4UIh/${id}"><div>Chapter ${i}</div><div>Vortex</div><div>9 minutes ago</div></a>`).join('')}`);
+    });
+    await ctx.route('https://chikari.moe/**', (r) => {
+      const n = Number(path(r).split('/')[3]), S = '/series/the-infinite-mage';
+      return n ? late(r, `Chapter ${n} · The Infinite Mage · chikari.moe`, `<a href="${S}">The Infinite Mage</a><button>Next</button>`) : late(r, 'The Infinite Mage · chikari.moe', `<h1>The Infinite Mage</h1><a href="${S}/200">200</a><a href="${S}/201">201</a>`);
+    });
+    for (const [series, first, second, slug, name, n] of [
+      ['https://mangadot.net/manga/26226', 'https://mangadot.net/chapter/363822?source=user', 'https://mangadot.net/chapter/363823?source=user', '/manga/26226', 'No Mercy', 1],
+      ['https://atsu.moe/manga/4UIh', 'https://atsu.moe/read/4UIh/HSrXAc#rs=p:0', 'https://atsu.moe/read/4UIh/qj63Hi#rs=p:0', '/manga/4UIh', 'Got a Gallery in the Wild', 1],
+      ['https://chikari.moe/series/the-infinite-mage', 'https://chikari.moe/series/the-infinite-mage/200', 'https://chikari.moe/series/the-infinite-mage/201', '/series/the-infinite-mage', 'The Infinite Mage', 200],
+    ]) {
+      await clear();
+      await page.bringToFront();
+      await page.goto(series); await until(box, `${series}: the box`);
+      await page.goto(first); await until(box, `${first}: the box`);
+      await openPopup();
+      assert.equal(await popup.inputValue('#chapterRead'), String(n), first);
+      await popup.click('#current button[type=submit]');
+      const e = await until(async () => (await all())[0], 'pinned');
+      assert.deepEqual([e.slug, e.chap, e.name], [slug, n, name]);
+      await page.bringToFront();
+      await page.goto(second);
+      await until(async () => (await all())[0].chap === n + 1, `${second} counted`);
+      await page.goto(series); await until(box, `${series}: the box of a pinned series`);
+      assert.equal((await all()).length, 1);
+    }
   });
   assert.deepEqual(errors, []);
 });
