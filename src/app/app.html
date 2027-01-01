@@ -114,7 +114,7 @@
     <section id="tab-io" class="pane" hidden>
       <div class="card stack">
         <h2>Import</h2>
-        <div class="row tight">
+        <div class="row tight" role="radiogroup" aria-label="What to import">
           <label class="check"><input type="radio" name="source" value="shiori" checked> Shiori backup <span class="muted small">(<code>Shiori-*.json</code>, or a server snapshot)</span></label>
           <label class="check"><input type="radio" name="source" value="mangapin"> MangaPin export <span class="muted small">(<code>MangaPin*.json</code>)</span></label>
           <label class="check"><input type="radio" name="source" value="csv"> CSV <span class="muted small">(a spreadsheet, or another tracker's list)</span></label>
@@ -127,7 +127,7 @@
           <label id="cloudPick" hidden>Backup <select id="cloudList"></select></label>
           <p id="cloudNote" class="muted small" hidden>Each is your library as it was before that day's first change, or just before an import. <em>Replace</em> brings back series deleted since, and deletes the ones added since; what you read or edited since stays. A series you moved to another site since goes back to the old one.</p>
         </div>
-        <div class="row tight">
+        <div class="row tight" role="radiogroup" aria-label="How to import">
           <label class="check"><input type="radio" name="mode" value="merge" checked> Merge into my library</label>
           <label class="check"><input type="radio" name="mode" value="replace"> Replace my library with the file</label>
         </div>

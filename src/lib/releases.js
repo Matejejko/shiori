@@ -3,7 +3,7 @@
 import { withField } from './mangapin.js';
 import { getAdapter, listRequest, extractChapters, urlsIn, anchorsIn, chapterUrl, originOf, idIn, MAX_PATH } from './adapters.js';
 import { locate, seriesOf, freshNext, learnPage } from './tracker.js';
-import { pageOf } from './shapes.js';
+import { pageOf, NO_CHAPTER } from './shapes.js';
 import { privateUrl } from './cover.js';
 
 export const CHECK_INTERVAL_MS = 6 * 3600 * 1000;
@@ -99,7 +99,7 @@ export function genericChapterLinks(entry, text, baseUrl) {
   learnPage(baseUrl, { links }); // the chapters whose address doesn't say it, by their text
   for (const u of [...urlsIn(text, baseUrl), ...links.map(([href]) => new URL(href)).filter((l) => l.search)]) { // (urlsIn leaves out what follows a ?)
     const { entry: hit, match } = locate(lib, u.href);
-    if (!hit || match?.kind !== 'chapter' || typeof match.chap !== 'number') continue;
+    if (!hit || match?.kind !== 'chapter' || typeof match.chap !== 'number' || match.chap >= 5000 /* (an id) */ || NO_CHAPTER.test(pageOf(u).replace(entry.slug, ''))) continue;
     const to = match.aside ? aside : out; // ("season-2-chapter-5" only where there is no "chapter-5")
     if (!to.has(match.chap)) to.set(match.chap, { chap: match.chap, slug: pageOf(u), url: u.href });
   }

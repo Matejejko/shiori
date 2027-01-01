@@ -597,3 +597,22 @@ test('the first chapter of a series you had not started has an Undo: back to not
   assert.deepEqual(await box(61, { type: 'undoRead' }), { ok: true });
   assert.equal(await progress('NotBegun01'), 0);
 });
+
+test('settings: a page that has not seen your sync server does not take it away; "Save ch N" of a notice works after a restart on a site of ids', async () => {
+  await handlers.saveSettings({ cfg: { davUrl: 'https://cloud.example/remote.php/webdav/', user: 'me' }, token: 'tok' });
+  await handlers.saveSettings({ cfg: { releaseChecks: false } });
+  const cfg = await store.getConfig();
+  assert.deepEqual([cfg.davUrl, cfg.user, await store.getToken()], ['https://cloud.example/remote.php/webdav/', 'me', 'tok']);
+  await handlers.saveSettings({ cfg: { davUrl: '' }, token: null });
+  assert.equal(await store.getToken(), '');
+
+  await store.withLock(async () => {
+    const lib = await store.loadLibrary();
+    for (const [id, slug] of [['DotSeries1', '/manga/26226'], ['DotSeries2', '/series/solo']]) { lib.entries.set(id, { id, siteId: 'ids.example', slug, url: `https://ids.example${slug}`, name: id, folder: 1, tags: [], progress: { chap: 1, ts: 5 }, ts: 5, createTs: 5 }); lib.order.push(id); }
+    await store.saveLibrary(lib);
+  });
+  const save = async (id, path) => { await local.set({ notices: [{ nid: 'n1', kind: 'skipped', id, chap: 5, from: 1, url: `https://ids.example${path}`, at: Date.now() }] }); return handlers.notice({ nid: 'n1', act: 'fix' }); };
+  await save('DotSeries1', '/chapter/363826?source=user'); assert.equal(await progress('DotSeries1'), 5);
+  await save('DotSeries2', '/series/solo/98121'); assert.equal(await progress('DotSeries2'), 5);
+  await assert.rejects(save('DotSeries1', '/series/solo/98122'), /not at that address/); // another series' now
+});

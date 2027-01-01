@@ -148,5 +148,24 @@ test('e2e: sites Shiori does not know', { skip: !pw && 'playwright not installed
       assert.equal((await all()).length, 1);
     }
   });
+
+  await t.test('a double click on the box presses one button: Undo is not saved again by Save, which takes its place', async () => {
+    await clear();
+    await sw.evaluate(() => self.shiori.store.setConfig({ boxMode: 'full' }));
+    await ctx.route('https://twice.example/**', (r) => html(r, `Solo Chapter ${/\d+/.exec(r.request().url())} manga`, '<a href="/manga/solo">Solo</a>'));
+    await sw.evaluate(async () => { const { store } = self.shiori; await store.withLock(async () => { const lib = await store.loadLibrary(); lib.entries.set('TwiceSolo1', { id: 'TwiceSolo1', siteId: 'twice.example', slug: '/manga/solo', url: 'https://twice.example/manga/solo', name: 'Solo', folder: 1, tags: [], progress: { chap: 7, ts: 5 }, ts: 5, createTs: 5 }); lib.order.push('TwiceSolo1'); await store.saveLibrary(lib); }); });
+    await page.bringToFront();
+    await page.goto('https://twice.example/manga/solo/chapter-8');
+    await until(async () => (await all())[0].chap === 8, 'chapter 8 counted');
+    const undo = async () => sw.evaluate(async (tabId) => (await chrome.scripting.executeScript({ target: { tabId }, func: () => { const r = globalThis.__shioriIndicator?.root.querySelector('[data-act=undo]')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; } }))[0].result, await tabOf());
+    const at = await until(undo, 'Undo');
+    await new Promise((r) => setTimeout(r, 1000)); // (drawn and still)
+    const [x, y] = await undo() ?? at;
+    await page.mouse.click(x, y);
+    await until(async () => (await all())[0].chap === 7, 'undone');
+    await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 });
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal((await all())[0].chap, 7);
+  });
   assert.deepEqual(errors, []);
 });

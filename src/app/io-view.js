@@ -68,7 +68,8 @@ async function dryRun() {
         ev.target.disabled = true;
         try {
           await importFile({ mode, source, apply: true, planId: s.planId });
-          clear(box).append(h('p', { class: 'ok-text', text: `Imported. Library now has ${(await send('state')).count} entries.` }));
+          const done = h('p', { class: 'ok-text', attrs: { tabindex: -1 }, text: `Imported. Library now has ${(await send('state')).count} entries.` });
+          clear(box).append(done); done.focus();
           fileText = null; $('file').value = ''; clearCloud(); // switching Merge/Replace must not re-offer the same file
           state.covers = {};
           await load();

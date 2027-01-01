@@ -135,13 +135,14 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
     const day = iso.slice(0, 10);
     if (!st.snapNext && st.snapDay === day) return;
     const name = st.snapNext ? `library-${iso.slice(0, 23).replace(/[:.]/g, '-')}-before-import.json` : `library-${day}.json`;
-    let taken = false;
+    let taken = false, put = false;
     try {
       await dav.mkcol(BACKUPS);
       // another device may have taken today's snapshot already: that one is older, keep it
-      if (st.snapNext || !(await dav.head(`${BACKUPS}/${name}`))) await dav.put(`${BACKUPS}/${name}`, text, { contentType: 'application/json' });
+      // (snapCut: this device's own upload of it broke off, and the server may have kept the half)
+      if (st.snapNext || st.snapCut === name || !(await dav.head(`${BACKUPS}/${name}`))) { put = true; await dav.put(`${BACKUPS}/${name}`, text, { contentType: 'application/json' }); }
       taken = true;
-      await store.setSyncState({ snapDay: day, snapNext: false, snapError: null }); // taken: a failing cleanup below must not repeat it
+      await store.setSyncState({ snapDay: day, ...(st.snapNext ? { snapNext: false } : {}) /* (an import meanwhile asked for its own) */, snapCut: null, snapError: null }); // taken: a failing cleanup below must not repeat it
       const list = (await dav.propfind(BACKUPS + '/', 1)) || [];
       const names = list.filter((x) => !x.self && !x.dir && SNAP_RE.test(x.name)).map((x) => x.name);
       // each kind on its own: a day of imports must not push out the daily copies
@@ -149,7 +150,7 @@ export async function syncOnce({ store, dav, now = Date.now, log = () => {}, dir
       for (const n of old) await dav.delete(`${BACKUPS}/${n}`);
     } catch (err) {
       log(`snapshot failed, sync continues: ${err.message}`); // a missing snapshot must never block sync
-      if (!taken) await store.setSyncState({ snapError: err.message }); // shown in Status: the undo is missing
+      if (!taken) await store.setSyncState({ snapError: err.message, ...(put ? { snapCut: name } : {}) }); // shown in Status: the undo is missing
     }
   }
   const state = await store.getSyncState();

@@ -231,8 +231,9 @@ export function entrySlug(entry) {
 /** Normalised slug for comparing series (volatile prefixes/suffixes removed). */
 export function slugKey(siteId, slug) {
   const a = getAdapter(siteId);
-  const s = String(entrySlug({ siteId, slug }) || '').toLowerCase();
-  return a && a.slugKey ? a.slugKey(s) : s;
+  const s = String(entrySlug({ siteId, slug }) || '');
+  if (!a) return s; // (atsu.moe: ids of capitals and small letters, "4UIh" may not be "4uih")
+  return a.slugKey ? a.slugKey(s.toLowerCase()) : s.toLowerCase();
 }
 export function sameSeries(siteId, slugA, slugB) {
   return slugA === slugB || slugKey(siteId, slugA) === slugKey(siteId, slugB);

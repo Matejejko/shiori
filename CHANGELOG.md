@@ -15,6 +15,8 @@ you read from being lost. It syncs with 0.7 and 0.8, so you can update your comp
   the address has the number in it, the next chapters count by themselves.
 - **MangaDot, Atsumaru and Chikari** are followed, with the box on the series' page and on its chapters. Shiori also takes the chapter
   from a reader's button ("Chapter 1 / 20") where the page has no title.
+- A title that names two different chapters (*Re:Zero Chapter 3 … Chapter 12*) says nothing where the address doesn't either: note
+  that chapter by hand.
 - Where a site's chapter addresses are ids that stand under no series, the box has no Next, and new chapters can't be checked.
 
 ### Reading
@@ -25,6 +27,8 @@ you read from being lost. It syncs with 0.7 and 0.8, so you can update your comp
   (`/solo-chapter-6/` for a series at `/manga/solo`, as after some imports; Webtoons). A reader that adds a page or a language after the
   chapter (`/chapter-5/page-2`, `/chapter-5/en`) is still that chapter, and a side story's chapter 9 no longer counts as yours.
 - **Undo is there for the first chapter** of a series you had not started.
+- **A double click on the box presses one button.** The second click could take the save back, or open the next chapter.
+- **Save ch N in a notice** works after a browser restart too, on sites whose chapter addresses are ids.
 - **Two series that differ only after the `?`** of their address (`?titleId=1`, `?titleId=2`) are no longer taken for one.
 
 ### New chapters
@@ -37,7 +41,10 @@ you read from being lost. It syncs with 0.7 and 0.8, so you can update your comp
 
 - **A chapter read on one computer after you deleted and restored the series on the other** is kept.
 - **Progress you set back stays back**, also when your other computer's clock runs ahead.
-- **A cover cut off on your server** is uploaded again.
+- **A cover cut off on your server** is uploaded again, and so is a daily backup.
+- **Two different series of a site Shiori doesn't know are never merged into one** when their addresses differ only after the `?`, or
+  in capitals. For this to hold, update all your computers.
+- **Sync settings:** a library page that was open before you set up sync no longer switches it off when you press Save there.
 - **Import says more before you confirm:** folder names, the reading log and the trash it changes, and the address of each
   series on a site Shiori doesn't know. Its button counts deleted and restored series too.
 - **CSV from other trackers:** a score or chapter of 0 is "none yet", scores up to 100 are divided by 10, Excel's `sep=;` line
@@ -58,6 +65,8 @@ you read from being lost. It syncs with 0.7 and 0.8, so you can update your comp
 - **Select:** a double click ticks a series once.
 - **"Finished before":** Escape cancels the save, and no longer keeps the old date without saying so. Closing the page with
   unsaved edits asks first.
+- What you type in the series window during a Move, in Sync settings during a Save, or in the popup while covers load is kept.
+- The popup no longer stays empty while a page loads. The keyboard focus stays after you remove a folder or import a file.
 - On a very narrow window all of the series window can be reached. A theme you change shows in every open window of Shiori.
 
 ## 0.8.4

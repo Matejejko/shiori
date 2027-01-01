@@ -14,7 +14,7 @@ export function renderReleaseFolder() {
 }
 let edited = false; // you changed a field since the form was filled in: a late answer must not put it back
 $('settings').addEventListener('input', () => { edited = true; });
-let filled = {}; // the settings as filled in: of the check boxes and the folder Save sends only what you changed (another library page may have saved since)
+let filled = {}; // the settings as filled in: Save sends only what you changed (another library page may have saved since)
 function fillSettings() {
   const st = state.st, form = $('settings');
   form.davUrl.value = st.cfg.davUrl || '';
@@ -89,11 +89,13 @@ $('settings').addEventListener('submit', async (ev) => {
   msg.textContent = 'Saving…'; msg.className = 'small';
   await ensureHostPermission(cfg.davUrl); // first await: keeps the user gesture for Firefox
   let saved;
-  try { ({ cfg: saved } = await send('saveSettings', { cfg: Object.fromEntries(Object.entries(cfg).filter(([k, v]) => k === 'davUrl' || k === 'user' || v !== filled[k])), token: cfg.davUrl ? token || undefined : null /* no server: its password goes too */ })); }
-  catch (e) { msg.textContent = e.message; msg.className = 'small err-text'; return; }
-  msg.textContent = saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
+  edited = false; // (typed on while it saves: that stays)
+  const gone = !cfg.davUrl && cfg.davUrl !== filled.davUrl; // you emptied the address: its password goes too
+  try { ({ cfg: saved } = await send('saveSettings', { cfg: Object.fromEntries(Object.entries(cfg).filter(([k, v]) => v !== filled[k])), token: gone ? null : token || undefined })); }
+  catch (e) { edited = true; msg.textContent = e.message; msg.className = 'small err-text'; return; }
+  msg.textContent = saved.davUrl && saved.davUrl !== cfg.davUrl ? `Saved. WebDAV folder: ${saved.davUrl}` : 'Saved.'; msg.className = 'small ok-text';
   if (state.st) state.st.cfg = saved;
-  edited = false;
+  filled = cfg;
   renderSettings();
   load(); // the sync state on top too
 });
@@ -188,7 +190,7 @@ function labelRow(kind, key, name) {
     h('input', { class: 'key', type: 'number', step: 1, min: 1, value: key, attrs: { 'aria-label': `${kind} number`, readonly: builtIn } }),
     h('input', { class: 'grow', type: 'text', value: name, placeholder: builtIn ? DEFAULT_LABELS[kind][key] : 'name', attrs: { 'aria-label': `${kind} name`, maxlength: 40 } }),
     builtIn ? h('span', { class: 'icon', attrs: { 'aria-hidden': 'true' } })
-      : h('button', { type: 'button', class: 'ghost icon', text: '✕', attrs: { 'aria-label': `remove ${kind} ${key}` }, on: { click: (ev) => ev.target.closest('.row').remove() } }));
+      : h('button', { type: 'button', class: 'ghost icon', text: '✕', attrs: { 'aria-label': `remove ${kind} ${key}` }, on: { click: (ev) => { const add = ev.target.closest('.card').querySelector('.add'); ev.target.closest('.row').remove(); add.focus(); } } }));
 }
 let labelsBase = { folder: {}, type: {}, tag: {} }; // names as rendered: only changes are saved
 const labelsForm = () => JSON.stringify([...document.querySelectorAll('.labels .rows .row')].map((r) => [...r.querySelectorAll('input')].map((i) => i.value)));

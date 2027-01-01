@@ -1339,7 +1339,7 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
     const links = (await scanPage(tabId).catch(() => null))?.links || [];
     if (slug === s?.slug) slug = chapterSeries(s, links.join('\n'), tab.url);
     // from a chapter page: the series page it links, which may be elsewhere too
-    if (s && slug !== s.slug) elsewhere = dropHash(tab.url); else if (typeof s?.chap === 'number') elsewhere = seriesLink(slug, links);
+    if (s && slug !== s.slug) elsewhere = dropHash(tab.url); else if (typeof s?.chap === 'number') elsewhere = seriesLink(slug, links, siteId);
   }
   let scraped = { h1: '', ogTitle: '', title: tab.title || '', imgs: [] };
   try {
@@ -1355,14 +1355,14 @@ async function pinTab(tabId, { name: nameOverride, folder = 1, chap, url } = {})
   const { read, chapterPage } = startAt(lib0, tab.url, siteId, slug, chap);
   if (read && !read.slug && !getAdapter(siteId)) read.slug = addressAs(tab.url, read.chap);
   // a name you typed is kept as typed; the page's title gets the site suffixes cleaned off
-  const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || linkName(read0?.links, slug) || slug;
+  const name = (nameOverride ? typedName(nameOverride) : pageName(scraped, siteId, tab.url, chapterPage)) || linkName(read0?.links, slug, siteId) || slug;
   return addSeries({ siteId, slug, url: elsewhere ? dropHash(elsewhere) : keepUrl(siteId, slug, match, tab.url), name, cover, read, folder, tags: scraped.genres /* every genre the site lists */ });
 }
 
 /** The page's address, where it has that chapter's number: it says how a site Shiori doesn't know numbers its chapters (tracker locator). */
 const addressAs = (url, chap) => { const at = pageOf(new URL(url)); return shapeOf(at, chap) ? at : undefined; };
 /** The series' name from a page's link to it, its last line, where the page has no title (atsu.moe: "Manhwa Info", then the name). */
-const linkName = (links, slug) => { const t = (links || []).find(([h]) => { const s = seriesOf(h); return s?.slug === slug && s.chap === null; })?.[1].split('\n').pop() ?? ''; return titleChapter(t) === null ? typedName(t) : ''; };
+const linkName = (links, slug, siteId) => { const t = (links || []).find(([h]) => { const s = seriesOf(h); return s?.slug === slug && s.siteId === siteId && s.chap === null; })?.[1].split('\n').pop() ?? ''; return titleChapter(t) === null ? typedName(t) : ''; };
 const typedName = (s) => String(s).replace(CONTROLS, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 /** Where progress starts: chap undefined, the furthest of the chapter in the address and the chapters read before; null, not started; a number, that chapter. */
@@ -1497,7 +1497,7 @@ const handlers = {
   },
   async currentTab({ tabId }) {
     const tab = await api.tabs.get(tabId);
-    await learnFromPage(tabId, tab.url, true);
+    await Promise.race([learnFromPage(tabId, tab.url, true), sleep(1500)]); // (it waits for the page to load, and the popup for this)
     const lib = await store.loadLibrary();
     const { entry, match } = locate(lib, tab.url || '');
     let seen = null, here = null, others = [];
@@ -1862,8 +1862,10 @@ const handlers = {
     } else if (n && act === 'fix' && n.kind === 'skipped') { // a skip read with the reading box off: Save ch N
       await store.withLock(async () => {
         const lib = await store.loadLibrary();
-        if (locate(lib, n.url).entry?.id !== n.id) throw new Error('This series is not at that address in your library any more: set it in the series window.');
-        if (trackVisit(lib, n.url, Date.now(), { bumpLatest: false })) { countRead(lib, await store.deviceId()); await store.saveLibrary(lib); }
+        const { entry, match } = locate(lib, n.url);
+        // an address that is only an id says nothing after a restart: then the notice's own series and chapter, if still of that site
+        if (entry ? entry.id !== n.id : !onHost(lib, n.url).some((e) => e.id === n.id)) throw new Error('This series is not at that address in your library any more: set it in the series window.');
+        if (match?.kind === 'chapter' || getAdapter(entry?.siteId) ? trackVisit(lib, n.url, Date.now(), { bumpLatest: false }) : setProgress(lib, n.id, n.chap, { slug: pageOf(new URL(n.url)) })) { countRead(lib, await store.deviceId()); await store.saveLibrary(lib); }
       });
     }
     await editNotices((list) => list.filter((x) => x.nid !== nid)); // the list as it is now: a sync may have added one meanwhile
@@ -1936,19 +1938,19 @@ const handlers = {
     return part;
   },
   async saveSettings({ cfg, token }) {
-    cfg = { ...(cfg || {}) };
+    cfg = { ...(cfg || {}) }; // (what it doesn't say stays)
     const saved = await store.getConfig();
     const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
     // the saved token belongs to the saved server: a different server needs its own (same rule as Test)
     if (!token && cfg.davUrl && origin(cfg.davUrl) !== origin(saved.davUrl) && (await store.getToken())) {
       throw new Error('Enter the app password for this server: the saved one is only ever sent to the server it was saved for.');
     }
-    if (cfg.davUrl) new WebDav({ url: cfg.davUrl, user: cfg.user || 'x', token: 'x' }); // throws for http:// etc.
+    if (cfg.davUrl) new WebDav({ url: cfg.davUrl, user: (cfg.user ?? saved.user) || 'x', token: 'x' }); // throws for http:// etc.
     // a bare server address: store the WebDAV folder it actually serves (when the server says so)
     const tok = token || (await store.getToken());
-    await setGuard(saved.davUrl, cfg.davUrl); // the server typed is asked before it is saved
+    if (cfg.davUrl !== undefined) await setGuard(saved.davUrl, cfg.davUrl); // the server typed is asked before it is saved
     if (cfg.davUrl && tok && /^https?:\/\/[^/]+\/?$/i.test(cfg.davUrl)) {
-      try { cfg.davUrl = await findDavRoot({ url: cfg.davUrl, user: cfg.user, token: tok }); } catch { /* saved as typed; Test connection explains */ }
+      try { cfg.davUrl = await findDavRoot({ url: cfg.davUrl, user: cfg.user ?? saved.user, token: tok }); } catch { /* saved as typed; Test connection explains */ }
     }
     // the token first, bound to its server, then the address: a sync starting in between finds
     // them not matching and skips, instead of sending one server's token to the other

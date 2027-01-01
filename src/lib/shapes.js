@@ -4,17 +4,22 @@
 export const LANG = '(?:en|es|pt|fr|de|it|ru|id|vi|th|tr|ar|ja|ko|zh|pl)(?:-[a-z0-9]{2,4})?';
 /** "Chapter" in addresses: English, Spanish, Portuguese, French, German, Italian, Indonesian, Turkish, Vietnamese, Polish, Russian. */
 export const WORD = 'chapter|chap|ch|episode|ep|capitulo|cap|chapitre|kapitel|capitolo|bab|bolum|chuong|rozdzial|glava';
-const TITLE_CHAPTER = new RegExp(`(?<![\\p{L}\\p{N}])(?:${WORD}|rozdział|глава|الفصل|ตอนที่|第)[\\s.:_#-]{0,3}(\\d{1,5}(?:[.,]\\d{1,2})?)(?!\\d)(\\s*[-–~]\\s*\\d)?|(?<![\\d.])(\\d{1,5}(?:\\.\\d{1,2})?)\\s?(?:화|話|话)`, 'iu');
+/** The same where only the address says so: "/shop/baseball-cap-5" is no chapter. */
+export const SURE_WORD = WORD.replace('cap|', '(?<![-_])cap|').replace('bab|', '(?<![-_])bab|');
+// (第2季, 第5巻: a season, a volume; "latest chapter 3 hours ago": a time; group 2: "1-179" and "1 - 179 | Site" are lists, "6 - 100 Days Later" is a chapter's name)
+const TITLE_CHAPTER = new RegExp(`(?<![\\p{L}\\p{N}])(?:${WORD}|rozdział|глава|الفصل|ตอนที่|第)[\\s.:_#-]{0,3}(\\d,\\d{3}|\\d{1,5}(?:[.,]\\d{1,2})?)(?![\\d]|\\s*[季期巻卷部]|\\s+(?:sec|min|hour|day|week|month|year)[a-z]*\\s+ago)([-–~]\\d|\\s*[-–~]\\s*\\d+(?=\\s*(?:$|[|()\\[\\],–—-]|(?:free|online|raws?|english|manga|read)(?![a-z]))))?|(?<![\\d.])(\\d{1,5}(?:\\.\\d{1,2})?)\\s?(?:화|話|话)`, 'giu');
 
-/** The chapter a title names ("Solo Chapter 5", "Capítulo 5", "5화"), or null; "Chapter 1-179" is a list. */
+const unaccented = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+/** The chapter a title names ("Solo Chapter 5", "Capítulo 5", "5화"), or null; "Chapter 1-179" is a list, and two different ones ("Re:Zero Chapter 3 Chapter 12") say nothing. */
 export function titleChapter(t) {
-  const m = TITLE_CHAPTER.exec(String(t ?? '').slice(0, 500).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC'));
-  return m && !m[2] ? Number((m[1] ?? m[3]).replace(',', '.')) : null;
+  const all = [...unaccented(String(t ?? '').slice(0, 500)).matchAll(TITLE_CHAPTER)];
+  const said = new Set(all.map((m) => (m[2] ? null : Number((m[1] ?? m[3]).replace(/,(?=\d{3})/, '').replace(',', '.')))));
+  return said.size === 1 ? [...said][0] : null;
 }
 
 /** The names in a title, without its chapter: "Read Solo Chapter 5 online | Site" -> ["Solo", "Site"]. */
-export const titleNames = (t) => String(t ?? '').slice(0, 500).split(/\s+[-|–—:·]+\s+|:\s/)
-  .map((x) => { const m = TITLE_CHAPTER.exec(x); return (m ? x.slice(0, m.index) : x).replace(/^read\s+/i, '').trim(); }).filter(Boolean);
+export const titleNames = (t) => String(t ?? '').slice(0, 500).normalize('NFC').split(/\s+[-|–—:·]+\s+|:\s/)
+  .map((x) => { const i = unaccented(x).search(TITLE_CHAPTER); return (i >= 0 ? x.slice(0, i) : x).replace(/^read\s+/i, '').trim(); }).filter(Boolean);
 
 // ---- the parts of an address --------------------------------------------------------------
 
@@ -25,9 +30,10 @@ export const dropHash = (url) => (ROUTED.test(url) ? String(url) : String(url).s
 export const routeOf = (u) => (ROUTED.test(u.href) ? u.pathname + u.hash : u.pathname);
 
 // a path that names no series: "/webtoon/detail", "/read.php"; what comes after the ? says which one it is
-const PLAIN = new RegExp(`^(?:/(?:${LANG}|manga|manhwa|manhua|comics?|series|webtoons?|toons?|titles?|novels?|lists?|details?|view(?:er)?|read(?:er)?|watch|show|index|home|chapters?|episodes?|ch|ep)(?:\\.[a-z]{2,5})?)*/?$`, 'i');
+const PLAIN = new RegExp(`^(?:/(?:${LANG}|manga|manhwa|manhua|comics?|series|webtoons?|toons?|titles?|novels?|lists?|details?|view(?:er)?|read(?:er)?|watch|show|index|home|chapters?|episodes?|${WORD}|c|serie|komik|baca|leer|ler|lector|leitor|lire|app|news|blog|posts?|articles?|forums?|threads?)(?:\\.[a-z]{2,5})?)*/?$`, 'i');
 export const plainPath = (path) => PLAIN.test(path);
-const CHAPTER_PARAM = /[?&](?:(?:chapter|episode)(?:[-_]?(?:no|num|number))?|chap|ch|ep|no|c)=(\d{1,5}(?:[.-]\d{1,2})?)(?=&|$)/i;
+const CHAPTER_KEY = '[?&](?:(?:chapter|episode)(?:[-_]?(?:no|num|number))?|chap|ch|ep|no|c)=';
+const CHAPTER_PARAM = new RegExp(`${CHAPTER_KEY}(\\d{1,5}(?:[.-]\\d{1,2})?)(?=&|$)`, 'i');
 const SERIES_PARAM = /[?&]((?:(?:manga|series|title|comic|webtoon|toon|book|work)[-_]?(?:id|no|slug)|id)=[\w-]{1,100})(?=&|$)/i;
 const SERIES_NAME = /[?&]((?:manga|series|title|comic|webtoon|slug)=([\w-]{1,100}))(?=&|$)/i; // (alone, "?title=solo" is a search)
 
@@ -46,6 +52,9 @@ export function querySeries(u) {
 /** The series' address, from one of its chapters' there: without the chapter. */
 export const withoutChapter = (href) => dropHash(href).replace(CHAPTER_PARAM, (m) => (m[0] === '?' ? '?' : '')).replace(/\?&?$/, '').replace('?&', '?');
 
+/** Under a series, but none of its chapters, whatever number their text has. */
+export const NO_CHAPTER = /\/(?:comments?|reviews?|discussions?|report)(?:\/|$)/i;
+
 const ID_PAGE = /^\/(?:chapters?|episodes?|read|viewer?)\/\d{3,}\/?$/i; // "/chapter/363822?source=user": another source may number another chapter so
 /** What tells a page from the site's others: its path, and what follows the ? where the path names nothing but an id (not a page number, nor where you came from). */
 export function pageOf(u) {
@@ -55,10 +64,12 @@ export function pageOf(u) {
 
 // ---- a chapter's number in its address -----------------------------------------------------
 
+const BEFORE = new RegExp(`(?:/|${CHAPTER_KEY}|[/_-](?:${WORD}|c)[-_.]?)$`, 'i');
+const AFTER = new RegExp(`^(?:\\.\\w{2,5}|/(?:\\d{1,4}|${LANG}|viewer|all-pages|full)|&[^#]*)?$`, 'i');
 const trim = (at) => at.replace(/\/+$/, '');
 /**
  * What stands before and after chapter `chap` in its address: "/manga/x/5" is chapter 5, so "/manga/x/6" is chapter 6.
- * Null where the number isn't there, stands in a name ("/level-5-hero"), is there twice, or may be an id ("/chapter/5").
+ * Null where the number isn't there, stands in a name ("/level-5-hero"), is there twice, or may be an id ("/chapter/5", "?id=5"). Not its comments ("/5/comments").
  */
 export function shapeOf(at, chap) {
   const n = String(chap);
@@ -66,7 +77,7 @@ export function shapeOf(at, chap) {
   const all = [...trim(at).matchAll(new RegExp(`(?<![\\d.])0*${n.replace('.', '[.-]')}(?!\\d|[.-]\\d)`, 'g'))];
   if (all.length !== 1) return null;
   const pre = at.slice(0, all[0].index), post = trim(at).slice(all[0].index + all[0][0].length);
-  if (!new RegExp(`(?:[/=]|[/_-](?:${WORD}|c)[-_.]?)$`, 'i').test(pre) || !/^(?:\.\w{2,5}|\/\w{1,10}|&[^#]*)?$/.test(post)) return null;
+  if (!BEFORE.test(pre) || !AFTER.test(post)) return null;
   return pre.endsWith('/') && plainPath(pre.replace(/^\/#!?/, '')) ? null : { pre, post };
 }
 /** The chapter an address is by such a shape, or null. */
@@ -74,7 +85,7 @@ export function byShape(at, shape) {
   const a = trim(at);
   if (!shape || a.length <= shape.pre.length + shape.post.length || !a.startsWith(shape.pre) || !a.endsWith(shape.post)) return null;
   const n = a.slice(shape.pre.length, a.length - shape.post.length);
-  return /^\d{1,5}(?:[.-]\d{1,2})?$/.test(n) ? Number(n.replace('-', '.')) : null;
+  return /^\d{1,4}(?:[.-]\d{1,2})?$/.test(n) && parseInt(n, 10) < 5000 /* (an id) */ ? Number(n.replace('-', '.')) : null;
 }
 
 // ---- what pages said, for this browser session ---------------------------------------------

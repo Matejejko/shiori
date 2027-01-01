@@ -117,6 +117,8 @@ export function openEditor(id, msg = h('span', { class: 'small', attrs: { role: 
     try {
       await saveForm();
       const r = await send('move', { id, url: f.moveUrl.value });
+      // typed on meanwhile: saved to the series as moved
+      if (msg.isConnected) { f.moveUrl.value = ''; dlg.seriesId = id = r.id; if (dlg.isDirty()) await saveForm(); }
       // closed meanwhile, or another series' window: left alone. This series opened again: shown as moved, unless you typed in it
       const here = dlg.open && (msg.isConnected || (dlg.seriesId === id && !dlg.isDirty()));
       if (here) dlg.close();

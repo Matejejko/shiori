@@ -35,7 +35,7 @@
 // releases.applyChapters). It lives in Shiori's storage and library.json, next to the entries (never inside them).
 
 import { withField, usableEntry } from './mangapin.js';
-import { slugKey, getAdapter } from './adapters.js';
+import { slugKey, getAdapter, idIn } from './adapters.js';
 import { SEEN_MAX, SEEN_TTL } from './tracker.js';
 
 const GROUP = new Set(['progress', 'latest', 'next', 'ts']);
@@ -372,15 +372,15 @@ export function mergeLibraries(base, other) {
   // you deleted the series after a folded copy was last read or edited (on a device that was off since): that copy stays
   // deleted too, also when you have pinned the series again (merged into the new pin, its old chapter came back)
   const deleted = new Map();
-  for (const { e, at } of Object.values(trash)) if (e) deleted.set(seriesKey(e), Math.max(at, num(deleted.get(seriesKey(e)))));
+  for (const { e, at } of Object.values(trash)) if (e) deleted.set(foldKey(e), Math.max(at, num(deleted.get(foldKey(e)))));
   // (e.ts is no measure of that: a release check raises it too)
   const touched = ({ entry: e, meta: m }) => Object.values(m.f ?? {}).reduce((t, x) => Math.max(t, x), Math.max(m.r, num(e.progress?.ts)));
-  for (const [id, m] of dead) if (touched(m) < num(deleted.get(seriesKey(m.entry)))) dead.delete(id);
   // restored here while the other side's trash had a chapter read since: that chapter joins the restored series
   for (const id of folds) if (trash[id]?.gone !== undefined) for (const src of [base, other]) {
     const e = src.trash?.[id]?.e;
     if (usableEntry(e)) { const d = dead.get(id); dead.set(id, d ? mergeEntry(d.entry, d.meta, e, { r: 0 }) : { entry: e, meta: { r: 0 } }); }
   }
+  for (const [id, m] of dead) if (touched(m) < num(deleted.get(foldKey(m.entry)))) dead.delete(id); // (after the loop above: what it adds may be deleted since, too)
   dedupeSeries(entries, meta, tombs, dead, folds);
   for (const [id, v] of Object.entries(trash)) if (v.e && entries.has(id)) trash[id] = { at: v.at, gone: v.at }; // live again (a replace import): not in the trash
   const [first, second] = num(other.layoutTs) > num(base.layoutTs) ? [other, base] : [base, other];
@@ -401,6 +401,9 @@ export function mergeLibraries(base, other) {
  */
 export const seriesKey = (e) => { const k = slugKey(e.siteId, e.slug); return k ? `${e.siteId}|${k}` : `id:${e.id}`; };
 
+/** The same, for folding two into one: on a site Shiori doesn't know, ?titleId=1 and ?titleId=2 are two series, also where their path is one. */
+const foldKey = (e) => seriesKey(e) + (getAdapter(e.siteId) ? '' : idIn(e.url).toLowerCase().split('&').sort().map((x) => `|${x}`).join(''));
+
 /**
  * Never keep two entries for one series (two devices pinned it, or an import brought it in
  * under another id): the smallest live id survives — every device picks the same one — the
@@ -413,7 +416,7 @@ export const seriesKey = (e) => { const k = slugKey(e.siteId, e.slug); return k 
 export function dedupeSeries(entries, meta, tombs, dead = new Map(), folds = new Set()) {
   const groups = new Map();
   for (const [id, e] of entries) {
-    const k = seriesKey(e);
+    const k = foldKey(e);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(id);
   }
@@ -436,7 +439,7 @@ export function dedupeSeries(entries, meta, tombs, dead = new Map(), folds = new
   }
   for (const [id, m] of [...dead].sort((a, b) => cmp(a[0], b[0]))) {
     if (!folds.has(id)) continue;
-    const ids = groups.get(seriesKey(m.entry));
+    const ids = groups.get(foldKey(m.entry));
     if (ids && ids[0] !== id) fold(ids[0], m.entry, m.meta);
   }
 }

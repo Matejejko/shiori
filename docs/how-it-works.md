@@ -73,7 +73,7 @@ offer no WebDAV: each would need its own sign-in (OAuth) and sync code.
   time, never before the delete, so the winner also expires last); every device drops what is 30 days old;
   an id that is live again (a *replace* import) leaves the trash, and goes back in if deleted again. Restore makes a new id, keeps the old
   one's tombstone and folds the old id into the new one (below): what you read on a device that still holds the old copy is
-  not lost. If that device syncs before the Restore, its further chapter goes to the trash with the series (of two copies of
+  not lost, unless you read another chapter on this one after it (then Restore's chapter stands). If that device syncs before the Restore, its further chapter goes to the trash with the series (of two copies of
   one delete, the furthest chapter wins; a Shiori up to 0.8.2 may pick the other, so while one of your computers still has
   one, both can upload that chapter in turn: nothing in your library changes). Restore is refused when the series is in
   the library again. A chapter you read since the delete
@@ -411,7 +411,8 @@ The chapter to continue with comes from what Shiori knows, else from the series 
 wrong one. × makes the box small; ☰ → **Settings** turns it off.
 
 It lives in a closed shadow root in the extension's isolated world: the page can't restyle its inside (it can still
-hide or cover the box, which sits in the page; Shiori refuses to act while the box is made invisible), and a script
+hide or cover the box, which sits in the page; Shiori refuses to act while the box is made see-through or hidden, but doesn't notice something laid over it or a colour filter
+on the whole page), and a script
 can't press its buttons. In Chrome the page can't read it either. **In Firefox it can**, once your mouse passes over it
 (in Firefox 128 also without): your progress there, the name after *Next:*, and your folder names while Pin or Edit is
 open; turning the box off shows it nothing. The box's actions (Pin, Edit, Save ch N, Move) only ever act on the series of

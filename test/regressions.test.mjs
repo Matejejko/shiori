@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { FIXTURES, exportFixtures, storeContent, mangapinContent } from './helpers.mjs';
 import { Store, MemoryArea } from '../src/lib/store.js';
 import { WebDav } from '../src/lib/webdav.js';
-import { syncOnce } from '../src/lib/sync.js';
+import { syncOnce, listBackups, readBackup, fromDoc } from '../src/lib/sync.js';
 import { planImport, setProgress, deleteEntry, emptyLibrary, addEntry, formPatch, folderDates, editEntry, isUnread, sameTitles, maybeSame, keepOne } from '../src/lib/library.js';
 import { locate, seriesOf, trackVisit, pageInfo, nextUp } from '../src/lib/tracker.js';
 import { isBlockedPage } from '../src/lib/releases.js';
@@ -1873,4 +1873,29 @@ test('a cover cut off on the server is uploaded again by a computer that has it'
   const l = await A.loadLibrary(); editEntry(l, 'Xxxxxxxxx1', { score: 8 }); await A.saveLibrary(l);
   assert.equal((await syncOnce({ store: A, dav: dav() })).coversUp, 1);
   assert.equal(s.files.get([...s.files.keys()].find((k) => k.includes('covers/'))).body.length, 100);
+});
+
+test('a daily copy whose upload broke off is taken again; an import while it is taken still gets its own; two settings saved at once both stay', async () => {
+  const srv = fakeDav(), store = new Store(new MemoryArea());
+  let cut = false, meanwhile = null;
+  const dav = new WebDav({ url: srv.root, user: srv.user, token: srv.token, fetch: async (u, i) => {
+    if (cut && i.method === 'PUT' && /backups/.test(u)) { cut = false; await srv.fetch(u, { ...i, body: i.body.slice(0, 200) }); throw new TypeError('connection lost'); } // (the server keeps the half)
+    if (meanwhile && i.method === 'MKCOL' && /backups/.test(u)) { const f = meanwhile; meanwhile = null; await f(); }
+    return srv.fetch(u, i);
+  } });
+  const pin = (id) => store.withLock(async () => { const l = await store.loadLibrary(); addEntry(l, { id, siteId: 'arena', slug: id, name: id, folder: 1, progress: { chap: 1, ts: 1 }, ts: 1, createTs: 1 }, 1); await store.saveLibrary(l); });
+  const copies = () => listBackups(dav);
+  await pin('AAAAAAAAA1'); await syncOnce({ store, dav });
+  cut = true; await pin('AAAAAAAAA2'); await syncOnce({ store, dav });
+  assert.ok((await store.getSyncState()).snapError);
+  await pin('AAAAAAAAA3'); await syncOnce({ store, dav });
+  assert.equal((await store.getSyncState()).snapError, null);
+  const [day] = await copies();
+  assert.ok(fromDoc(await readBackup(dav, day.name, day.size)).entries.size >= 1);
+  await store.setSyncState({ snapDay: null }); await pin('AAAAAAAAA4');
+  meanwhile = () => store.setSyncState({ snapNext: true });
+  await syncOnce({ store, dav }); await pin('AAAAAAAAA5'); await syncOnce({ store, dav });
+  assert.equal((await copies()).filter((b) => /before-import/.test(b.name)).length, 1);
+  await Promise.all([store.setConfig({ theme: 'dark' }), store.setConfig({ unreadMin: 3 })]);
+  assert.deepEqual([(await store.getConfig()).theme, (await store.getConfig()).unreadMin], ['dark', 3]);
 });

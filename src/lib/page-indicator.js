@@ -154,10 +154,11 @@ export function renderPageIndicator(info) {
 `;
 
   // b.press (seen by this script only, not by the page): the button's work, for this box's own use
-  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.press = (e) => { st.mouse = e?.detail > 0; if (!b.disabled) onClick(e); }; b.addEventListener('click', (e) => { if (e.isTrusted) b.press(e); }); return b; };
+  const button = (text, cls, act, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.act = act; b.press = (e) => { st.mouse = e?.detail > 0; if (!b.disabled) onClick(e); }; b.addEventListener('click', (e) => { if (e.isTrusted && e.detail < 2) b.press(e); }); /* (a double click: the box may be redrawn by the second, another button under it) */ return b; };
   const link = (text, cls, act, url) => {
     const a = el('a', cls, text); a.href = url; a.dataset.act = act;
-    if (act === 'continue' || act === 'next') a.addEventListener('click', (e) => { if (panel) { e.preventDefault(); viaReader(); } });
+    a.addEventListener('click', (e) => { if (e.detail > 1) e.preventDefault(); }); // (as above)
+    if (act === 'continue' || act === 'next') a.addEventListener('click', (e) => { if (e.detail > 1) return; if (panel) { e.preventDefault(); viaReader(); } });
     return a;
   };
   // the site's own chapter list (its reader asks the site for the chapters around this one, every group):

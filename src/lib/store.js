@@ -190,10 +190,12 @@ export class Store {
     return { ...DEFAULT_CFG, ...(cfg || {}) };
   }
   async setConfig(patch) {
-    const cfg = { ...(await this.getConfig()), ...patch };
-    delete cfg.token; // never let the token land in cfg
-    await this.area.set({ cfg });
-    return cfg;
+    return this._serial(async () => {
+      const cfg = { ...(await this.getConfig()), ...patch };
+      delete cfg.token; // never let the token land in cfg
+      await this.area.set({ cfg });
+      return cfg;
+    });
   }
   /** Random id of this browser profile (the reading log counts per device). Never synced as a secret. */
   async deviceId() {

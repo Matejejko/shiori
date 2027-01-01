@@ -3,10 +3,10 @@
 import { MAX_PATH, matchUrl, entrySlug, matchChapterForSeries, slugKey, chapterUrl, seriesUrl, liveUrl, getAdapter, urlsIn, idsDiffer } from './adapters.js';
 import { setProgress, isUnread } from './library.js';
 import { withField } from './mangapin.js';
-import { LANG, WORD, dropHash, routeOf, pageOf, plainPath, queryChapter, querySeries, shapeOf, byShape, lesson, teach, titleChapter, titleNames } from './shapes.js';
+import { LANG, WORD, SURE_WORD, NO_CHAPTER, dropHash, routeOf, pageOf, plainPath, queryChapter, querySeries, shapeOf, byShape, lesson, teach, titleChapter, titleNames } from './shapes.js';
 
 // "chapter-10-5", "ch_10", "ep10", also "chapter/10" (a slash only after the whole word), and "/c010"
-const CHAP_IN_PATH = new RegExp(`(?:^|[/_-])(?:(?:${WORD})[-_ .]?|(?:chapter|episode)/|(?<=/)c(?=\\d+(?:\\.\\d+)?(?:/|$)))(\\d{1,5}(?:[.-]\\d{1,2})?)(?=$|[/?#_.-])`, 'i');
+const CHAP_IN_PATH = new RegExp(`(?:^|[/_-])(?:(?:${SURE_WORD})[-_ .]?|(?:chapter|episode)/|(?<=/)c(?=\\d+(?:\\.\\d+)?(?:/|$)))(\\d{1,5}(?:[.-]\\d{1,2})?)(?=$|[/?#_.-])`, 'i');
 
 const bareHost = (h) => h.replace(/^www\./, '');
 /** A page's links, up to what takes about half a second to read (see MAX_PATH): thousands of long made-up ones froze the background. */
@@ -102,7 +102,8 @@ export function locator(lib) {
     try { path = decodeURI(path); } catch { /* keep raw */ }
     // what the page said it is, unless it is a series' own page
     for (const { e, s } of list) if (s.includes('?') && s === bareAt) return { entry: e, match: { siteId: e.siteId, slug: e.slug, kind: 'series', generic: true } }; // (a page noted by hand)
-    if (told && !list.some((x) => x.paths.includes(path.replace(/\/+$/, '')))) for (const { e, q: its, paths } of list) if (its === told.slug || paths.includes(told.slug)) return chapterOf(e, told.chap);
+    const toldPath = told && decoded(told.slug); // ("/caf%C3%A9", as the paths)
+    if (told && !list.some((x) => x.paths.includes(path.replace(/\/+$/, '')))) for (const { e, q: its, paths } of list) if (its === told.slug || paths.includes(toldPath)) return chapterOf(e, told.chap);
     if (q) for (const { e, q: its } of list) if (its === q) { const chap = queryChapter(u); return chap === null ? { entry: e, match: { siteId: e.siteId, slug: e.slug, kind: 'series', generic: true } } : chapterOf(e, chap); }
     let best = null, other = null; // other: only where nothing is under a series' own path; false: more than one could be it
     // shortcut: every link checks each series pinned on its host; index the paths if one host holds thousands
@@ -132,6 +133,7 @@ export function locator(lib) {
   };
 }
 
+const decoded = (path) => { try { return decodeURI(path); } catch { return path; } };
 const SIDE_STORY = /^\/(?:side[-_]?stor(?:y|ies)|spin[-_]?offs?|extras?|bonus|specials?|omake)[-_/]/i;
 // what follows the series path in the address of one of its own chapters (aside: "/season-2-chapter-5", which may be another 5 than "/chapter-5")
 const OWN_CHAPTER = new RegExp(`^[-_/](?:vol(?:ume)?[-_.]?\\d{1,3}/|[a-z]{2}/)?(?:${WORD}|c(?=\\d))(?![a-z])`, 'i');
@@ -212,7 +214,7 @@ export function nextUp(lib, folder, exceptId, min = 1) {
 // a site's list of its series (/manga/, /series, /en/, /en/manga/…) is none of them: as a series it would take over every one under it
 const LIST_PATH = new RegExp(`^/(?:${LANG}|(?:${LANG}/)?(?:manga|manhwa|manhua|comics?|series|webtoons?|titles?|read|novels?))$`, 'i');
 // (and what may follow it: a page of the chapter, /2, /p/2, /page-2, /2.html, /all-pages, or its language, /en)
-const GENERIC_CHAPTER_TAIL = new RegExp(`[-_/](?:(?:(?:${WORD})[-_ .]?|(?:chapter|episode)/)\\d[^/]*|(?<=/)c\\d+(?:\\.\\d+)?)(?:/(?:p/|page[-/]?)?\\d{1,4}(?:\\.html?)?|/all-pages|/[a-z]{2})?/?$`, 'i');
+const GENERIC_CHAPTER_TAIL = new RegExp(`[-_/](?:(?:(?:${SURE_WORD})[-_ .]?|(?:chapter|episode)/)\\d[^/]*|(?<=/)c\\d+(?:\\.\\d+)?)(?:/(?:p/|page[-/]?)?\\d{1,4}(?:\\.html?)?|/all-pages|/[a-z]{2})?/?$`, 'i');
 const VIEWER_TAIL = /\/(?:[^/]*[-_])?(?:chapter|chap|ch|episode|ep)[-_.]?\d[^/]*\/viewer\/?$/i; // webtoons: /<series>/season-3-ep-200/viewer
 const VOLUME = /\/vol(?:ume)?[-_.]?\d{1,3}$/i; // /<series>/volume-2/chapter-12
 export const SEEN_MAX = 100;
@@ -241,6 +243,7 @@ export function seriesOf(url) {
   if (up !== slug && !plainPath(up.replace(/^\/#!?/, ''))) slug = up;
   // ("/manga/chapter-2-life": not chapter 2 of the list, but a series with a title like that)
   if (LIST_PATH.test(slug.replace(/^\/#!?(?=\/)/, ''))) return tail && /\/[^/]*\d[-_][a-z][^/]*\/?$/i.test(tail[0]) ? { siteId: u.hostname, slug: path.replace(/\/+$/, ''), chap: null, chapSlug: undefined, generic: true } : null;
+  if (tail && /^\/[^/]+$/.test(slug) && plainPath(slug)) return null; // ("/app/chapter/5": the site's own folder)
   // the number from that chapter part, where there is one: a series named "ch-3-boys" is not on chapter 3
   const chap = genericChapter(tail ? tail[0] : path);
   return { siteId: u.hostname, slug, chap, chapSlug: chap === null ? undefined : at, generic: true };
@@ -274,8 +277,11 @@ export function chapterSeries(s, html, url) {
 
 const normal = (t) => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 const ID_PIECE = /^(?=.*\d)(?:\d{3,}|[0-9a-z]{8,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i; // "98121", "9f8c2a7b", a UUID; not "solo-leveling-2"
-const READER = /\/(?:chapters?|episodes?|ch|ep|read(?:er)?|view(?:er)?|watch)(?:[/.]|$)/i; // (else an id may be a series' own)
-const SERIES_PAGE = /^\/(?:manga|manhwa|manhua|comics?|series|webtoons?|toons?|titles?|novels?)\/[^/]+(?:\/[^/]+)?\/?$/i;
+const READER = new RegExp(`/(?:chapters?|episodes?|${WORD}|read(?:er)?|view(?:er)?|watch|baca|leer|ler|lector|leitor|lire)(?:[/.]|$)`, 'i'); // (else an id may be a series' own)
+// a site's own lists and menus: never a series ("/manga/top-100" is one, "/manga/top-floor-hero" is not)
+const MENU_PAGE = /\/(?:genres?|generos?|tags?|categor(?:y|ies)|browse|search|authors?|artists?|users?|groups?|teams?|types?|status|years?|pages?|top|latest|popular|forums?|threads?|news|blog)(?:-\d+)?(?:\/|$)/i;
+const MENU_NAME = /^(?:manga|manhwa|manhua|comics?|webtoons?|novels?|home|series|chapters?|latest|popular|all|browse)$/i;
+const SERIES_PAGE = /^\/(?:manga|manhwa|manhua|comics?|series?|komik|webtoons?|toons?|titles?|novels?)\/[^/]+(?:\/[^/]+)?\/?$/i;
 const STARTS_CHAPTER = new RegExp(`^\\s*(?:${WORD})[\\s.:#-]{0,3}\\d`, 'i');
 /** The series path of a chapter address, from what stands before the chapter's number ("/read/x/en/0/" -> "/read/x"), or null where that names none. */
 function seriesBefore(pre) {
@@ -283,6 +289,7 @@ function seriesBefore(pre) {
   const slug = [path.replace(new RegExp(`/${LANG}(?:/\\d{1,3})?$`, 'i'), ''), path].find((p) => p && !plainPath(p.replace(/^\/#!?/, '')));
   return slug ?? null;
 }
+const LEARN_PATH = 500; // longer addresses teach nothing: thousands of them froze the background and filled the session's storage
 /**
  * Learn from a page of a site Shiori doesn't know which chapter it is, where only its title says so, and which chapters
  * it links ("Chapter 5" at /manga/x/98121): seriesOf and locate know them from then on (shapes.js). `typed`: the chapter
@@ -294,11 +301,11 @@ function seriesBefore(pre) {
 export function learnPage(url, { titles = [], links = [], now = [], typed } = {}) {
   let u;
   try { u = new URL(url); } catch { return false; }
-  if (!/^https?:$/.test(u.protocol) || matchUrl(url) || trackerHost(u.hostname) || pageOf(u).length > MAX_PATH) return false;
+  if (!/^https?:$/.test(u.protocol) || matchUrl(url) || trackerHost(u.hostname) || pageOf(u).length > LEARN_PATH) return false;
   // (5000 and up after "chapter" is an id: no series has as many)
   const sure = (s) => !!s && s.slug !== '/' && isNum(s.chap) && s.chap < 5000;
   const at = pageOf(u), here = seriesOf(url), reader = READER.test(routeOf(u));
-  const its = links.slice(0, 3000).flatMap(([href, text]) => { try { const l = new URL(href); return l.hostname === u.hostname && pageOf(l).length <= MAX_PATH && pageOf(l) !== at ? [{ u: l, text }] : []; } catch { return []; } });
+  const its = links.slice(0, 3000).flatMap(([href, text]) => { try { const l = new URL(href); return l.hostname === u.hostname && pageOf(l).length <= LEARN_PATH && pageOf(l) !== at ? [{ u: l, text }] : []; } catch { return []; } });
   // the series a reader's page links back to: the one named in its own address too (/read/4UIh/HSrXAc, /manga/4UIh)
   const own = routeOf(u).split('/').slice(2), homes = reader ? its.flatMap((l) => { const s = SERIES_PAGE.test(l.u.pathname) && seriesOf(l.u.href); return s && s.chap === null ? [{ slug: s.slug, text: l.text }] : []; }).sort((a, b) => a.slug.length - b.slug.length) : [];
   const shared = homes.find((h) => h.slug.split('/').slice(2).some((x) => x.length > 2 && own.includes(x)))?.slug ?? null;
@@ -308,15 +315,18 @@ export function learnPage(url, { titles = [], links = [], now = [], typed } = {}
   let learnt = false;
   if (isNum(n) && !(sure(here) && here.chap === n) && !(sure(here) && (shapeOf(at, here.chap) || genericChapter(at) === here.chap || queryChapter(u) !== null))) {
     const shape = shapeOf(at, n), parent = routeOf(u).replace(/\/+$/, '').replace(/\/[^/]*$/, ''), last = routeOf(u).replace(/\/+$/, '').slice(parent.length + 1);
-    let slug = shape && !shape.pre.includes('?') ? seriesBefore(shape.pre) : null;
+    // (one folder alone may be the site's own, "/baca/98121": a series only where the page links it by the name in its title)
+    const names = titles.flatMap(titleNames).map(normal).filter((x) => x && !MENU_NAME.test(x));
+    const sole = (s) => (!s || typed !== undefined || s.replace(/^\/#!?/, '').lastIndexOf('/') > 0 || its.some((l) => routeOf(l.u).replace(/\/+$/, '') === s && names.includes(normal(l.text))) ? s : null);
+    let slug = shape && !shape.pre.includes('?') ? sole(seriesBefore(shape.pre)) : null;
     if (!slug && typed === undefined) slug = shared;
     if (!slug && typed === undefined) {
       const id = reader && (ID_PIECE.test(last) || (u.search && plainPath(u.pathname) && /=[\w-]*\d/.test(u.search)));
-      if (ID_PIECE.test(last)) slug = seriesBefore(`${parent.replace(/\/(?:read|chapters?|episodes?|viewer)$/i, '')}/`);
+      if (ID_PIECE.test(last)) slug = sole(seriesBefore(`${parent.replace(/\/(?:read|chapters?|episodes?|viewer)$/i, '')}/`));
       // "/chapter/98121": the link with exactly the name in the title is its series ("Solo 2" is not "Solo")
       if (!slug && id) {
-        const named = its.map((l) => ({ name: normal(l.text), s: seriesOf(l.u.href) })).filter(({ name, s }) => name && s && s.slug !== '/' && !isNum(s.chap));
-        for (const t of titles.flatMap(titleNames)) slug ??= named.find(({ name }) => name === normal(t))?.s.slug ?? null;
+        const named = its.map((l) => ({ name: normal(l.text), s: seriesOf(l.u.href) })).filter(({ name, s }) => name && s && s.slug !== '/' && !isNum(s.chap) && !MENU_PAGE.test(s.slug));
+        for (const t of names) slug ??= named.find(({ name }) => name === t)?.s.slug ?? null;
         // no name: its only series, where the link says the same chapter (mangadot.net: "Ch. 1")
         if (!slug && homes.every((h) => h.slug === homes[0].slug || h.slug.startsWith(`${homes[0].slug}/`)) && homes.some((h) => titleChapter(h.text) === n)) slug = homes[0].slug;
       }
@@ -330,6 +340,7 @@ export function learnPage(url, { titles = [], links = [], now = [], typed } = {}
   for (const l of its) {
     const chap = titleChapter(l.text), path = pageOf(l.u);
     if (chap === null || sure(seriesOf(l.u.href))) continue;
+    if (NO_CHAPTER.test(path.replace(s.slug, ''))) continue;
     const under = path.startsWith(`${s.slug}/`), shape = shapeOf(path, chap);
     if (!under && !(name.length > 2 && !s.slug.startsWith('/?') && path.split('/').includes(name))) continue;
     const slug = under ? s.slug : shape ? seriesBefore(shape.pre) : READER.test(path) ? s.slug : null; // (an id, next to the series' own: /read/4UIh/1QOdT5)
@@ -341,9 +352,9 @@ export function learnPage(url, { titles = [], links = [], now = [], typed } = {}
 export const worthLearning = (url, title) => !matchUrl(url) && (titleChapter(title) !== null || genericCandidate(url, title));
 
 /** The page of the series `slug` among a page's links: itself, else one of its name (its chapters may be at /read/x, it at /title/x). */
-export function seriesLink(slug, links) {
-  const name = slug.slice(slug.lastIndexOf('/')), all = links.filter((l) => { const s = seriesOf(l); return s && s.chap === null && (s.slug === slug || s.slug.endsWith(name)); });
-  return all.find((l) => seriesOf(l).slug === slug) ?? all[0] ?? null;
+export function seriesLink(slug, links, siteId) {
+  const name = slug.slice(slug.lastIndexOf('/')), all = links.filter((l) => { const s = seriesOf(l); return s && s.siteId === siteId && s.chap === null && !MENU_PAGE.test(s.slug) && (s.slug === slug || s.slug.endsWith(name)); });
+  return all.find((l) => seriesOf(l).slug === slug) ?? all.find((l) => SERIES_PAGE.test(new URL(l).pathname)) ?? all[0] ?? null;
 }
 
 /**
@@ -399,8 +410,8 @@ export function genericPage(url, page) {
   if (chaps.size >= 2) return true;
   // its chapters, where their links don't say which they are: /series/x/201 under it, or ids elsewhere (/manga/26226 and /chapter/363822;
   // not for /manga/latest, a list of many series)
-  const numbered = /\d/.test(s.slug.slice(s.slug.lastIndexOf('/')));
-  const listed = new Set(readable(page.links).filter((l) => { try { const u = new URL(l), p = u.pathname.replace(/\/+$/, ''); return u.hostname === s.siteId && (p.startsWith(`${s.slug}/`) ? /^\d+(?:\.\d+)?$/.test(p.slice(s.slug.length + 1)) : numbered && SERIES_PAGE.test(s.slug) && /^\/(?:chapters?|episodes?)\/\d{3,}$/i.test(p)); } catch { return false; } }));
+  const own = SERIES_PAGE.test(s.slug) && !MENU_PAGE.test(s.slug), numbered = /^(?:\d+|(?=.*\d)[0-9a-z]{8,})$/i.test(s.slug.slice(s.slug.lastIndexOf('/') + 1));
+  const listed = new Set(!own ? [] : readable(page.links).filter((l) => { try { const u = new URL(l), p = u.pathname.replace(/\/+$/, ''); return u.hostname === s.siteId && (p.startsWith(`${s.slug}/`) ? /^\d+(?:\.\d+)?$/.test(p.slice(s.slug.length + 1)) : numbered && /^\/(?:chapters?|episodes?)\/\d{3,}$/i.test(p)); } catch { return false; } }));
   return listed.size >= 2;
 }
 

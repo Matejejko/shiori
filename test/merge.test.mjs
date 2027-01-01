@@ -408,3 +408,22 @@ test('a series deleted and pinned again stays as pinned: the old chapter of a fo
   setProgress(pc2, 'BBBBBBBBB1', 90, { now: Date.now() + 1000 });
   for (const m of [mergeLibraries(one, pc2), mergeLibraries(pc2, one)]) assert.deepEqual([...m.entries.values()].map((e) => [e.id, e.progress.chap]), [['CCCCCCCCC1', 90]]);
 });
+
+test('deleted, restored, deleted again and pinned afresh: a computer off since the first delete does not bring the old chapter back', () => {
+  const copy = (id, chap, ts) => ({ ...baseEntry(ts), id, progress: { chap, ts }, createTs: ts }), T = Date.now() - 10 * 86400e3, at = (d) => T + d * 86400e3;
+  const one = emptyLibrary(); addEntry(one, copy('AAAAAAAAA1', 50, T), T);
+  trashEntry(one, 'AAAAAAAAA1', at(1));
+  const two = structuredClone(one);
+  trashEntry(one, restoreEntry(one, 'AAAAAAAAA1', at(2)), at(3));
+  addEntry(one, copy('ZZZZZZZZZ1', 1, at(4)), at(4));
+  for (const m of [mergeLibraries(one, two), mergeLibraries(two, one)]) assert.deepEqual([...m.entries.values()].map((e) => [e.id, e.progress.chap]), [['ZZZZZZZZZ1', 1]]);
+});
+
+test('two series are never folded into one: ids after the ?, or in capitals and small letters, on a site Shiori does not know', () => {
+  const pc = (id, slug, url) => { const l = emptyLibrary(); addEntry(l, { ...baseEntry(1000), id, siteId: 'toons.example', slug, url: `https://toons.example${url}` }, 1000); return l; };
+  const both = (a, b) => [mergeLibraries(a, b), mergeLibraries(b, a)].map((m) => m.entries.size);
+  const a = pc('AAAAAAAAA1', '/webtoon/weekday/detail', '/webtoon/weekday/detail?titleId=1');
+  assert.deepEqual(both(a, pc('BBBBBBBBB1', '/webtoon/weekday/detail', '/webtoon/weekday/detail?titleId=2')), [2, 2]);
+  assert.deepEqual(both(a, pc('BBBBBBBBB1', '/webtoon/weekday/detail', '/webtoon/weekday/detail?titleId=1')), [1, 1]);
+  assert.deepEqual(both(pc('AAAAAAAAA1', '/manga/4UIh', '/manga/4UIh'), pc('BBBBBBBBB1', '/manga/4uiH', '/manga/4uiH')), [2, 2]);
+});

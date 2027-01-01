@@ -40,7 +40,7 @@ for (const [what, series, five, six, title, next = 'chapter page'] of SITES) {
     assert.equal(seriesOf(abs(five)).chap, 5);
     assert.ok(genericPage(abs(five), { links: links(chapterPage), text: `${title} manga` }), 'the box on the chapter');
     // pinned from the chapter's page
-    const s = seriesOf(abs(five)), home = seriesLink(s.slug, links(chapterPage));
+    const s = seriesOf(abs(five)), home = seriesLink(s.slug, links(chapterPage), s.siteId);
     const lib = pinned({ slug: s.slug, url: home ? dropHash(home) : keepUrl(s.siteId, s.slug, null, abs(five)), progress: { chap: 5, slug: s.chapSlug, ts: 1 } });
     assert.equal(chapterUrl(lib.entries.get('A'), lib.entries.get('A').progress), abs(five)); // "Back to ch 5"
     if (next === 'chapter page') assert.equal(readTarget(lib, abs(five), links(chapterPage), 5)?.url, abs(six));
@@ -120,6 +120,11 @@ test('titleChapter: the chapter a title names, in the languages manga sites use;
   for (const s of ['Solo Capítulo 5', 'Solo Chapter 5 | Num', 'Solo - Chapter 5: The End - Site', 'Solo 5화']) assert.equal(cleanName(s, '', true), 'Solo', s);
 });
 
+test('titleChapter: seasons, volumes, names with numbers, two numbers (audit of 0.8.5)', () => {
+  for (const [t, n] of [['一人之下 第2季 第15话', 15], ['第5巻 第42話', 42], ['Re:Zero Chapter 3: Truth of Zero Chapter 12', null], ['Solo Chapter 1,100', 1100], ['Solo Chapter 10,5', 10.5], ['Solo Chapter 6 - 100 Days Later', 6], ['Chapter 12 - 2 vs 1', 12],
+    ['Solo Chapter 1 - 179 | Site', null], ['Solo Chapter 1-179', null], ['Chapter 1 - 179 Online', null], ['Latest chapter 3 hours ago', null], ['Chapter 20\nVortex\n9 minutes ago', 20], ['Chapter 6 2 days ago', 6], ['Solo Chapter 5 - Episode 5', 5]]) assert.equal(titleChapter(t), n, t);
+});
+
 test('a chapter number in an address counts only where it stands as one', () => {
   assert.equal(byShape('/manga/x/12', shapeOf('/manga/x/5', 5)), 12);
   assert.equal(byShape('/manga/x/10-5/', shapeOf('/manga/x/5/', 5)), 10.5);
@@ -188,4 +193,53 @@ test('links and addresses: bounded, and only what names the page', () => {
   assert.equal(pageOf(new URL(abs('/read?id=3&chapter=5&page=2&utm_source=x'))), '/read?id=3&chapter=5');
   assert.equal(seriesUrl({ siteId: 'reader.example', slug: '/?id=3' }), abs('/?id=3'));
   assert.equal(keepUrl('reader.example', '/?id=3', null, abs('/read?chapter=5&id=3#top')), abs('/read?id=3'));
+});
+
+test('one series never takes over the others of its site (audit of 0.8.5)', () => {
+  const learn = (path, title, ...links) => { learnPage(abs(path), { titles: [title], links: links.map(([p, t]) => [p.startsWith('http') ? p : abs(p), t]) }); const s = seriesOf(abs(path)); return [s?.slug ?? null, s?.chap ?? null]; };
+  setTaught([]);
+  // the site's own folder before an id or a number is no series; the link with the title's name is
+  for (const dir of ['capitulo', 'chapitre', 'baca', 'bab']) assert.deepEqual(learn(`/${dir}/98121`, 'Solo Chapter 5 | Site', ['/series/solo', 'Solo']), ['/series/solo', 5], dir);
+  for (const path of ['/c/98121', '/app/chapter/98121', '/news/98121', '/komik/98121', '/xyz/98121', '/xyz/5', '/capitulo/5']) assert.equal(learn(path, 'Solo Chapter 5 | Site', ['/xyz', 'All'], ['/series/other', 'Other'])[1], null, path);
+  assert.deepEqual(learn('/solo/98121', 'Solo Chapter 5 | Site', ['/solo', 'Solo']), ['/solo', 5]); // a series right under the site
+  // nor the site's name or a genre, from its menu
+  assert.equal(learn('/chapter/98122', 'Solo Chapter 5 | Manga', ['/genres/manga', 'Manga'], ['/manga/solo', 'Back to series'])[0], '/');
+  assert.equal(learn('/chapter/98123', 'Solo Chapter 5 | Action | Site', ['/genre/action', 'Action'])[0], '/');
+  assert.deepEqual(learn('/capitulo/98124', 'Solo Capítulo 5 | Mangas', ['/serie/solo', 'Solo']), ['/serie/solo', 5]);
+  // an id after the ? is no chapter number
+  assert.equal(shapeOf('/chapter?id=5', 5), null); assert.equal(shapeOf('/webtoon/detail?titleId=33&no=34', 33), null);
+  assert.deepEqual(shapeOf('/webtoon/detail?titleId=33&no=34', 34), { pre: '/webtoon/detail?titleId=33&no=', post: '' });
+  const lib = pinned({ slug: '/manga/solo', url: abs('/manga/solo'), progress: { chap: 5, slug: '/chapter?id=5', ts: 1 } });
+  setTaught([]); assert.equal(trackVisit(lib, abs('/chapter?id=6')), null);
+  // a series' address is on its own site, and no forum
+  assert.equal(seriesLink('/manga/solo', ['https://evil.example/manga/solo', abs('/manga/solo')], 'reader.example'), abs('/manga/solo'));
+  assert.equal(seriesLink('/read/solo', [abs('/forum/solo'), abs('/manga/solo')], 'reader.example'), abs('/manga/solo'));
+  setTaught([]);
+});
+
+test('what is no chapter: comments, ids, a time, shops and lists (audit of 0.8.5)', () => {
+  assert.equal(shapeOf('/manga/solo/6/comments', 6), null);
+  assert.ok(shapeOf('/manga/solo/6/en', 6) && shapeOf('/manga/solo/6/2', 6));
+  assert.equal(byShape('/manga/solo/48213', shapeOf('/manga/solo/5', 5)), null);
+  setTaught([]);
+  const links = (...l) => ({ links: l.map(abs), text: 'Comic Heroes manga' });
+  assert.ok(!genericPage(abs('/shop/baseball-cap-5'), links('/shop/baseball-cap', '/shop/baseball-cap-6')));
+  assert.ok(genericPage(abs('/manga/solo/cap-5'), links('/manga/solo', '/manga/solo/cap-6')));
+  for (const list of ['/manga/page/2', '/manga/top-100', '/manga/genre/18']) assert.ok(!genericPage(abs(list), links('/chapter/98121', '/chapter/98122')), list);
+  assert.equal(seriesLink('/read/top-floor-hero', [abs('/manga/top-floor-hero')], 'reader.example'), abs('/manga/top-floor-hero'));
+  assert.ok(!genericPage('https://cats.moe/topic/5', { links: ['https://cats.moe/topic/5/1', 'https://cats.moe/topic/5/2'], text: 'Cats' }));
+});
+
+test('a series with accents in its address counts on a site of ids; long links teach nothing, fast', () => {
+  for (const slug of ['/manga/café', '/manga/caf%C3%A9', abs('/manga/caf%C3%A9')]) {
+    setTaught([]);
+    const lib = pinned({ slug, url: abs('/manga/caf%C3%A9'), progress: { chap: 4, ts: 1 } });
+    learnPage(abs('/manga/caf%C3%A9/98121'), { titles: ['Café Chapter 5'], links: [[abs('/manga/caf%C3%A9'), 'Café']] });
+    assert.equal(trackVisit(lib, abs('/manga/caf%C3%A9/98121')), 'A', slug);
+  }
+  setTaught([]);
+  const t = performance.now();
+  learnPage(abs('/manga/solo'), { titles: ['Solo'], links: Array.from({ length: 3000 }, (_, i) => [abs(`/manga/solo/${i}${'-ch1'.repeat(500)}/zz/yy`), `Chapter ${i}`]) });
+  assert.deepEqual(taughtAll(), []);
+  assert.ok(performance.now() - t < 2000);
 });

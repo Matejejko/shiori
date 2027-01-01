@@ -158,8 +158,7 @@ async function renderUnread(lib, cfg) {
 
 async function refresh() {
   const [st, lib] = await Promise.all([renderSync(), send('library')]);
-  await Promise.all([renderCurrent(lib, st.cfg), renderUnread(lib, st.cfg), renderNotices()]);
-  typed = false;
+  await Promise.all([renderCurrent(lib, st.cfg).then(() => { typed = false; }) /* (not once every cover is there: you may be typing by then) */, renderUnread(lib, st.cfg), renderNotices()]);
 }
 
 $('openApp').addEventListener('click', () => { api.tabs.create({ url: api.runtime.getURL('src/app/app.html') }); window.close(); });
